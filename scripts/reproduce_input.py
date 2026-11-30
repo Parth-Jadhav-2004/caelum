@@ -38,7 +38,7 @@ async def test_app(kind, folder):
     profile = folder/"profile"
     def cdp(action):
         return subprocess.check_output(["node", Path(__file__).with_name("qa_browser.mjs"),
-                                        action, profile, page.as_uri(), browser],text=True,timeout=22).strip()
+                                        action, profile, page.as_uri(), browser],text=True,timeout=50).strip()
 
     def wd(method,path,body=None):
         data = json.dumps(body).encode() if body is not None else None

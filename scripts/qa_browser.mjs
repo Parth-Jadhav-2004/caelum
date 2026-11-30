@@ -29,7 +29,17 @@ function call(method, params={}, sessionId) {
 try {
  let targetId;
  if(action==="prepare") {
-    ({targetId}=await call("Target.createTarget",{url,newWindow:browser!=="aside"}));
+    const options={url,newWindow:browser!=="aside"};
+    // A fresh Aside profile can open its debugging endpoint before the first window.
+    let created;
+    for (let attempt=0; ; attempt++) {
+      try {created=await call("Target.createTarget",options);break}
+      catch (err) {
+        if (attempt>=60 || !String(err).includes("no browser is open")) throw err;
+        await delay(250);
+      }
+    }
+    targetId=created.targetId;
     await fs.writeFile(path.join(profile,"qa-target"),targetId);
  } else targetId=await fs.readFile(path.join(profile,"qa-target"),"utf8");
  const {sessionId}=await call("Target.attachToTarget",{targetId,flatten:true});
