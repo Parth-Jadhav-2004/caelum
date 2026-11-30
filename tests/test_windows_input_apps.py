@@ -47,15 +47,20 @@ async def test_real_browser_and_console_input(tmp_path, app):
     page = tmp_path / "input.html"
     field = ('<div contenteditable="true" tabindex="0" id="first"></div>' if app == "chrome-rich-editor"
              else '<textarea autofocus id="first"></textarea>')
-    page.write_text(f"""<title>{marker}</title>{field}<input id="next">
+    page.write_text(f"""<title>Loading</title>
+        <style>#first {{ position: fixed; inset: 0; }} textarea#first {{ width: 100%; height: 100%; }}</style>
+        {field}<input id="next">
         <script>
-          first.focus();
+          first.onclick = () => {{
+            if (document.activeElement === first) document.title = "{marker}-focused";
+          }};
           first.oninput = () => {{
             const text = first.value ?? first.textContent;
             document.title = "{marker}" + text;
             if (text.endsWith("!")) document.getElementById("next").focus();
           }};
           document.getElementById("next").oninput = () => document.title = "{marker}-spill";
+          requestAnimationFrame(() => document.title = "{marker}");
         </script>""", encoding="utf-8")
     result = tmp_path / "result"
     child = (
@@ -82,8 +87,24 @@ async def test_real_browser_and_console_input(tmp_path, app):
 
         hwnd = await wait_for(active_window)
         if browser:
-            # A window title appears before the browser necessarily gives the
-            # page keyboard focus. Verify that a normal key reaches the field.
+            # Click the editor as a user would. A new Chrome app window can still
+            # own focus in its frame after the page title has appeared.
+            def focus_editor():
+                if active_window() != hwnd:
+                    return False
+                if marker + "-focused" in win32gui.GetWindowText(hwnd):
+                    return True
+                _, _, width, height = win32gui.GetClientRect(hwnd)
+                point = win32gui.ClientToScreen(hwnd, (width // 2, height // 2))
+                hit = win32gui.WindowFromPoint(point)
+                if hit == hwnd or (hit and win32gui.IsChild(hwnd, hit)):
+                    win32api.SetCursorPos(point)
+                    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
+                    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
+                return False
+
+            await wait_for(focus_editor)
+            # Verify that normal keyboard input reaches this exact editor.
             win32api.keybd_event(ord("Q"), 0, 0, 0)
             win32api.keybd_event(ord("Q"), 0, win32con.KEYEVENTF_KEYUP, 0)
             await wait_for(lambda: marker + "q" in win32gui.GetWindowText(hwnd))
