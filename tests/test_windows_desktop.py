@@ -260,6 +260,51 @@ def test_contenteditable_group_requires_editability(text_edit, readonly, passwor
     assert field_id(group) == ((42, 7) if accepted else None)
 
 
+async def test_next_recording_discards_pending_field_lookup(bindings, clipboard, control, monkeypatch):
+    import asyncio
+
+    started = asyncio.Event()
+
+    async def slow_lookup(target, name):
+        started.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "MozillaWindowClass")
+    monkeypatch.setattr(bindings, "identify_field", slow_lookup)
+    await bindings.remember_field(await bindings.target())
+    old_lookup = bindings.keyboard_lookup
+    await asyncio.wait_for(started.wait(), 1)
+    await bindings.target()
+    assert bindings.keyboard_lookup is None
+    with pytest.raises(asyncio.CancelledError):
+        await old_lookup
+
+
+@pytest.mark.parametrize("identities,expected", [([(42, 7)], (42, 7)), ([(42, 7), (42, 8)], None),
+                                                ([(42, 7), None], None), ([], None)])
+def test_renderer_requires_one_focused_editable_field(monkeypatch, identities, expected):
+    from caelum import windows_input as keyboard
+
+    client = Mock()
+    handles = list(range(1, len(identities) + 1))
+    def enumerate_children(top, callback, data):
+        assert top == 17
+        for handle in handles:
+            callback(handle, data)
+
+    def from_handle(window):
+        element = SimpleNamespace(CurrentIsOffscreen=False, identity=identities[window - 1])
+        return Mock(FindAll=Mock(return_value=SimpleNamespace(Length=1, GetElement=lambda _: element)))
+
+    client.ElementFromHandle.side_effect = from_handle
+    monkeypatch.setattr(keyboard, "field_id", lambda element: element.identity)
+    monkeypatch.setattr(win32gui, "EnumChildWindows", enumerate_children)
+    monkeypatch.setattr(win32gui, "IsWindowVisible", lambda _: True)
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "Chrome_RenderWidgetHostHWND")
+    assert keyboard.renderer_field(client, 17) == expected
+    client.CreatePropertyCondition.assert_called_once_with(30008, True)
+
+
 @pytest.mark.parametrize("failure", ["field", "auto-advance", "window", "modifier", "newline", "tab", "blocked", "partial"])
 async def test_keyboard_stops_or_recovers(bindings, clipboard, control, monkeypatch, failure):
     from caelum import windows_input as keyboard
@@ -268,8 +313,9 @@ async def test_keyboard_stops_or_recovers(bindings, clipboard, control, monkeypa
     monkeypatch.setattr(keyboard, "focused_field", lambda **_: (42, 7))
     target = await bindings.target()
     await bindings.remember_field(target)
+    await bindings.keyboard_lookup
     if failure == "field":
-        monkeypatch.setattr(keyboard, "focused_field", lambda: (42, 8))
+        monkeypatch.setattr(keyboard, "focused_field", lambda **_: (42, 8))
     if failure == "auto-advance":
         monkeypatch.setattr(keyboard, "focused_field", Mock(side_effect=[(42, 7), (42, 8)]))
     if failure == "window":

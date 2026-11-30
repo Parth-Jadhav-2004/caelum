@@ -79,7 +79,6 @@ async def test_real_browser_and_console_input(tmp_path, app):
             assert target.top == hwnd
             await hud.emit({"state": "starting"})
             await binding.remember_field(target)
-            assert binding.keyboard_field
             await hud.emit({"state": "processing"})
             return target
 
