@@ -275,6 +275,25 @@ def test_group_requires_a_writable_active_caret(active, readonly, expected):
     assert keyboard.field_id(element) == expected
 
 
+@pytest.mark.parametrize("second_id,expected", [((42, 7), (42, 7)), ((42, 8), None)])
+async def test_gecko_caret_can_appear_after_focus_only_in_original_group(monkeypatch, second_id, expected):
+    import asyncio
+
+    from caelum import windows_input as keyboard
+
+    def group(identity):
+        return SimpleNamespace(CurrentIsPassword=False, CurrentIsEnabled=True, CurrentClassName="",
+                               CurrentControlType=50026, GetRuntimeId=lambda: identity)
+
+    client = Mock(GetFocusedElement=Mock(side_effect=[group((42, 7)), group(second_id)]))
+    monkeypatch.setattr(keyboard, "CreateObject", lambda *args, **kwargs: client)
+    monkeypatch.setattr(keyboard, "automation_types", Mock())
+    monkeypatch.setattr(keyboard, "field_id", Mock(side_effect=[None, second_id]))
+    monkeypatch.setattr(win32gui, "GetForegroundWindow", lambda: 17)
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "MozillaWindowClass")
+    assert await asyncio.to_thread(keyboard.focused_field, top=17, wait_for_tree=True) == expected
+
+
 async def test_next_recording_discards_pending_field_lookup(bindings, clipboard, control, monkeypatch):
     import asyncio
 
