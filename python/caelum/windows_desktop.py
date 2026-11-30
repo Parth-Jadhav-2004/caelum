@@ -14,7 +14,6 @@ import win32con
 import win32gui
 import win32process
 
-from . import windows_input
 from .desktop_services import SettingsBusy
 from .hud import ERRORS, LABELS, presentation
 from .keyboard_text import can_type_text
@@ -264,8 +263,12 @@ class Bindings:
                         # The classic console prompt is addressed by the console HWND itself.
                         self.keyboard_field = (target.address, True)
                     else:
+                        # Importing comtypes initializes COM on this thread. Native edit
+                        # controls and clipboard-only delivery do not need that apartment.
+                        from .windows_input import focused_field
+
                         async with asyncio.timeout(1):
-                            field = await asyncio.to_thread(windows_input.focused_field)
+                            field = await asyncio.to_thread(focused_field)
                         if field and target == focused_target():
                             self.keyboard_field = (field, False)
         return target
@@ -273,20 +276,24 @@ class Bindings:
     async def type_into_field(self, text, target):
         if not self.keyboard_field or not can_type_text(text):
             return False
+        from . import windows_input
+
         field, console = self.keyboard_field
         modifiers = (win32con.VK_CONTROL, win32con.VK_MENU, win32con.VK_SHIFT,
                      win32con.VK_LWIN, win32con.VK_RWIN)
-        for offset, character in enumerate(text):
-            # Recheck the accessible widget in each short batch, and the foreground
-            # HWND and physical modifiers immediately before every Unicode keystroke.
-            if not console and offset % 16 == 0 and await asyncio.to_thread(windows_input.focused_field) != field:
+        sent_any = False
+        for character in text:
+            # A form can advance to another widget after just one character while
+            # both Win32 window handles stay unchanged.
+            if not console and await asyncio.to_thread(windows_input.focused_field) != field:
                 break
             if (target != focused_target() or any(win32api.GetAsyncKeyState(key) & 0x8000 for key in modifiers)
                     or not windows_input.send_character(character)):
                 break
+            sent_any = True
         else:
             return True
-        if offset:
+        if sent_any:
             raise RuntimeError("Windows typing stopped before the transcript was complete")
         return False
 

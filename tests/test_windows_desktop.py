@@ -218,7 +218,8 @@ def test_preserves_empty_and_multiformat_windows_clipboard():
 ])
 async def test_keyboard_delivery_preserves_clipboard(bindings, clipboard, control, monkeypatch,
                                                      window_class, element_class, element_type):
-    keyboard = desktop.windows_input
+    from caelum import windows_input as keyboard
+
     element = SimpleNamespace(CurrentIsPassword=False, CurrentIsEnabled=True,
                               CurrentClassName=element_class, CurrentControlType=element_type,
                               GetCurrentPropertyValue=lambda key: key == 30043,
@@ -243,24 +244,27 @@ async def test_keyboard_delivery_preserves_clipboard(bindings, clipboard, contro
     assert clipboard.mock_calls == [call.GetClipboardSequenceNumber()]
 
 
-@pytest.mark.parametrize("failure", ["field", "window", "modifier", "newline", "tab", "blocked", "partial"])
+@pytest.mark.parametrize("failure", ["field", "auto-advance", "window", "modifier", "newline", "tab", "blocked", "partial"])
 async def test_keyboard_stops_or_recovers(bindings, clipboard, control, monkeypatch, failure):
-    keyboard = desktop.windows_input
+    from caelum import windows_input as keyboard
+
     monkeypatch.setattr(win32gui, "GetClassName", lambda _: "Chrome_RenderWidgetHostHWND")
     monkeypatch.setattr(keyboard, "focused_field", lambda: (42, 7))
     target = await bindings.target()
     if failure == "field":
         monkeypatch.setattr(keyboard, "focused_field", lambda: (42, 8))
+    if failure == "auto-advance":
+        monkeypatch.setattr(keyboard, "focused_field", Mock(side_effect=[(42, 7), (42, 8)]))
     if failure == "window":
         monkeypatch.setattr(desktop, "focused_target", lambda: None)
     monkeypatch.setattr(desktop.win32api, "GetAsyncKeyState", lambda _: 0x8000 if failure == "modifier" else 0)
-    send = Mock(side_effect=[True, False] if failure == "partial" else None, return_value=False)
+    send = Mock(side_effect=[True, False] if failure == "partial" else None, return_value=failure == "auto-advance")
     monkeypatch.setattr(keyboard, "send_character", send)
     text = {"newline": "first\nsecond", "tab": "first\tsecond"}.get(failure, TEXT)
-    if failure == "partial":
+    if failure in ("partial", "auto-advance"):
         with pytest.raises(RuntimeError, match="stopped"):
             await bindings.insert(text, target)
-        assert send.call_count == 2
+        assert send.call_args_list == [call(char) for char in (TEXT[:2] if failure == "partial" else TEXT[:1])]
     else:
         assert not await bindings.insert(text, target, auto_copy=False)
         assert send.call_count == int(failure == "blocked")

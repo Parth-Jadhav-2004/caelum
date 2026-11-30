@@ -38,8 +38,14 @@ async def test_real_browser_and_console_input(tmp_path, browser):
     marker = uuid.uuid4().hex
     text = "Caelum café 42"
     page = tmp_path / "input.html"
-    page.write_text(f'<title>{marker}</title><textarea autofocus '
-                    f'oninput="document.title=\'{marker}\'+this.value"></textarea>', encoding="utf-8")
+    page.write_text(f"""<title>{marker}</title><textarea autofocus id="first"></textarea><input id="next">
+        <script>
+          first.oninput = () => {{
+            document.title = "{marker}" + first.value;
+            if (first.value.endsWith("!")) document.getElementById("next").focus();
+          }};
+          document.getElementById("next").oninput = () => document.title = "{marker}-spill";
+        </script>""", encoding="utf-8")
     result = tmp_path / "result"
     child = (
         "import ctypes, msvcrt, pathlib, sys, time; "
@@ -70,6 +76,10 @@ async def test_real_browser_and_console_input(tmp_path, browser):
         assert await binding.insert(text, target, auto_copy=False)
         if browser:
             await wait_for(lambda: marker + text in win32gui.GetWindowText(hwnd))
+            target = await capture()
+            with pytest.raises(RuntimeError, match="stopped"):
+                await binding.insert("!X", target, auto_copy=False)
+            await wait_for(lambda: marker + text + "!" in win32gui.GetWindowText(hwnd))
         else:
             await wait_for(lambda: result.exists() and result.read_text(encoding="utf-8") == text)
     finally:
