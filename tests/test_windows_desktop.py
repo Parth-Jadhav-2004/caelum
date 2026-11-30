@@ -49,12 +49,16 @@ def control(request, monkeypatch):
 
 @pytest.mark.parametrize("control", ["Edit", "RICHEDIT50W"], indirect=True)
 @pytest.mark.parametrize("auto_copy", [True, False])
-async def test_direct_insert_replaces_selection_without_opening_clipboard(bindings, clipboard, control, auto_copy):
+async def test_direct_insert_replaces_selection_without_opening_clipboard(
+    bindings, clipboard, control, auto_copy, deliver_correction,
+):
     target = await bindings.target()
     clipboard.GetClipboardSequenceNumber.return_value += 1  # Another app copied while dictating.
     win32gui.SendMessage(control, win32con.EM_SETSEL, 7, -1)
-    assert await bindings.insert(TEXT + "\nNext line", target, auto_copy=auto_copy)
-    assert win32gui.GetWindowText(control) == "before " + TEXT + "\r\nNext line"
+    delivered = await deliver_correction(TEXT + "\nupdate the Redmi", target, bindings,
+                                         auto_copy=auto_copy, engine="local")
+    assert delivered == "inserted"
+    assert win32gui.GetWindowText(control) == "before " + TEXT + "\r\nupdate the README"
     assert win32gui.SendMessage(control, win32con.EM_GETLINECOUNT, 0, 0) == 2
     assert clipboard.mock_calls == [call.GetClipboardSequenceNumber()]
     assert win32gui.SendMessage(control, win32con.EM_CANUNDO, 0, 0)

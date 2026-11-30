@@ -32,7 +32,7 @@ async def wait_for(check, seconds=20):
 
 
 @pytest.mark.parametrize("app", ["edge", "chrome-rich-editor", "console"])
-async def test_real_browser_and_console_input(tmp_path, app):
+async def test_real_browser_and_console_input(tmp_path, app, deliver_correction):
     # Never inject into a developer's active session. This job owns its runner desktop.
     session = ctypes.c_ulong()
     assert ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session))
@@ -43,7 +43,8 @@ async def test_real_browser_and_console_input(tmp_path, app):
                    if app == "chrome-rich-editor" else
                    Path(os.environ["ProgramFiles(x86)"]) / "Microsoft/Edge/Application/msedge.exe")
     marker = uuid.uuid4().hex
-    text = "Caelum café 42"
+    heard = "update the Redmi · Redmi phone café 42"
+    text = "update the README · Redmi phone café 42"
     page = tmp_path / "input.html"
     field = ('<div contenteditable="true" tabindex="0" id="first"></div>' if app == "chrome-rich-editor"
              else '<textarea autofocus id="first"></textarea>')
@@ -122,8 +123,8 @@ async def test_real_browser_and_console_input(tmp_path, app):
             return target
 
         target = await capture()
-        inserted = await binding.insert(text, target, auto_copy=False)
-        assert inserted, (binding.press_generation, binding.focus_generation,
+        delivery = await deliver_correction(heard, target, binding)
+        assert delivery == "inserted", (binding.press_generation, binding.focus_generation,
                           await binding.keyboard_lookup if binding.keyboard_lookup else None)
         if browser:
             await wait_for(lambda: marker + "q" + text in win32gui.GetWindowText(hwnd))
