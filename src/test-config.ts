@@ -37,6 +37,7 @@ export const testConfig: Config = {
     model: "",
     contributor_consent: "",
     style: "light",
+    online_replacements: true,
     replacements: {},
     reasoning_effort: "",
     timeout_seconds: 1.8,

@@ -34,6 +34,7 @@ overlap_seconds = 0.8
 concurrency = 2
 
 [cleanup]
+online_replacements = true # Apply saved rules on device after online dictation too
 replacements = {} # e.g. { "sea lum" = "Caelum" }
 style = "light" # light, thorough, email, casual, code; model="" disables cleanup
 # Free single-key default: raw transcription until refinement is benchmarked.

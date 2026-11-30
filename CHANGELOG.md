@@ -5,6 +5,8 @@ Release notes, newest first.
 ## Unreleased
 
 - In **Settings → System**, choose **Nightly** to receive signed release candidates through the app on supported Linux and Windows packages. **Stable** remains the default. Caelum recognizes the accepted RC when it becomes Stable and offers the promoted package to users on earlier candidates.
+- Choose **Remember this correction** after a dictation on Home or in History details. Preview how a phrase such as “sea lum” will change to “Caelum” in future dictations. Home also works when history saving is off.
+- Dictionary replacements can now apply on device after online transcription and refinement. Existing saved rules keep their local-only scope until you enable **Use replacements for online dictation**. Dictionary also shows how your selected engine and fallback use vocabulary hints.
 - Choosing **Quit Caelum** exits in one step, including during recording.
 - Local dictation and Light and Thorough cleanup now recognize conversational bullet lists introduced with “bullet points,” including “first one,” “second,” and “the third is.” Transcript previews preserve the list’s line breaks.
 

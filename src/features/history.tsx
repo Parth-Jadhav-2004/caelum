@@ -1,3 +1,4 @@
+import { RememberCorrection } from "@/components/remember-correction";
 import { useHistoryPolling } from "@/hooks/use-history-polling";
 import {
   memo,
@@ -231,6 +232,7 @@ export const History = memo(function History({
                   {selected.final_transcript}
                 </p>
                 <TranscriptDetails entry={selected} />
+                <RememberCorrection key={selected.id} source={{ text: selected.final_transcript }} />
               </aside>
             )}
           </div>

@@ -62,6 +62,7 @@ STATUS = obj(
         "paused": BOOL,
         "pending_audio": BOOL,
         "can_copy": BOOL,
+        "finished_session": STRING,
         "storage_error": BOOL,
         "notice": STRING,
         "backend": STRING,
@@ -78,7 +79,7 @@ STATUS = obj(
         ),
     },
     optional=(
-        "pending_audio", "can_copy", "storage_error", "notice", "backend", "hotkey",
+        "pending_audio", "can_copy", "finished_session", "storage_error", "notice", "backend", "hotkey",
         "shortcut_mode", "shortcut_description", "feedback", "engine",
     ),
     extra=True,
@@ -111,6 +112,9 @@ method(
     ),
 )
 method("status", result=STATUS)
+method("transcript.latest", obj({"session": STRING}), obj({"text": STRING}))
+method("dictionary.preview", obj({"text": STRING, "heard": STRING, "replacement": STRING}),
+       obj({"text": STRING, "matches": NUMBER}))
 method(
     "history",
     obj({"query": STRING}, optional=("query",)),

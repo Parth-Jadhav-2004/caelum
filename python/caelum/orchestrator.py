@@ -81,7 +81,8 @@ class Orchestrator:
         self.capture = None
         self.pcm = None
         self.pending_copy = None
-        self.manual_result = None
+        self.latest_text = None
+        self.can_copy = False
         self.chunker = None
         self.work = None
         self.expiry = None
@@ -140,13 +141,20 @@ class Orchestrator:
             return {
                 "feedback": self.feedback, "paused": self.paused, "state": self.state,
                 "pending_audio": self.pcm is not None, "error_kind": self.error_kind,
-                "can_copy": self.manual_result is not None,
+                "can_copy": self.can_copy,
+                **({"finished_session": self.session} if self.latest_text is not None else {}),
                 "metrics": self.recent_metrics[-1:],
                 **({"notice": self.notice} if self.notice else {}),
             }
         async with self.control_lock:
             if self.stopping and action != "status":
                 return
+            if action == "transcript.latest":
+                if token != self.session or self.latest_text is None or await getattr(
+                    self.bindings, "locked", session_locked
+                )():
+                    raise ProviderError("Finished transcript is no longer available.")
+                return {"text": self.latest_text}
             if action == "toggle":
                 action = "stop" if self.capture else "start"
                 token = ""
@@ -172,7 +180,8 @@ class Orchestrator:
                     return
                 self.session = uuid.uuid4().hex
                 self.notice = None
-                self.manual_result = None
+                self.latest_text = None
+                self.can_copy = False
                 self.sequence = 0
                 self.token = token
                 self.started = time.monotonic()
@@ -246,12 +255,12 @@ class Orchestrator:
             elif action == "resume":
                 self.paused = False
             elif action == "copy":
-                if self.manual_result is None or await getattr(self.bindings, "locked", session_locked)():
+                if not self.can_copy or await getattr(self.bindings, "locked", session_locked)():
                     raise ProviderError("No finished transcript available to copy.", "clipboard")
                 from .portable import copy_private_result
 
                 try:
-                    await getattr(self.bindings, "copy_result", copy_private_result)(self.manual_result)
+                    await getattr(self.bindings, "copy_result", copy_private_result)(self.latest_text)
                 except (RuntimeError, OSError, TimeoutError):
                     raise ProviderError("Clipboard unavailable. Try Copy transcript again.", "clipboard") from None
                 if self.in_app_notifications:
@@ -384,9 +393,9 @@ class Orchestrator:
                 transcript = await self.finished_transcript()
                 if session != self.session:
                     return
-                if transcript is None:
-                    self.pcm = None
-                    await self.event("no_speech")
+                if transcript is None or not transcript[0]:
+                    self.pcm = self.chunker = None
+                    await self.event("no_speech" if transcript is None else "empty_result")
                     await self.bindings.active(False)
                     return
                 text, refined = transcript
@@ -406,10 +415,6 @@ class Orchestrator:
                 self.metrics["release_to_dispatch_ms"] = (time.monotonic() - self.released) * 1000
                 self.metrics["visible_insertion_observed"] = False
                 self.metrics["clipboard_fallback"] = copied
-                if delivery == "ready_to_copy" or (
-                    not self.config.desktop.auto_copy and not self.config.desktop.history_enabled
-                ):
-                    self.manual_result = text
                 if delivery == "saved":
                     if not self.on_completed:
                         raise RuntimeError("History storage is required for portable delivery")
@@ -421,6 +426,10 @@ class Orchestrator:
                 elif self.on_completed and self.config.desktop.history_enabled:
                     with suppress(Exception):
                         self.on_completed(session, text, self.metrics.copy(), refined, copied)
+                self.latest_text = text
+                self.can_copy = delivery == "ready_to_copy" or (
+                    not self.config.desktop.auto_copy and not self.config.desktop.history_enabled
+                )
                 self.recent_metrics.append(self.metrics.copy())
                 self.recent_metrics = self.recent_metrics[-100:]
                 self.pending_copy = self.pcm = self.chunker = self.failed_at = None
@@ -483,7 +492,8 @@ class Orchestrator:
         if self.chunker:
             self.chunker.cancel()
         await self.abort_capture()
-        self.chunker = self.pcm = self.pending_copy = self.manual_result = self.failed_at = None
+        self.chunker = self.pcm = self.pending_copy = self.latest_text = self.failed_at = None
+        self.can_copy = False
         await self.bindings.active(False)
         if feedback:
             await self.event("hidden")

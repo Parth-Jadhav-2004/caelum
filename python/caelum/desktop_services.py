@@ -18,20 +18,21 @@ class SettingsBusy(RuntimeError):
     """Transient: the active session cannot accept a model switch yet."""
 
 
-def request(action, *, config=None, progress=None):
+def request(action, *, config=None, progress=None, token=None):
+    params = {key: value for key, value in (("config", config), ("progress", progress), ("token", token))
+              if value is not None}
     if os.name == "nt":
         from .windows_desktop import request as windows_request
 
-        return windows_request(action, config=config, progress=progress)
+        return windows_request(action, **params)
     root = os.environ.get("XDG_RUNTIME_DIR")
     if not root:
         raise RuntimeError("Open Caelum inside your desktop session")
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
         client.settimeout(310 if config is not None else 2)
         client.connect(str(Path(root) / "caelum/control.sock"))
-        client.sendall(json.dumps({"action": action, **({"config": config} if config is not None else {}),
-                                 **({"progress": progress} if progress is not None else {})}).encode() + b"\n")
-        result = json.loads(client.makefile("r").readline(65536))
+        client.sendall(json.dumps({"action": action, **params}).encode() + b"\n")
+        result = json.loads(client.makefile("r").readline(CONTROL_FRAME_LIMIT))
         if "error" in result:
             if result.get("error_code") == "settings_busy":
                 raise SettingsBusy(result["error"])
@@ -252,17 +253,19 @@ def service_presentation(status):
         "success": ("Done", "Refined text was sent to the original application."),
         "unrefined": (
             "Done · unrefined",
-            "Raw transcription was sent to the original application.",
+            "Transcription was sent to the original application.",
         ),
         "copied": ("Copied", "Paste manually in the intended application."),
         "ready_to_copy": ("Transcript ready", "Choose Copy transcript to paste it into your app."),
         "saved": ("Saved", "Use Copy text below, then paste into your chosen app."),
+        "empty_result": ("Nothing to insert", "Cleanup removed all the dictated text."),
         "no_speech": ("No speech detected", "Nothing inserted. Try recording again."),
     }
     title, detail = labels.get(state, ("Ready", "Use your shortcut or Record to begin."))
     metrics = status.get("metrics") or []
-    if state in ("saved", "copied") and metrics and not metrics[-1].get("cleanup_refined", False):
-        detail += " Raw transcription; refinement was skipped or unavailable."
+    if (state in ("saved", "copied") and metrics and metrics[-1].get("engine") != "local"
+            and not metrics[-1].get("cleanup_refined", False)):
+        detail += " Online refinement was skipped or unavailable."
     if state in ("saved", "copied") and metrics and metrics[-1].get("fallback"):
         title = "Done · used Online" if metrics[-1]["fallback"] == "online" else "Done · used this computer"
     return title, detail

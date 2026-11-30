@@ -68,6 +68,7 @@ class Cleanup:
     contributor_consent: str = ""
     reasoning_effort: str = ""
     timeout_seconds: float = 1.8
+    online_replacements: bool = True
 
 
 @dataclass
@@ -147,6 +148,9 @@ def _parse(text):
             # Ignore retired preview settings when upgrading; never execute them.
             for retired in ("local_binary", "local_model_path"):
                 values.pop(retired, None)
+        if section == "cleanup":
+            # Previously saved rules applied to local recognition only.
+            values.setdefault("online_replacements", not bool(values.get("replacements")))
         if set(values) - {f.name for f in fields(cls)}:
             raise ValueError(f"Unknown option in {section}")
         if section == "cleanup" and "style" not in values:
@@ -190,6 +194,8 @@ def validate(config):
         raise ValueError("Idle unload must be between 0 and 3600 seconds")
     if not 10 <= s.local_timeout_seconds <= 1800:
         raise ValueError("Local timeout is invalid")
+    if type(c.online_replacements) is not bool:
+        raise ValueError("Online replacements must be true or false")
     if (not isinstance(c.replacements, dict) or len(c.replacements) > 200
             or any(not isinstance(key, str) or not key.strip() or len(key) > 200
                    or not isinstance(value, str) or len(value) > 1000

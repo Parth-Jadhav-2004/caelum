@@ -181,6 +181,9 @@
                   },
                   "timeout_seconds": {
                     "type": "number"
+                  },
+                  "online_replacements": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -191,7 +194,8 @@
                   "model",
                   "contributor_consent",
                   "reasoning_effort",
-                  "timeout_seconds"
+                  "timeout_seconds",
+                  "online_replacements"
                 ],
                 "additionalProperties": false
               },
@@ -343,6 +347,9 @@
           "can_copy": {
             "type": "boolean"
           },
+          "finished_session": {
+            "type": "string"
+          },
           "storage_error": {
             "type": "boolean"
           },
@@ -437,6 +444,70 @@
           "paused"
         ],
         "additionalProperties": true
+      }
+    },
+    "transcript.latest": {
+      "params": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "dictionary.preview": {
+      "params": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "heard": {
+            "type": "string"
+          },
+          "replacement": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "heard",
+          "replacement"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "matches": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "text",
+          "matches"
+        ],
+        "additionalProperties": false
       }
     },
     "history": {
@@ -792,6 +863,9 @@
                   },
                   "timeout_seconds": {
                     "type": "number"
+                  },
+                  "online_replacements": {
+                    "type": "boolean"
                   }
                 },
                 "required": [],
@@ -1899,6 +1973,9 @@
       },
       "can_copy": {
         "type": "boolean"
+      },
+      "finished_session": {
+        "type": "string"
       },
       "storage_error": {
         "type": "boolean"

@@ -39,6 +39,7 @@ export interface CleanupConfig {
   contributor_consent: string
   reasoning_effort: string
   timeout_seconds: number
+  online_replacements: boolean
 }
 export interface DesktopConfig {
   history_enabled: boolean
@@ -53,3 +54,14 @@ export interface DesktopConfig {
   stt_usd_per_hour: number
 }
 export interface Config { app: AppConfig; stt: STTConfig; cleanup: CleanupConfig; desktop: DesktopConfig }
+export const localRuntimes: Record<string, string> = {
+  "parakeet-v3": "sherpa-transducer",
+  "parakeet-110m": "sherpa-transducer",
+  "cohere-transcribe": "sherpa-cohere",
+  "whisper-turbo": "faster-whisper",
+  "parakeet-v2": "sherpa-transducer",
+  "canary-180m": "sherpa-canary",
+  "distil-large-v3.5": "faster-whisper",
+  "whisper-large-v3": "faster-whisper",
+  "moonshine-base": "sherpa-moonshine"
+}

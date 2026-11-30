@@ -36,7 +36,7 @@ async def prepare_update(core, stop):
             or core.work
             and not core.work.done()
             or core.state
-            not in {"hidden", "success", "unrefined", "saved", "copied", "ready_to_copy", "error", "no_speech",
+            not in {"hidden", "success", "unrefined", "saved", "copied", "ready_to_copy", "error", "no_speech", "empty_result",
                     "success_fallback_online", "success_fallback_local", "model_ready", "model_failed"}
         ):
             raise RuntimeError("Finish dictation or discard pending audio before updating")
@@ -59,7 +59,7 @@ async def model_download_feedback(core, state):
         # Ending a download clears only its transient feedback. Preserve
         # dictation results and the outcome of any subsequent model activation.
         eligible = transient if kind == "hidden" else transient | {
-            "hidden", "success", "unrefined", "saved", "copied", "no_speech", "model_ready", "model_failed",
+            "hidden", "success", "unrefined", "saved", "copied", "no_speech", "empty_result", "model_ready", "model_failed",
         }
         if core.state in eligible and core.state != kind:
             await core.event(kind)
@@ -99,7 +99,7 @@ async def lock_monitor(core, locked=session_locked):
     next_manual_check = loop.time()
     while True:
         if core.capture or core.pcm is not None or (
-            core.manual_result is not None and loop.time() >= next_manual_check
+            core.latest_text is not None and loop.time() >= next_manual_check
         ):
             try:
                 is_locked = await locked()
@@ -324,6 +324,7 @@ async def serve(config, config_path=None):
                 "retry",
                 "copy",
                 "status",
+                "transcript.latest",
                 "reload",
                 "settings",
                 "model-progress",
