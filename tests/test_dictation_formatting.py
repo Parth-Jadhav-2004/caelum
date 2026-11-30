@@ -154,6 +154,8 @@ def test_changed_list_falls_back_to_dictation(result):
 
 @pytest.mark.parametrize("raw,result", [
     ("Bullet points: first one apple second two pears", "Bullet points:\n\n- Apple\n- Two pears"),
+    ("Bullet points: first one, not two, cables second three adapters",
+     "Bullet points:\n\n- Not two, cables\n- Three adapters"),
     ("Bullet points: first-class seats second regular seats", "Bullet points:\n\n- Class seats\n- Regular seats"),
     ("Bullet points: first aid kits second regular kits", "Bullet points:\n\n- Aid kits\n- Regular kits"),
     ("Bullet points: first Windows third Linux", "Bullet points:\n\n- Windows\n- Linux"),
@@ -197,6 +199,8 @@ def test_spoken_formatting(raw, formatted):
     SHOPPING, SPOKEN_SHOPPING,
     ("Here are my bullet points. First one the first point is use C++ and the second is one cable.",
      "Here are my bullet points:\n\n- Use C++\n- One cable"),
+    ("Bullet points: first one, not two, cables second three adapters",
+     "Bullet points:\n\n- one, not two, cables\n- Three adapters"),
     ("Bullet points: first one apple second a third of a cup of oil",
      "Bullet points:\n\n- One apple\n- A third of a cup of oil"),
     (SPOKEN_SHOPPING[0].replace(",", ""), SPOKEN_SHOPPING[1]),

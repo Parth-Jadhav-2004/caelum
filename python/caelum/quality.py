@@ -138,7 +138,7 @@ _BULLET_POINTS = re.compile(r"\bbullet points\b", re.I)
 _BULLET_CUE = re.compile(
     r"(?<![^\s,;:.])(?:(?:and|then)\s+)?(?:the\s+)?" + _ORDINAL_WORD
     + r"(?=[\s,:;.]|$)(?:\s+(?:point(?=\s+is\b|[,;:])"
-    r"|one(?=[,;:]|\s+(?:is|I|we|you|the first point)\b)))?"
+    r"|one(?=[,;:]?\s+(?:is|I|we|you|the first point)\b)))?"
     r"(?:\s+is\b)?(?:[,:;.](?=\s|$))?[ \t]*", re.I,
 )
 _BULLET_LEAD_IN = re.compile(r"\b(?:so(?:[, ]+let['’]s say)?|let['’]s say)[, ]*$", re.I)
