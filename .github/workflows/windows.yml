@@ -36,7 +36,7 @@ jobs:
       - name: Test Windows dictation and model guidance
         env:
           CAELUM_WINDOWS_APP_TESTS: "1"
-        run: uv run --locked --extra dev --python 3.12 pytest -q -rs tests/test_windows_input_apps.py tests/test_windows_desktop.py tests/test_windows_hardware.py tests/test_orchestrator.py tests/test_cuda_runtime.py
+        run: uv run --locked --extra dev --python 3.12 pytest -q -rs tests/test_windows_input_apps.py tests/test_windows_desktop.py tests/test_windows_hardware.py tests/test_orchestrator.py tests/test_cuda_runtime.py tests/test_providers.py tests/test_config.py::test_replacement_scope_round_trips_and_requires_opt_in_for_legacy_rules
       - run: python scripts/build_windows_runtime.py
         env:
           CAELUM_RC_NUMBER: ${{ inputs.rc_number }}

@@ -1,4 +1,5 @@
 import json
+import locale
 import os
 import re
 import tempfile
@@ -125,9 +126,16 @@ def load(path=None):
     path = Path(path) if path else config_path()
     try:
         try:
-            text = path.read_text()
+            data = path.read_bytes()
         except FileNotFoundError:
             return Config()
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            if os.name != "nt":
+                raise
+            # Older Windows versions of Caelum wrote settings in the active code page.
+            text = data.decode(locale.getencoding())
         return _parse(text)
     except ValueError as error:
         raise InvalidConfig(path, str(error)) from error
@@ -272,7 +280,7 @@ def save(config, path=None):
         lines.append("")
     descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=".caelum-")
     try:
-        with os.fdopen(descriptor, "w") as output:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
             output.write("\n".join(lines))
             output.flush()
             os.fsync(output.fileno())

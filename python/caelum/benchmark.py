@@ -5,7 +5,6 @@ import importlib.metadata
 import json
 import os
 import platform
-import resource
 import statistics
 import time
 import unicodedata
@@ -40,6 +39,18 @@ def percentile(values, percent):
     index = (len(values) - 1) * percent / 100
     lo = int(index)
     return values[lo] + (values[min(lo + 1, len(values) - 1)] - values[lo]) * (index - lo)
+
+
+def peak_rss_mb():
+    if os.name == "nt":
+        import win32api
+        import win32process
+
+        counters = win32process.GetProcessMemoryInfo(win32api.GetCurrentProcess())
+        return counters["PeakWorkingSetSize"] / (1024 * 1024)
+    import resource
+
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
 
 
 def literal_scores(fixture, text):
@@ -232,7 +243,7 @@ async def local_benchmark(config, manifest, repeat, output, model_id, threads=0)
                 ),
                 "mean_wait_ms": statistics.mean(waits) if waits else None,
                 "p95_wait_ms": percentile(waits, 95),
-                "peak_rss_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
+                "peak_rss_mb": peak_rss_mb(),
                 "mean_raw_wer": statistics.mean(wers) if wers else None,
                 "error_rate": sum(row["error"] for row in results) / len(results),
                 "empty_outputs": sum(row.get("empty_output", False) for row in results),

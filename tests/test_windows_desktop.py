@@ -396,3 +396,18 @@ async def test_keyboard_stops_or_recovers(bindings, clipboard, control, monkeypa
         assert not await bindings.insert(text, target, auto_copy=False)
         assert send.call_count == int(failure == "blocked")
     assert clipboard.mock_calls == [call.GetClipboardSequenceNumber()]
+
+
+
+def test_legacy_dictionary_saves_unicode_in_utf8(tmp_path, monkeypatch):
+    from caelum.config import load, save
+
+    path = tmp_path / "settings.toml"
+    path.write_bytes('[cleanup]\nreplacements = { "cafe" = "café" }\n'.encode("cp1252"))
+    monkeypatch.setattr("caelum.config.locale.getencoding", lambda: "cp1252")
+    config = load(path)
+    assert not config.cleanup.online_replacements
+    config.cleanup.replacements["read me"] = "README 日本語"
+    save(config, path)
+    assert "README 日本語" in path.read_bytes().decode("utf-8")
+    assert load(path).cleanup.replacements == {"cafe": "café", "read me": "README 日本語"}
