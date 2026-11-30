@@ -70,7 +70,7 @@ async def test_app(kind, folder):
     try:
         binding.core = SimpleNamespace(hud=hud)
         await binding.install()
-        print("Focus hook",bool(binding.focus_hook),flush=True)
+        print("Focus observer",binding.focus_observer.is_alive(),flush=True)
         if browser == "zen":
             await asyncio.sleep(.5)
             prefs={"zen.welcome-screen.seen":True,"browser.aboutwelcome.enabled":False,"browser.shell.checkDefaultBrowser":False}
@@ -192,6 +192,16 @@ async def test_app(kind, folder):
             await binding.remember_field(target)
             sent=await binding.insert(phrase,target,auto_copy=False)
             print(kind,"warm dispatch",sent,flush=True)
+            e=automation.GetFocusedElement()
+            print(kind,"warm focused",e.CurrentControlType,e.CurrentHasKeyboardFocus,e.GetCurrentPropertyValue(30119),flush=True)
+            if browser=="zen":
+                try:
+                    pat=e.GetCurrentPattern(10024).QueryInterface(uia.IUIAutomationTextPattern2)
+                    active,rng=pat.GetCaretRange()
+                    print("warm range",active,bool(rng),rng.GetAttributeValue(40015) if rng else None,flush=True)
+                except Exception as exc:
+                    print("warm range err",repr(exc)[:210],flush=True)
+
         if kind == "terminal":
             def text():
                 elem = automation.GetFocusedElement()

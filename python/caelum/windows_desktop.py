@@ -3,6 +3,7 @@
 import asyncio
 import ctypes
 import time
+import threading
 from contextlib import suppress
 from ctypes import wintypes
 from types import SimpleNamespace
@@ -177,11 +178,6 @@ def replace_selection(text, target):
     raise RuntimeError("The field did not confirm full insertion")
 
 
-# EVENT_OBJECT_FOCUS reports changes inside shared browser HWNDs as well as native windows.
-FocusEventProc = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
-                                   wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD)
-
-
 class Bindings:
     mode = "native"
 
@@ -194,7 +190,7 @@ class Bindings:
         self.keys = []
         self.keyboard_lookup = None
         self.focus_generation = 0
-        self.focus_hook = None
+        self.stop_focus_observer = None
 
     def focus_changed(self, *_):
         self.focus_generation += 1
@@ -208,18 +204,20 @@ class Bindings:
         self.keys = shortcut(self.hotkey)
         self.reserved = reserve(self.hotkey, self.core.hud.window, 1)
         self.core.hud.presses = 0
-        self.focus_callback = FocusEventProc(self.focus_changed)
-        hook = ctypes.windll.user32.SetWinEventHook
-        hook.restype = wintypes.HANDLE
-        self.focus_hook = hook(0x8005, 0x8005, None, self.focus_callback, 0, 0, 2)  # skip own process
+        self.stop_focus_observer = threading.Event()
+        self.focus_observer = threading.Thread(
+            target=self.keyboard.observe_focus, args=(self.focus_changed, self.stop_focus_observer),
+            daemon=True, name="Caelum Windows focus",
+        )
+        self.focus_observer.start()
         registered = self.hotkey
 
     async def remove(self):
         global registered
         self.clear_keyboard_lookup()
-        if self.focus_hook:
-            ctypes.windll.user32.UnhookWinEvent(wintypes.HANDLE(self.focus_hook))
-            self.focus_hook = None
+        if self.stop_focus_observer is not None:
+            self.stop_focus_observer.set()
+            self.stop_focus_observer = None
         if getattr(self, "reserved", False):
             ctypes.windll.user32.UnregisterHotKey(wintypes.HWND(self.core.hud.window), 1)
         self.reserved = False
