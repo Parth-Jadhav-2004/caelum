@@ -7,6 +7,7 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -68,7 +69,9 @@ async def test_real_browser_and_console_input(tmp_path, app):
     process = subprocess.Popen(args, creationflags=0 if browser else subprocess.CREATE_NEW_CONSOLE)
     hud = HUD(App())
     await hud.start()
+    binding.core = SimpleNamespace(hud=hud)
     try:
+        await binding.install()
         def active_window():
             hwnd = win32gui.GetForegroundWindow()
             return hwnd if hwnd and marker in win32gui.GetWindowText(hwnd) else None
@@ -93,6 +96,7 @@ async def test_real_browser_and_console_input(tmp_path, app):
         else:
             await wait_for(lambda: result.exists() and result.read_text(encoding="utf-8") == text)
     finally:
+        await binding.remove()
         await hud.close()
         # The browser can have multiple processes. Close only the disposable test window.
         hwnd = win32gui.GetForegroundWindow()

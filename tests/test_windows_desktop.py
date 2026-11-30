@@ -260,6 +260,21 @@ def test_contenteditable_group_requires_editability(text_edit, readonly, passwor
     assert field_id(group) == ((42, 7) if accepted else None)
 
 
+@pytest.mark.parametrize("active,readonly,expected", [(True, False, (42, 7)), (False, False, None),
+                                                       (True, True, None), (True, None, None)])
+def test_group_requires_a_writable_active_caret(active, readonly, expected):
+    from caelum import windows_input as keyboard
+
+    caret = Mock(GetAttributeValue=Mock(return_value=readonly))
+    pattern = Mock(GetCaretRange=Mock(return_value=(active, caret)))
+    element = SimpleNamespace(CurrentClassName="", CurrentControlType=50026, CurrentIsEnabled=True,
+                              CurrentIsPassword=False, CurrentHasKeyboardFocus=True,
+                              GetCurrentPropertyValue=lambda key: key == 30119,
+                              GetCurrentPattern=lambda _: Mock(QueryInterface=Mock(return_value=pattern)),
+                              GetRuntimeId=lambda: [42, 7])
+    assert keyboard.field_id(element) == expected
+
+
 async def test_next_recording_discards_pending_field_lookup(bindings, clipboard, control, monkeypatch):
     import asyncio
 
@@ -278,6 +293,25 @@ async def test_next_recording_discards_pending_field_lookup(bindings, clipboard,
     assert bindings.keyboard_lookup is None
     with pytest.raises(asyncio.CancelledError):
         await old_lookup
+
+
+@pytest.mark.parametrize("focus_changed", [False, True])
+async def test_slow_lookup_ignores_shortcut_release_and_detects_focus_change(
+    bindings, clipboard, control, monkeypatch, focus_changed
+):
+    from caelum import windows_input as keyboard
+
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "MozillaWindowClass")
+
+    def probe(**_):
+        if focus_changed:
+            bindings.focus_changed()
+        return (42, 7)
+
+    monkeypatch.setattr(keyboard, "focused_field", probe)
+    await bindings.remember_field(await bindings.target())
+    identity = await bindings.keyboard_lookup
+    assert identity == (None if focus_changed else ((42, 7), False))
 
 
 @pytest.mark.parametrize("identities,expected", [([(42, 7)], (42, 7)), ([(42, 7), (42, 8)], None),

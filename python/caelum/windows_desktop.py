@@ -2,6 +2,7 @@
 
 import asyncio
 import ctypes
+import threading
 import time
 from contextlib import suppress
 from ctypes import wintypes
@@ -188,6 +189,11 @@ class Bindings:
         self.hotkey, self.recording_mode = hotkey, recording_mode
         self.keys = []
         self.keyboard_lookup = None
+        self.focus_generation = 0
+        self.stop_focus_observer = None
+
+    def focus_changed(self, *_):
+        self.focus_generation += 1
 
     @property
     def description(self):
@@ -198,11 +204,20 @@ class Bindings:
         self.keys = shortcut(self.hotkey)
         self.reserved = reserve(self.hotkey, self.core.hud.window, 1)
         self.core.hud.presses = 0
+        self.stop_focus_observer = threading.Event()
+        self.focus_observer = threading.Thread(
+            target=self.keyboard.observe_focus, args=(self.focus_changed, self.stop_focus_observer),
+            daemon=True, name="Caelum Windows focus",
+        )
+        self.focus_observer.start()
         registered = self.hotkey
 
     async def remove(self):
         global registered
         self.clear_keyboard_lookup()
+        if self.stop_focus_observer is not None:
+            self.stop_focus_observer.set()
+            self.stop_focus_observer = None
         if getattr(self, "reserved", False):
             ctypes.windll.user32.UnregisterHotKey(wintypes.HWND(self.core.hud.window), 1)
         self.reserved = False
@@ -261,6 +276,7 @@ class Bindings:
 
     async def target(self, address=None):
         self.clear_keyboard_lookup()
+        self.press_generation = self.focus_generation
         self.clipboard_sequence = win32clipboard.GetClipboardSequenceNumber()
         return focused_target()
 
@@ -280,7 +296,7 @@ class Bindings:
             with suppress(pywintypes.error, TimeoutError):
                 async with asyncio.timeout(4):
                     field = await asyncio.to_thread(self.keyboard.focused_field, top=target.top, wait_for_tree=True)
-                if field and target == focused_target():
+                if field and self.press_generation == self.focus_generation and target == focused_target():
                     return field, False
         return None
 

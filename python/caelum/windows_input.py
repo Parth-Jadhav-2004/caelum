@@ -37,6 +37,44 @@ def automation_types():
     return GetModule(str(Path(win32api.GetSystemDirectory()) / "UIAutomationCore.dll"))
 
 
+def observe_focus(on_change, stopped):
+    # Keep browser accessibility active before the user chooses a field. Some
+    # providers initially report only their document if first contacted at key-down.
+    comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+    try:
+        uia = automation_types()
+
+        class FocusHandler(comtypes.COMObject):
+            _com_interfaces_ = [uia.IUIAutomationFocusChangedEventHandler]
+
+            def HandleFocusChangedEvent(self, sender):
+                on_change()
+
+        client = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
+        handler = FocusHandler()
+        client.AddFocusChangedEventHandler(None, handler)
+        try:
+            try:
+                client.GetFocusedElement()
+            except comtypes.COMError:
+                pass  # The foreground app may still be starting.
+            stopped.wait()
+        finally:
+            client.RemoveFocusChangedEventHandler(handler)
+    finally:
+        comtypes.CoUninitialize()
+
+
+def editable_caret(element):
+    if not element.CurrentHasKeyboardFocus or not element.GetCurrentPropertyValue(30119):
+        return False
+    pattern = element.GetCurrentPattern(10024)  # UIA_TextPattern2Id
+    if not pattern:
+        return False
+    active, caret = pattern.QueryInterface(automation_types().IUIAutomationTextPattern2).GetCaretRange()
+    return bool(active and caret and caret.GetAttributeValue(40015) is False)  # UIA_IsReadOnlyAttributeId
+
+
 def field_id(element):
     if not element or element.CurrentIsPassword or not element.CurrentIsEnabled:
         return None
@@ -49,6 +87,8 @@ def field_id(element):
         # Chromium exposes a contenteditable div as Group with TextEditPattern.
         # A plain web document or group can expose TextPattern for reading.
         rich_editor = element.GetCurrentPropertyValue(text_edit_available)
+        if kind == 50026 and not rich_editor and element.GetCurrentPropertyValue(30119):
+            rich_editor = editable_caret(element)
         if kind not in (edit, document) and not rich_editor:
             return None
         if element.GetCurrentPropertyValue(value_available):
@@ -92,8 +132,8 @@ def focused_field(*, top, wait_for_tree=False):
         uia = automation_types()
         client = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
         try:
-            deadline = time.monotonic() + (2.5 if wait_for_tree else 0)
-            last_input = win32api.GetLastInputInfo()
+            # A renderer can briefly revert to its outer wrapper even after capture.
+            deadline = time.monotonic() + (2.5 if wait_for_tree else 0.4)
             while top and top == win32gui.GetForegroundWindow():
                 element = client.GetFocusedElement()
                 if not element or element.CurrentIsPassword or not element.CurrentIsEnabled:
@@ -103,8 +143,6 @@ def focused_field(*, top, wait_for_tree=False):
                 browser_host = host == "ContentsWebView" or host.startswith("Chrome_WidgetWin_")
                 if not field and browser_host:
                     field = renderer_field(client, top)
-                if wait_for_tree and win32api.GetLastInputInfo() != last_input:
-                    return None
                 if field:
                     return field
                 # Retry only a host placeholder, never a rejected field or button.
