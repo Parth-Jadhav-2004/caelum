@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Settings } from "./settings";
+import { Dictionary, Settings } from "./settings";
 import { ipc } from "@/lib/ipc";
 import { testModels } from "@/test-models";
 import { testConfig } from "@/test-config";
@@ -519,4 +519,31 @@ it("asks again if a different release is available at confirmation", async () =>
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   expect(screen.getByRole("status")).toHaveTextContent("Version 0.6.0 is available.");
   expect(ipc).not.toHaveBeenCalledWith("updates.stage", { version: "0.6.0" });
+});
+
+it.each([
+  ["distil-large-v3.5", "Whisper initial prompt"],
+  ["parakeet-110m", "unsupported characters"],
+  ["canary-180m", "without vocabulary hints"],
+  ["cohere-transcribe", "without vocabulary hints"],
+  ["moonshine-base", "without vocabulary hints"],
+])("shows the hint support for %s and its configured fallback", (model, hint) => {
+  render(<Dictionary config={{ ...testConfig, stt: {
+    ...testConfig.stt, engine: "local", local_model: model, fallback: "online",
+  } }} change={vi.fn()} />);
+  expect(screen.getByText(new RegExp(hint))).toBeVisible();
+  expect(screen.getByText(/Fallback · Online speech sends your vocabulary/)).toBeVisible();
+});
+
+it("explains and explicitly enables the expanded scope of existing rules", async () => {
+  const change = vi.fn();
+  const config = { ...testConfig, cleanup: { ...testConfig.cleanup,
+    online_replacements: false, replacements: { "sea lum": "Caelum" },
+  } };
+  render(<Dictionary config={config} change={change} />);
+  const scope = screen.getByRole("switch", { name: "Use replacements for online dictation" });
+  expect(scope).not.toBeChecked();
+  expect(screen.getByText(/also applies every saved rule/)).toBeVisible();
+  await userEvent.click(scope);
+  expect(change).toHaveBeenCalledWith({ ...config, cleanup: { ...config.cleanup, online_replacements: true } });
 });

@@ -273,3 +273,14 @@ def test_utterance_pauses_are_used_before_sequence_decoder_ceiling():
     # can produce only one sentence. Prefer the earlier complete-utterance pause.
     regions = [(0, 17 * RATE), (18 * RATE, 35 * RATE)]
     assert list(pause_chunks(regions, 35)) == regions
+
+
+def test_exact_replacements_preserve_code_and_tidy_deletions():
+    from caelum.dictionary import replace_phrases
+
+    rules = {"a+b": "$1", "token": "x.y", "extra": "", "line break": "\n"}
+    text = "if token:\n    use a+b extra twice extra! my_token"
+    assert replace_phrases(text, rules)[0] == "if x.y:\n    use $1 twice! my_token"
+    assert replace_phrases("line break", rules)[0] == "\n"
+    assert replace_phrases("extra extra", rules)[0] == ""
+    assert replace_phrases("done extra extra.", rules)[0] == "done."

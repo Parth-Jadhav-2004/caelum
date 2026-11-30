@@ -137,8 +137,14 @@ uses `.python-version` (3.14); native packages use their target system Python.
 
 ## Vocabulary, offline transcription, and cleanup styles
 
-Dictionary includes custom vocabulary (up to 4000 characters), shared by
-Online and local recognition. Names and technical terms act as recognition hints.
+Dictionary saves up to 4,000 characters of vocabulary. Online transcription sends
+that text to the speech provider as a prompt. Local Whisper uses an initial
+prompt. Parakeet uses supported phrases as hotwords. The Cohere, Canary and
+Moonshine adapters currently have no decoder hints. **Remember this correction**
+on Home and in History details previews a phrase such as “sea lum” → “Caelum”.
+Caelum applies saved replacements on device after local or online cleanup.
+Existing saved rules keep their local-only scope until you enable **Use replacements
+for online dictation** in Dictionary.
 The **Styles** page offers Off, Light, Thorough, Email, Casual, and Code for
 online dictation, with examples. Enabled styles retain the
 existing conservative validation and fall back to raw text on failure.

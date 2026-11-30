@@ -19,6 +19,7 @@ import {
   BookOpen,
   Wand2,
 } from "lucide-react";
+import { CorrectionSettings } from "@/lib/correction-settings";
 import { useEngine } from "@/hooks/use-engine";
 import { useApp, type Page } from "@/stores/app";
 import { ipc, errorText, IpcError, type Config, type ConfigPatch } from "@/lib/ipc";
@@ -47,13 +48,15 @@ import {
 import { version } from "../package.json";
 import { History } from "@/features/history";
 import { CaelumBrand } from "@/components/brand";
-import { Styles } from "@/features/styles";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { toast } from "sonner";
 import { Dashboard, Statistics } from "@/features/dashboard";
+const Styles = lazy(() =>
+  import("@/features/styles").then((m) => ({ default: m.Styles })),
+);
 const Settings = lazy(() =>
   import("@/features/settings").then((m) => ({ default: m.Settings })),
 );
@@ -506,9 +509,12 @@ export default function App() {
                         : "screen-enter mx-auto max-w-5xl px-4 py-8 sm:px-8"
                     }
                   >
-                    {page === "home" && <Dashboard config={config} />}{" "}
+                    {(page === "home" || page === "history") && (
+                      <CorrectionSettings.Provider value={{ config, commit }}>
+                        {page === "home" ? <Dashboard config={config} /> : <History />}
+                      </CorrectionSettings.Provider>
+                    )}
                     {page === "statistics" && <Statistics />}
-                    {page === "history" && <History />}
                     {page === "styles" && <Styles config={config} change={change} saveState={saveState} />}
                     {page === "dictionary" && (
                       <div className="space-y-8">

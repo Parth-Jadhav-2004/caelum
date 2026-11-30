@@ -642,3 +642,29 @@ async def test_channel_switch_invalidates_completed_and_inflight_update_checks(b
     assert await pending is None
     with pytest.raises(ValueError, match="Check for updates first"):
         await backend.dispatch("updates.stage", {})
+
+
+async def test_dictionary_preview_matches_delivery_rules_without_writing(backend):
+    config = load(backend.path)
+    config.cleanup.replacements = {"sea lum studio": "Studio", "Caelum": "cascade"}
+    save(config, backend.path)
+    before = backend.path.read_bytes()
+    result = await backend.dispatch("dictionary.preview", {
+        "text": "SEA LUM studio, sea lum and sea lum_id.",
+        "heard": "sea lum", "replacement": "Caelum",
+    })
+    assert result == {"text": "Studio, Caelum and sea lum_id.", "matches": 1}
+    assert before == backend.path.read_bytes()
+    with pytest.raises(ValueError, match="Dictionary"):
+        await backend.dispatch("dictionary.preview", {"text": "x", "heard": " ", "replacement": "y"})
+
+
+@pytest.mark.parametrize("method,params", [
+    ("dictionary.preview", {"heard": "x", "replacement": 1, "text": "x"}),
+    ("transcript.latest", {"history": True}),
+])
+def test_invalid_correction_requests(method, params):
+    from caelum.ipc_contract import validate_request
+
+    with pytest.raises(ValueError, match="Invalid request"):
+        validate_request(method, params)

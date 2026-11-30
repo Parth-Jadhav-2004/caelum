@@ -11,6 +11,8 @@ explicit exceptions for cancellable samples and read operations. Settings are
 merged and semantically validated before atomic TOML replacement; partial patches
 preserve fields the client does not edit.
 
+Status can include `finished_session` while the latest text is available in service memory. Home calls `transcript.latest` with that session ID when opening the correction editor. The service checks the session and desktop lock. `dictionary.preview` takes `text`, `heard` and `replacement`, and returns the resulting sample text and the proposed rule’s match count. The preview reads the current rules and performs no writes. Confirmation uses `settings.save`.
+
 React calls the Tauri `backend` command, Rust writes a JSONL v1 request to its
 managed Python child, and Python invokes existing services/HTTPX providers.
 The service daemon remains responsible for capture, history callbacks, media,

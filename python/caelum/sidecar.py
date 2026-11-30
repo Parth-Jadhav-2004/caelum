@@ -235,7 +235,7 @@ class Backend:
         title, detail = service_presentation(value if value["running"] else None)
         selected = self.switching_model or self.pending_model or config.stt.local_model
         progress = self.models.states.get(selected, {})
-        if value.get("state") in ("hidden", "success", "unrefined", "saved", "copied", "no_speech"):
+        if value.get("state") in ("hidden", "success", "unrefined", "saved", "copied", "no_speech", "empty_result"):
             if self.switching_model:
                 title, detail = "Loading speech model", get_model(selected)["label"]
             elif progress.get("state") in ("queued", "downloading", "stalled", "verifying", "installing", "failed"):
@@ -370,6 +370,18 @@ class Backend:
                     for name in {config.stt.key_env, config.cleanup.key_env}
                 },
             }
+        if method == "transcript.latest":
+            return await asyncio.to_thread(request, method, token=params["session"])
+        if method == "dictionary.preview":
+            from .config import validate
+            from .dictionary import replace_phrases
+
+            heard = params["heard"]
+            config.cleanup.replacements[heard] = params["replacement"]
+            validate(config)
+            text, matches = replace_phrases(params["text"], config.cleanup.replacements,
+                                            preview_key=heard)
+            return {"text": text, "matches": matches}
         if method == "status":
             return await self.status()
         if method == "models.list":
@@ -738,6 +750,8 @@ async def run(output=None):
                 "status",
                 "history",
                 "summary",
+                "transcript.latest",
+                "dictionary.preview",
                 "devices",
                 "microphone.test",
                 "practice",

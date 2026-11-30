@@ -1,3 +1,4 @@
+import { CorrectionSettings } from "@/lib/correction-settings";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -303,4 +304,52 @@ it("keeps the previous history visible while a new search is loading", async () 
   expect(screen.queryByLabelText("Loading dictations")).not.toBeInTheDocument();
   completeSearch([{ ...entry, final_transcript: "Found words" }]);
   expect(await screen.findByText("Found words")).toBeVisible();
+});
+
+it.each(["home", "history"])("previews and confirms a correction from %s", async (page) => {
+  const user = userEvent.setup();
+  const commit = vi.fn().mockResolvedValue(undefined);
+  const entry = {
+    id: "1", created_at: "2026-11-30", final_transcript: "Ask sea lum.",
+    duration_ms: 900, word_count: 3, copied: 0, refined: 0,
+  };
+  const settings = {
+    ...testConfig,
+    desktop: { ...testConfig.desktop, history_enabled: false },
+    cleanup: { ...testConfig.cleanup, replacements: { "test id": "test_ID" } },
+  };
+  vi.mocked(ipc).mockImplementation((async (method: string) => {
+    if (method === "bootstrap") return { config: settings };
+    if (method === "history") return page === "history" ? [entry] : [];
+    if (method === "transcript.latest") return { text: entry.final_transcript };
+    if (method === "dictionary.preview") return { text: "Ask Caelum.", matches: 1 };
+    return {};
+  }) as typeof ipc);
+  useApp.setState({ status: { ...useApp.getState().status!, finished_session: "s1" } });
+  mount(
+    <CorrectionSettings.Provider value={{ config: settings, commit }}>
+      {page === "home" ? <Dashboard config={settings} /> : <History />}
+    </CorrectionSettings.Provider>,
+  );
+  if (page === "history")
+    await user.click(await screen.findByRole("button", { name: "Show dictation details" }));
+  expect(ipc).not.toHaveBeenCalledWith("transcript.latest", expect.anything());
+  await user.click(await screen.findByRole("button", { name: "Remember this correction" }));
+  if (page === "home") expect(ipc).toHaveBeenCalledWith("transcript.latest", { session: "s1" });
+  const heard = await screen.findByRole("textbox", { name: "Heard phrase" });
+  expect(heard).toHaveValue(entry.final_transcript);
+  await user.clear(heard);
+  await user.type(heard, "sea lum");
+  expect(screen.getByRole("button", { name: "Save correction" })).toBeDisabled();
+  await user.type(screen.getByRole("textbox", { name: "Intended spelling" }), "Caelum");
+  expect(await screen.findByText("Ask Caelum.")).toBeVisible();
+  expect(ipc).toHaveBeenCalledWith("dictionary.preview", {
+    text: entry.final_transcript, heard: "sea lum", replacement: "Caelum",
+  });
+  expect(commit).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Save correction" }));
+  expect(commit).toHaveBeenCalledWith({ ...settings, cleanup: {
+    ...settings.cleanup, replacements: { "test id": "test_ID", "sea lum": "Caelum" },
+  } });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });

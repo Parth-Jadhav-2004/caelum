@@ -43,8 +43,11 @@ def privacy(config):
 
 
 def setup_fingerprint(config):
+    cleanup = asdict(config.cleanup)
+    # A delivery preference does not invalidate provider or microphone checks.
+    cleanup.pop("online_replacements")
     return hashlib.sha256(json.dumps({
-        "app": asdict(config.app), "stt": asdict(config.stt), "cleanup": asdict(config.cleanup),
+        "app": asdict(config.app), "stt": asdict(config.stt), "cleanup": cleanup,
     }, sort_keys=True).encode()).hexdigest()
 
 
@@ -171,6 +174,8 @@ async def practice(config, pcm, cancelled):
         if not raw:
             raise RuntimeError("No speech detected. Try the practice recording again")
         text, refined = await provider.cleanup(raw)
+        if not text:
+            raise RuntimeError("Cleanup removed all the dictated text. Try another phrase.")
         return text, refined
 
     task = asyncio.create_task(transcribe())

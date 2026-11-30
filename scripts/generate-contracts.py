@@ -20,6 +20,10 @@ for cls in (App, STT, Cleanup, Desktop):
 lines.append(
     "export interface Config { app: AppConfig; stt: STTConfig; cleanup: CleanupConfig; desktop: DesktopConfig }"
 )
+models = json.loads((root / "python/caelum/model_catalog.json").read_text())["models"]
+lines.append("export const localRuntimes: Record<string, string> = " + json.dumps(
+    {model["id"]: model["runtime"] for model in models}, indent=2
+))
 (root / "src/lib/config.generated.ts").write_text("\n".join(lines) + "\n")
 
 # Runtime descriptors share the exact source used at the Python boundary.

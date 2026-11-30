@@ -107,7 +107,7 @@ it("saves an online writing style from the sidebar and previews the example", as
   mount();
   const nav = await screen.findByRole("navigation", { name: "Main navigation" });
   await userEvent.click(within(nav).getByRole("button", { name: "Styles" }));
-  expect(screen.getByRole("radio", { name: "Off" })).toBeChecked();
+  expect(await screen.findByRole("radio", { name: "Off" })).toBeChecked();
   await userEvent.click(screen.getByRole("radio", { name: "Email" }));
   expect(screen.getByRole("heading", { name: "Email example" })).toBeVisible();
   await waitFor(() => expect(ipc).toHaveBeenCalledWith("settings.save", {

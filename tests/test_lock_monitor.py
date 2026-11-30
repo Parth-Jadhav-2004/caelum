@@ -8,7 +8,7 @@ from caelum.service import lock_monitor
 
 @pytest.mark.parametrize("audio", ["capture", "pcm"])
 async def test_linux_manual_result_polls_slowly_until_audio_needs_protection(monkeypatch, audio):
-    core = SimpleNamespace(capture=None, pcm=None, manual_result=None, handle=AsyncMock())
+    core = SimpleNamespace(capture=None, pcm=None, latest_text=None, handle=AsyncMock())
     now = 0.0
     probes = []
 
@@ -24,10 +24,10 @@ async def test_linux_manual_result_polls_slowly_until_audio_needs_protection(mon
         if now >= 3.2:
             raise asyncio.CancelledError
         if now >= 2.6:
-            core.manual_result = None
+            core.latest_text = None
             setattr(core, audio, object())
         elif now >= 0.2:
-            core.manual_result = "ready"
+            core.latest_text = "ready"
 
     monkeypatch.setattr("caelum.service.sys.platform", "linux")
     monkeypatch.setattr(asyncio.get_running_loop(), "time", lambda: now)
