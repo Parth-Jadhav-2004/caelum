@@ -55,6 +55,13 @@ async def test_configuration_round_trip_preserves_hidden_values(backend):
         await backend.dispatch("settings.save", {"config": {"app": {"unknown": 1}}})
 
 
+async def test_retired_cleanup_style_cannot_be_saved_by_ipc(backend):
+    original = backend.path.read_bytes()
+    with pytest.raises(ValueError, match="Unknown configuration option"):
+        await backend.dispatch("settings.save", {"config": {"cleanup": {"style": "code"}}})
+    assert backend.path.read_bytes() == original
+
+
 async def test_failed_save_preserves_original_config(backend):
     original = backend.path.read_bytes()
     with pytest.raises(ValueError):

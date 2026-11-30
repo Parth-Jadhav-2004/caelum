@@ -13,9 +13,8 @@ import httpx
 from .audio import RATE, wav_bytes
 from .credentials import get as credential
 from .quality import (
-    cleanup_prompt,
+    CLEANUP_PROMPT,
     format_spoken_list,
-    normalize,
     preserves_dictated_layout,
     validate_cleanup,
 )
@@ -368,7 +367,13 @@ class Providers:
                     if response.is_error:
                         raise response_error(response)
                     body = response.json()
-                    text = normalize(body["text"])
+                    text = body["text"].replace("\r\n", "\n")
+                    # Whisper can prefix plain text with one space. Keep indentation
+                    # and line breaks when the recognizer returns structured text.
+                    if "\n" not in text and not text.startswith(("  ", "\t")):
+                        text = text.strip(" ")
+                    if not text.strip():
+                        text = ""
                     words = [
                         {
                             "word": w["word"],
@@ -408,16 +413,15 @@ class Providers:
         raw = spoken_formatting(dictated, language)
         if not cfg.model or not raw.strip() or raw == "- ":
             return raw, False
-        if cfg.style in ("light", "thorough"):
-            formatted = format_spoken_list(raw, language)
-            if formatted != raw:
-                self.metrics["cleanup_refined"] = True
-                return formatted, True
+        formatted = format_spoken_list(raw, language)
+        if formatted != raw:
+            self.metrics["cleanup_refined"] = True
+            return formatted, True
         if needs_contributor_consent(cfg) and cfg.contributor_consent != contributor_scope(cfg):
             self.metrics["cleanup_error"] = "consent_required"
             return raw, False
         prefix, content, suffix = "", raw, ""
-        if raw != dictated and cfg.style != "code":
+        if raw != dictated:
             # A final empty bullet is an insertion point just like a trailing line break.
             lines = raw.split("\n")
             while lines and lines[-1].strip() in ("", "-"):
@@ -462,7 +466,7 @@ class Providers:
                             else {}
                         ),
                         "messages": [
-                            {"role": "system", "content": cleanup_prompt(cfg.style)},
+                            {"role": "system", "content": CLEANUP_PROMPT},
                             {"role": "user", "content": content},
                         ],
                     },
@@ -478,8 +482,6 @@ class Providers:
                     return raw, False
                 result, refined = validate_cleanup(
                     content, choice["message"]["content"],
-                    preserve_whitespace=cfg.style == "code",
-                    allow_lists=cfg.style in ("light", "thorough"),
                 )
                 if refined and raw != dictated:
                     refined = preserves_dictated_layout(content, result)

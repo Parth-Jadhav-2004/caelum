@@ -5,7 +5,7 @@ import httpx
 import pytest
 from caelum.config import Config
 from caelum.providers import Providers, offline_cleanup, spoken_formatting
-from caelum.quality import cleanup_prompt, validate_cleanup
+from caelum.quality import CLEANUP_PROMPT, validate_cleanup
 
 SHOPPING = (
     "shopping list first rice second onion third oil",
@@ -48,11 +48,10 @@ CONVERSATIONAL_BULLETS = [
     *CONVERSATIONAL_BULLETS,
     tuple("\n".join(parts) for parts in zip(*CONVERSATIONAL_BULLETS, strict=True)),
 ])
-@pytest.mark.parametrize("engine,style", [("local", "light"), ("online", "light"), ("online", "thorough")])
-async def test_conversational_bullet_dictation(raw, expected, engine, style):
+@pytest.mark.parametrize("engine", ["local", "online"])
+async def test_conversational_bullet_dictation(raw, expected, engine):
     config = Config()
     config.stt.engine = engine
-    config.cleanup.style = style
     config.cleanup.model = "configured"
     # Echo the paragraph, as a provider may do when it misses the spoken cues.
     response = Mock(return_value=httpx.Response(200, json={"choices": [{"message": {"content": raw}}]}))
@@ -72,9 +71,8 @@ TEN_ITEM_OUTPUT = (
 )
 
 
-@pytest.mark.parametrize("style", ["light", "thorough"])
-def test_cleanup_prompt_includes_list_rules_and_examples(style):
-    prompt = cleanup_prompt(style)
+def test_cleanup_prompt_includes_list_rules_and_examples():
+    prompt = CLEANUP_PROMPT
     assert "two or more distinct items with clear list cues" in prompt
     assert "Use a numbered list when order is spoken or implied" in prompt
     assert 'use "- " bullets' in prompt
@@ -95,17 +93,15 @@ def test_cleanup_prompt_includes_list_rules_and_examples(style):
     ("steps " + " ".join(f"number {n} check file {n}" for n in range(1, 101)),
      "Steps:\n\n" + "\n".join(f"{n}. Check file {n}" for n in range(1, 101))),
 ])
-@pytest.mark.parametrize("style", ["light", "thorough"])
-async def test_mock_list_cleanup(raw, formatted, style, monkeypatch):
+async def test_mock_list_cleanup(raw, formatted, monkeypatch):
     config = Config()
     config.cleanup.model = "test-model"
-    config.cleanup.style = style
     monkeypatch.setenv(config.cleanup.key_env, "test-key")
 
     def respond(request):
         body = json.loads(request.content)
         assert body["messages"] == [
-            {"role": "system", "content": cleanup_prompt(config.cleanup.style)},
+            {"role": "system", "content": CLEANUP_PROMPT},
             {"role": "user", "content": raw},
         ]
         assert body["max_tokens"] >= len(formatted.encode())
@@ -115,31 +111,16 @@ async def test_mock_list_cleanup(raw, formatted, style, monkeypatch):
         assert await Providers(config, client).cleanup(raw) == (formatted, True)
 
 
-@pytest.mark.parametrize("style", ["light", "thorough"])
 @pytest.mark.parametrize("reply", [SPOKEN_SHOPPING[0], "Purchase two apples."])
-async def test_explicit_list_needs_no_online_completion(style, reply):
+async def test_explicit_list_needs_no_online_completion(reply):
     config = Config()
     config.cleanup.model = "test-model"
-    config.cleanup.style = style
     respond = Mock(return_value=httpx.Response(200, json={"choices": [{"message": {"content": reply}}]}))
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         provider = Providers(config, client, credential_resolver=lambda _: "test-key")
         assert await provider.cleanup(SPOKEN_SHOPPING[0]) == (SPOKEN_SHOPPING[1], True)
         assert provider.metrics["http_calls"] == 0 and provider.metrics["cleanup_refined"]
     respond.assert_not_called()
-
-
-@pytest.mark.parametrize("style", ["code", "casual", "email"])
-async def test_other_online_styles_leave_list_decisions_to_provider(style):
-    config = Config()
-    config.cleanup.model = "test-model"
-    config.cleanup.style = style
-    raw = SPOKEN_SHOPPING[0]
-    respond = Mock(return_value=httpx.Response(200, json={"choices": [{"message": {"content": raw}}]}))
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        provider = Providers(config, client, credential_resolver=lambda _: "test-key")
-        assert await provider.cleanup(raw) == (raw, True)
-    respond.assert_called_once()
 
 
 @pytest.mark.parametrize("result", [
@@ -149,7 +130,7 @@ async def test_other_online_styles_leave_list_decisions_to_provider(style):
 ])
 def test_changed_list_falls_back_to_dictation(result):
     raw = SHOPPING[0]
-    assert validate_cleanup(raw, result, allow_lists=True) == (raw, False)
+    assert validate_cleanup(raw, result) == (raw, False)
 
 
 @pytest.mark.parametrize("raw,result", [
@@ -161,7 +142,7 @@ def test_changed_list_falls_back_to_dictation(result):
     ("Bullet points: first Windows third Linux", "Bullet points:\n\n- Windows\n- Linux"),
 ])
 def test_bullet_cleanup_rejects_lost_words_and_skipped_ordinals(raw, result):
-    assert validate_cleanup(raw, result, allow_lists=True) == (raw, False)
+    assert validate_cleanup(raw, result) == (raw, False)
 
 
 async def test_length_limited_response_never_pastes_a_partial_list(monkeypatch):
@@ -242,11 +223,9 @@ def test_offline_ordinal_limit_still_formats_ten_items(fraction):
     assert offline_cleanup(TEN_ITEM_LIST + fraction, {}, "en-US") == TEN_ITEM_OUTPUT + fraction
 
 
-@pytest.mark.parametrize("style", ["light", "thorough"])
-async def test_online_ordinal_limit_lets_the_provider_refine_the_complete_dictation(style):
+async def test_online_ordinal_limit_lets_the_provider_refine_the_complete_dictation():
     config = Config()
     config.cleanup.model = "test-model"
-    config.cleanup.style = style
     raw = TEN_ITEM_LIST + " eleventh tea"
     respond = Mock(return_value=httpx.Response(200, json={"choices": [{"message": {"content": raw}}]}))
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
@@ -285,7 +264,7 @@ def test_non_english_transcription_does_not_infer_english_list_commands():
     SPOKEN_SHOPPING[1].replace("2. Oil\n3. Rice", "2. Rice\n3. Oil"),
 ])
 def test_online_cleanup_preserves_contents_when_shortening_a_spoken_list_request(wrong):
-    assert validate_cleanup(SPOKEN_SHOPPING[0], wrong, allow_lists=True) == (
+    assert validate_cleanup(SPOKEN_SHOPPING[0], wrong) == (
         SPOKEN_SHOPPING[0], False,
     )
 
@@ -312,7 +291,6 @@ async def test_local_engine_formats_spoken_list_without_network_even_with_online
     config = Config()
     config.stt.engine = "local"
     config.cleanup.model = "configured-online-editor"
-    config.cleanup.style = "email"
     respond = Mock()
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         assert await Providers(config, client).cleanup(SPOKEN_SHOPPING[0]) == (
@@ -321,16 +299,14 @@ async def test_local_engine_formats_spoken_list_without_network_even_with_online
     respond.assert_not_called()
 
 
-@pytest.mark.parametrize("style", ["light", "thorough", "email", "casual", "code"])
 @pytest.mark.parametrize("response,expected", [
     ("Notes.\n\n- Rice.", ("Notes.\n\n- Rice.", True)),
     ("Notes.\n\nRice.", ("Notes.\n\n- rice.", False)),
     ("Notes. Rice.", ("Notes.\n\n- rice.", False)),
     ("- Notes.\n\nRice.", ("Notes.\n\n- rice.", False)),
 ])
-async def test_cleanup_keeps_explicit_single_bullet(style, response, expected, monkeypatch):
+async def test_cleanup_keeps_explicit_single_bullet(response, expected, monkeypatch):
     config = Config()
-    config.cleanup.style = style
     config.cleanup.model = "test-model"
     monkeypatch.setenv(config.cleanup.key_env, "test-key")
     transport = httpx.MockTransport(
@@ -340,12 +316,10 @@ async def test_cleanup_keeps_explicit_single_bullet(style, response, expected, m
         assert await Providers(config, client).cleanup("Notes. New paragraph. Bullet point. rice.") == expected
 
 
-@pytest.mark.parametrize("style", ["email", "casual", "code"])
 @pytest.mark.parametrize("response,valid", [("Rice.", False), ("- Rice.", True)])
-async def test_explicit_bullet_without_any_newline(monkeypatch, style, response, valid):
+async def test_explicit_bullet_without_any_newline(monkeypatch, response, valid):
     config = Config()
     config.cleanup.model = "test-model"
-    config.cleanup.style = style
     monkeypatch.setenv(config.cleanup.key_env, "test-key")
     transport = httpx.MockTransport(
         lambda _: httpx.Response(200, json={"choices": [{"message": {"content": response}}]})
@@ -357,7 +331,7 @@ async def test_explicit_bullet_without_any_newline(monkeypatch, style, response,
 
 
 def test_cleanup_rejects_inferred_single_bullet():
-    assert validate_cleanup("Rice.", "- Rice.", allow_lists=True) == ("Rice.", False)
+    assert validate_cleanup("Rice.", "- Rice.") == ("Rice.", False)
 
 
 @pytest.mark.parametrize("raw,formatted", [SHOPPING, ISSUES])

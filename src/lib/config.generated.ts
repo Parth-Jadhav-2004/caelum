@@ -31,7 +31,6 @@ export interface STTConfig {
   concurrency: number
 }
 export interface CleanupConfig {
-  style: string
   replacements: Record<string, string>
   base_url: string
   key_env: string

@@ -38,9 +38,12 @@ def config(monkeypatch):
 
 
 async def test_stt_file_upload_offsets_and_no_streaming(config):
+    config.stt.vocabulary = "Caelum, PyTorch"
+
     def respond(request):
         assert request.url.path.endswith("/audio/transcriptions")
         assert b'filename="dictation.wav"' in request.content
+        assert b'name="prompt"\r\n\r\nCaelum, PyTorch' in request.content
         assert b"RIFF" in request.content
         return httpx.Response(
             200, json={"text": "hello", "words": [{"word": "hello", "start": 0.1, "end": 0.5}]}
@@ -297,7 +300,6 @@ async def test_provider_errors_and_metrics_omit_sensitive_content(config, caplog
 
 @pytest.mark.parametrize("text", ["if ready:\n    launch()", "\tlaunch()\n", "value = 2  # note\n\n"])
 async def test_code_cleanup_preserves_whitespace(config, text):
-    config.cleanup.style = "code"
     def respond(request):
         return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
@@ -305,14 +307,12 @@ async def test_code_cleanup_preserves_whitespace(config, text):
         assert await provider.cleanup(text) == (text, True)
 
 
-@pytest.mark.parametrize("style", ["light", "thorough", "email", "casual"])
 @pytest.mark.parametrize("response,expected", [
     ("\n\nHello.\n", ("\n\nHello.\n", True)),
     ("Hello.", ("\n\nHello.\n", True)),
     ("Unrelated invented text.", ("\n\nhello\n", False)),
 ])
-async def test_online_cleanup_preserves_dictated_boundary_breaks(config, style, response, expected):
-    config.cleanup.style = style
+async def test_online_cleanup_preserves_dictated_boundary_breaks(config, response, expected):
     transport = httpx.MockTransport(
         lambda _: httpx.Response(200, json={"choices": [{"message": {"content": response}}]})
     )
@@ -324,18 +324,16 @@ async def test_online_cleanup_preserves_dictated_boundary_breaks(config, style, 
 @pytest.mark.parametrize("result", ["", "   ", "unrelated fabricated words", "bad\x00text"])
 def test_code_cleanup_rejection_preserves_raw_whitespace(result):
     raw = "if ready:\n\tlaunch()\n"
-    assert validate_cleanup(raw, result, preserve_whitespace=True) == (raw, False)
+    assert validate_cleanup(raw, result) == (raw, False)
 
 
-@pytest.mark.parametrize("style", ["light", "thorough", "email", "casual"])
 @pytest.mark.parametrize("response,valid", [
     ("Hello there.\n\nWorld.\nAgain.", True),
     ("Hello there. World.\nAgain.", False),
     ("Hello there.\nWorld.\nAgain.", False),
     ("Hello\n\nthere. World.\nAgain.", False),
 ])
-async def test_internal_command_breaks_survive_cleanup(config, style, response, valid):
-    config.cleanup.style = style
+async def test_internal_command_breaks_survive_cleanup(config, response, valid):
     dictated = "hello there. New paragraph. world. New line. again."
     fallback = "hello there.\n\nworld.\nagain."
     transport = httpx.MockTransport(
@@ -345,3 +343,31 @@ async def test_internal_command_breaks_survive_cleanup(config, style, response, 
         assert await Providers(config, client).cleanup(dictated) == (
             response if valid else fallback, valid,
         )
+
+
+@pytest.mark.parametrize("raw,changed", [
+    ("use retry_count here", "Use RETRY_COUNT here."),
+    ("call getToken now", "Call gettoken now."),
+    ("compile with C++ today", "Compile with C today."),
+    ("set `x != y` as the condition", "Set `x == y` as the condition."),
+    ("if ready:\n    launch()", "If ready:\nlaunch()"),
+    ("compare x != y here", "Compare x == y here."),
+    ("run launch() now", "```\nrun launch() now\n```"),
+])
+def test_automatic_cleanup_rejects_changed_code(raw, changed):
+    assert validate_cleanup(raw, changed) == (raw, False)
+
+
+async def test_code_layout_survives_transcription_and_cleanup(config):
+    raw = "if ready:\n    launch()\n"
+
+    def respond(request):
+        if request.url.path.endswith("/audio/transcriptions"):
+            return httpx.Response(200, json={"text": raw})
+        assert json.loads(request.content)["messages"][-1]["content"] == raw
+        return httpx.Response(200, json={"choices": [{"message": {"content": raw}}]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        provider = Providers(config, client)
+        transcript = await provider.stt(b"\0" * 1000)
+        assert await provider.cleanup(transcript.text) == (raw, True)

@@ -38,12 +38,14 @@ For hold-to-talk, focus a text field, hold your shortcut while speaking, then re
 ## Where your words go
 
 - **On this computer:** The downloaded model processes audio locally. Online fallback is off by default. If you enable it, Caelum can send audio to your provider when the model is missing or cannot load.
-- **Online:** Your transcription provider receives audio and custom vocabulary. If you enable online cleanup, its provider also receives the transcript.
+- **Online:** Your transcription provider receives audio and custom vocabulary. Fresh profiles also send the transcript to Groq for automatic refinement. Clear **Online cleanup model** during setup or the cleanup **Model** in **Settings → Advanced** to use transcription alone.
 - **History and clipboard:** Caelum saves final transcripts by default, not recordings. The local history database is unencrypted. Turn off **Save dictation history** in **Settings → Privacy & data** to stop saving new entries. Clipboard managers and exports can keep separate copies. See the [privacy and retention guide](docs/privacy.md).
 
 ## Guides and development
 
+For the path from a desktop action to the engine, storage and platform adapters, see the [application guide for contributors and agents](AGENTS.md).
+
 - [Linux first-run help](docs/linux.md#first-run-help) and [Windows desktop behavior](docs/windows.md#desktop-behavior-to-verify-on-a-windows-machine): microphone, shortcut, and paste troubleshooting.
-- [Vocabulary and spoken formatting](docs/desktop-reference.md#vocabulary-offline-transcription-and-cleanup-styles): dictate a list or add names the recognizer should know.
+- [Vocabulary and spoken formatting](docs/desktop-reference.md#dictionary-and-automatic-formatting): dictate a list or add names the recognizer should know.
 - [Local models](docs/desktop-reference.md#on-this-computer) and [optional NVIDIA setup](docs/nvidia.md): choose, verify, and run a model on your hardware.
 - [Try the development app on Linux](docs/try-dev.md) or [build on Windows](docs/windows.md#build-on-windows). For checks and packaging, see the [desktop reference](docs/desktop-reference.md) and [contributing guide](CONTRIBUTING.md).

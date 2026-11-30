@@ -4,8 +4,10 @@ Release notes, newest first.
 
 ## Unreleased
 
+- Online refinement automatically handles prose, lists, email and code. The Styles page has been removed. Fresh online profiles use Groq for refinement. Existing profiles keep their configured model or transcription-only setting.
+
 - Choosing **Quit Caelum** exits in one step, including during recording.
-- Local dictation and Light and Thorough cleanup now recognize conversational bullet lists introduced with “bullet points,” including “first one,” “second,” and “the third is.” Transcript previews preserve the list’s line breaks.
+- Local dictation and online refinement now recognize conversational bullet lists introduced with “bullet points,” including “first one,” “second,” and “the third is.” Transcript previews preserve the list’s line breaks.
 
 ## 0.5.5
 

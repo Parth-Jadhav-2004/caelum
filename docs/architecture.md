@@ -37,8 +37,8 @@ failure cancels capture. See migration.md for the upstream Wayland constraints.
 
 The desktop tray is implemented in Tauri. Closing hides only if a tray was created
 and a StatusNotifierWatcher is present. If that watcher disappears the main window
-is shown again. Quit always asks for confirmation and backend shutdown enforces
-fresh active-work checks. No global Rust shortcut registration competes with the
+is shown again. Choosing Quit flushes pending settings and shuts down the owned
+recording service, including an active recording. No global Rust shortcut registration competes with the
 existing compositor/portal bindings.
 
 Packaging keeps `/usr/bin/caelum` as the CLI/compatibility launcher, adds

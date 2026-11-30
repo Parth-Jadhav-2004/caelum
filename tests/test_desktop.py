@@ -79,6 +79,8 @@ def test_provider_presets_preserve_other_preferences():
 
     config = Config()
     config.app.hotkey = "CTRL + ALT + D"
+    assert provider_preset(config) == 0
+    config.cleanup.model = ""
     assert provider_preset(config) == 1
     groq = apply_provider_preset(config, 0)
     assert provider_preset(groq) == 0
@@ -152,6 +154,7 @@ async def test_connection_status(result, expected, monkeypatch):
             "missing_key" if result == "missing" else result,
         )
     monkeypatch.setattr("caelum.providers.Providers.models", models)
+    config.cleanup.model = ""
     text = await connection_status(config)
     assert expected in text
     assert "Refinement: off" in text

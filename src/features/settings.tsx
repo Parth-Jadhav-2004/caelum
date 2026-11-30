@@ -487,8 +487,8 @@ export function Settings({
                       }}
                     />
                   </Row>
-                  <Row title="Online refinement" detail="Choose how to format online dictations.">
-                    <Button variant="outline" onClick={() => navigate("styles")}>Open Styles</Button>
+                  <Row title="Online refinement" detail="A cleanup model can correct grammar, format lists and preserve code. Leave its model field empty to turn it off.">
+                    <Button variant="outline" onClick={() => setGroup("Advanced")}>Provider settings</Button>
                   </Row>
                   <Row title="Connection" detail={connection || undefined}>
                     <div className="flex flex-wrap gap-2">
@@ -810,7 +810,7 @@ export function Dictionary({
   }
   return (
     <div className="space-y-4">
-      <p className="text-body text-muted-foreground">Names and words you use</p>
+      <p className="text-body text-muted-foreground">Names and technical terms help your online provider, local Whisper or Parakeet recognize what you say.</p>
       <form
         className="flex gap-3"
         onSubmit={(e) => {
@@ -850,7 +850,7 @@ export function Dictionary({
       </ul>
       <h2 className="pt-4 text-section font-medium">Replacements</h2>
       <p className="text-meta text-muted-foreground">
-        Applied when you use a local model.
+        After local transcription, a matching phrase is replaced with the spelling you enter here.
       </p>
       <form
         className="flex flex-wrap gap-3"

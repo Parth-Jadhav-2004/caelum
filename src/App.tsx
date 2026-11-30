@@ -17,7 +17,6 @@ import {
   ChartNoAxesColumn,
   Settings as SettingsIcon,
   BookOpen,
-  Wand2,
 } from "lucide-react";
 import { useEngine } from "@/hooks/use-engine";
 import { useApp, type Page } from "@/stores/app";
@@ -47,7 +46,6 @@ import {
 import { version } from "../package.json";
 import { History } from "@/features/history";
 import { CaelumBrand } from "@/components/brand";
-import { Styles } from "@/features/styles";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Toaster } from "@/components/ui/sonner";
@@ -67,7 +65,6 @@ const pages = [
   { id: "home", title: "Home", icon: Home },
   { id: "history", title: "History", icon: Clock3 },
   { id: "dictionary", title: "Dictionary", icon: BookOpen },
-  { id: "styles", title: "Styles", icon: Wand2 },
   { id: "statistics", title: "Insights", icon: ChartNoAxesColumn },
   { id: "settings", title: "Settings", icon: SettingsIcon },
 ] as const;
@@ -493,7 +490,6 @@ export default function App() {
                     {page === "home" && <Dashboard config={config} />}{" "}
                     {page === "statistics" && <Statistics />}
                     {page === "history" && <History />}
-                    {page === "styles" && <Styles config={config} change={change} saveState={saveState} />}
                     {page === "dictionary" && (
                       <div className="space-y-8">
                         <h1 tabIndex={-1} className="text-title font-semibold">
