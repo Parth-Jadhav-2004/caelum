@@ -1,4 +1,4 @@
-import { RememberCorrection } from "@/components/remember-correction";
+import { CorrectionAction } from "@/components/correction-action";
 import { History } from "./history";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -226,7 +226,7 @@ export function Dashboard({ config }: { config: Config }) {
             )}
           </div>
           {status?.finished_session && (
-            <RememberCorrection key={status.finished_session} source={{ session: status.finished_session }} />
+            <CorrectionAction key={status.finished_session} source={{ session: status.finished_session }} />
           )}
           {status?.can_copy && (
             <Button
