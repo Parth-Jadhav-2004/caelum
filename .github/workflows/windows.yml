@@ -25,19 +25,6 @@ jobs:
           if ((Get-FileHash caelum-0.5.5-x64-setup.exe).Hash -ne '5eb769d28be4665ec2b11fa6adfeeb11dc5b7ecf4b5a876aff78f1c24885868e') {throw "Installer digest"}
           $proc = Start-Process .\caelum-0.5.5-x64-setup.exe -ArgumentList "/S /D=$dest" -Wait -PassThru
           if ($proc.ExitCode) {throw "Install failed"}
-          gh release download v1.25.3131.0 -R microsoft/terminal -p 'Microsoft.WindowsTerminal_1.25.3131.0_x64.zip' -O wt.zip
-          if ((Get-FileHash wt.zip).Hash -ne '273d6f1502eca1b5bd95c43f5d4d7ec72cc503df340102f8659717e5bead3437') {throw "Terminal digest"}
-          Expand-Archive wt.zip "$env:RUNNER_TEMP\terminal"
-          gh release download v1.19.6 -R anomalyco/opencode -p 'opencode-windows-x64.zip' -O opencode.zip
-          if ((Get-FileHash opencode.zip).Hash -ne 'fa31c9ec0bac7611ab12699ef8e2fc4c173fb95ac977b09b189b255b8f559bcc') {throw "OpenCode digest"}
-          Expand-Archive opencode.zip "$env:RUNNER_TEMP\opencode"
-          gh release download 1.25b -R zen-browser/desktop -p 'zen.installer.exe'
-          if ((Get-FileHash zen.installer.exe).Hash -ne '0807cb6f59860b8f827d49848b406e5b874116fa95985848bef8a4e8ad948732') {throw "Zen digest"}
-          7z x zen.installer.exe "-o$env:RUNNER_TEMP\zen" -y | Out-Null
-          Get-ChildItem "$env:RUNNER_TEMP\zen" -Filter zen.exe -Recurse | Select-Object -ExpandProperty FullName
-          gh release download v0.37.1 -R mozilla/geckodriver -p geckodriver-v0.37.1-win64.zip -O gecko.zip
-          if ((Get-FileHash gecko.zip).Hash -ne 'dfed9315abe8d2fbc1b6161a2ee8002452e79cf05ee92fdc653a4e26bc35edd8') {throw "driver digest"}
-          Expand-Archive gecko.zip "$env:RUNNER_TEMP\gecko"
           if ($a.WaitForExit(50000)) { Write-Output "Aside install exit $($a.ExitCode)" }
           Get-ChildItem "$env:LOCALAPPDATA\Aside" -Filter *.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
           exit 0

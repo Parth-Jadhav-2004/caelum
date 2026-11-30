@@ -117,6 +117,7 @@ def renderer_field(client, top):
     win32gui.EnumChildWindows(top, collect, None)
     focused = client.CreatePropertyCondition(30008, True)  # UIA_HasKeyboardFocusPropertyId
     matches = set()
+    seen = []
     for window in renderers:
         root = client.ElementFromHandle(window)
         elements = root.FindAll(4, focused)  # TreeScope_Descendants of this renderer
@@ -125,9 +126,12 @@ def renderer_field(client, top):
             if element.CurrentIsOffscreen:
                 continue
             identity = field_id(element)
+            seen.append((window,element.CurrentControlType,element.CurrentClassName,element.CurrentIsPassword,identity))
             if not identity:
+                print("renderer blocker",seen,flush=True)
                 return None
             matches.add(identity)
+    print("renderer",renderers,seen,flush=True)
     return matches.pop() if len(matches) == 1 else None
 
 
@@ -149,6 +153,7 @@ def focused_field(*, top, wait_for_tree=False):
                 browser_host = host == "ContentsWebView" or host.startswith("Chrome_WidgetWin_")
                 if not field and browser_host:
                     field = renderer_field(client, top)
+                print("global",top,element.CurrentControlType,host,element.CurrentFrameworkId,field,flush=True)
                 if field:
                     return field
                 # Retry only a host placeholder, never a rejected field or button.
@@ -160,7 +165,8 @@ def focused_field(*, top, wait_for_tree=False):
             return None
         finally:
             del client
-    except (comtypes.COMError, OSError, ValueError, pywintypes.error):
+    except (comtypes.COMError, OSError, ValueError, pywintypes.error) as exc:
+        print("UIA error",repr(exc),flush=True)
         return None
     finally:
         comtypes.CoUninitialize()

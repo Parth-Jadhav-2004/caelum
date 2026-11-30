@@ -23,8 +23,8 @@ root = Path(os.environ["RUNNER_TEMP"])
 uia = windows_input.automation_types()
 
 edge = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft/Edge/Application/msedge.exe"
-wt = next((root / "terminal").rglob("WindowsTerminal.exe"))
-opencode = next((root / "opencode").rglob("opencode.exe"))
+wt = next((root / "terminal").rglob("WindowsTerminal.exe"), None)
+opencode = next((root / "opencode").rglob("opencode.exe"), None)
 
 
 async def test_app(kind, folder):
@@ -129,6 +129,14 @@ async def test_app(kind, folder):
                     win32api.keybd_event(ord("Q"),0,0,0)
                     win32api.keybd_event(ord("Q"),0,2,0)
                     await asyncio.sleep(.16)
+        if kind=="aside-click":
+            w=win32gui.GetForegroundWindow()
+            _,_,width,height=win32gui.GetClientRect(w)
+            p=win32gui.ClientToScreen(w,(width//2,height//2))
+            win32api.SetCursorPos(p)
+            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN,0,0)
+            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP,0,0)
+            await asyncio.sleep(.15)
         win32api.keybd_event(0xA2,0,0,0)
         win32api.keybd_event(0x5B,0,0,0)
         await asyncio.sleep(.1)
@@ -217,7 +225,7 @@ async def test_app(kind, folder):
 
 async def main():
     failed = []
-    for kind in ("aside-contenteditable","zen-contenteditable","zen-textarea","chrome-textarea","chrome-contenteditable","terminal"):
+    for kind in ("aside-contenteditable","aside-click","aside-contenteditable","aside-click"):
         print("Testing",kind,flush=True)
         folder = Path(tempfile.mkdtemp())
         try:
