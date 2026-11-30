@@ -208,3 +208,66 @@ def test_preserves_empty_and_multiformat_windows_clipboard():
         if worker.is_alive():
             worker.kill()
             worker.join()
+
+
+@pytest.mark.parametrize("window_class,element_class,element_type", [
+    ("Chrome_RenderWidgetHostHWND", "", 50004),
+    ("MozillaWindowClass", "", 50004),
+    ("Windows.UI.Input.InputSite.WindowClass", "TermControl", 50032),
+    ("ConsoleWindowClass", "", 50032),
+])
+async def test_keyboard_delivery_preserves_clipboard(bindings, clipboard, control, monkeypatch,
+                                                     window_class, element_class, element_type):
+    from caelum import windows_input as keyboard
+
+    element = SimpleNamespace(CurrentIsPassword=False, CurrentIsEnabled=True,
+                              CurrentClassName=element_class, CurrentControlType=element_type,
+                              GetCurrentPropertyValue=lambda key: key == 30043,
+                              GetRuntimeId=lambda: [42, 7])
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: window_class)
+    monkeypatch.setattr(keyboard, "focused_field", lambda: keyboard.field_id(element))
+    monkeypatch.setattr(desktop.win32api, "GetAsyncKeyState", lambda _: 0)
+    events = []
+
+    def send(count, inputs, size):
+        assert size == (40 if ctypes.sizeof(ctypes.c_void_p) == 8 else 28)
+        for event in inputs:
+            assert event.type == 1 and event.data.key.vk == 0
+            events.append((event.data.key.scan, event.data.key.flags))
+        return count
+
+    monkeypatch.setattr(ctypes.windll.user32, "SendInput", send)
+    target = await bindings.target()
+    await bindings.remember_field(target)
+    assert await bindings.insert(TEXT, target)
+    units = memoryview(TEXT.encode("utf-16-le")).cast("H")
+    assert events == [(unit, flags) for unit in units for flags in (4, 6)]
+    assert clipboard.mock_calls == [call.GetClipboardSequenceNumber()]
+
+
+@pytest.mark.parametrize("failure", ["field", "auto-advance", "window", "modifier", "newline", "tab", "blocked", "partial"])
+async def test_keyboard_stops_or_recovers(bindings, clipboard, control, monkeypatch, failure):
+    from caelum import windows_input as keyboard
+
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "Chrome_RenderWidgetHostHWND")
+    monkeypatch.setattr(keyboard, "focused_field", lambda: (42, 7))
+    target = await bindings.target()
+    await bindings.remember_field(target)
+    if failure == "field":
+        monkeypatch.setattr(keyboard, "focused_field", lambda: (42, 8))
+    if failure == "auto-advance":
+        monkeypatch.setattr(keyboard, "focused_field", Mock(side_effect=[(42, 7), (42, 8)]))
+    if failure == "window":
+        monkeypatch.setattr(desktop, "focused_target", lambda: None)
+    monkeypatch.setattr(desktop.win32api, "GetAsyncKeyState", lambda _: 0x8000 if failure == "modifier" else 0)
+    send = Mock(side_effect=[True, False] if failure == "partial" else None, return_value=failure == "auto-advance")
+    monkeypatch.setattr(keyboard, "send_character", send)
+    text = {"newline": "first\nsecond", "tab": "first\tsecond"}.get(failure, TEXT)
+    if failure in ("partial", "auto-advance"):
+        with pytest.raises(RuntimeError, match="stopped"):
+            await bindings.insert(text, target)
+        assert send.call_args_list == [call(char) for char in (TEXT[:2] if failure == "partial" else TEXT[:1])]
+    else:
+        assert not await bindings.insert(text, target, auto_copy=False)
+        assert send.call_count == int(failure == "blocked")
+    assert clipboard.mock_calls == [call.GetClipboardSequenceNumber()]

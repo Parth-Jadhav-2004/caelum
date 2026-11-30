@@ -184,7 +184,9 @@ class Orchestrator:
                 await self.bindings.active(True)
                 # Do not delay opening the microphone while desktop apps answer.
                 field_lookup = None
-                if not self.config.desktop.auto_copy and isinstance(self.target, Target):
+                if remember_field := getattr(self.bindings, "remember_field", None):
+                    field_lookup = asyncio.create_task(remember_field(self.target))
+                elif not self.config.desktop.auto_copy and isinstance(self.target, Target):
                     field_lookup = asyncio.create_task(self.target.remember_field(
                         portable=getattr(self.bindings, "save_only", False)
                     ))

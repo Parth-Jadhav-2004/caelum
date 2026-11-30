@@ -8,6 +8,8 @@ import struct
 import time
 from contextlib import suppress
 
+from .keyboard_text import can_type_text
+
 # Pure printable Linux evdev keycodes (never Esc, Tab, Enter, modifiers, Fn, or media/browser keys).
 # Chromium/Electron intercept raw hardware scancodes for special/media keys before XKB lookup.
 PRINTABLE_EVDEV = (
@@ -34,15 +36,6 @@ def wayland_socket_path():
     if not runtime:
         return None
     return os.path.join(runtime, display)
-
-
-def can_type_text(text):
-    # A window without an accessible field can be a terminal. Never synthesize Return.
-    return bool(text) and all(
-        ord(ch) >= 0x20 and not 0x7F <= ord(ch) <= 0x9F
-        and not 0xD800 <= ord(ch) <= 0xDFFF and ch not in ("\u2028", "\u2029")
-        for ch in text
-    )
 
 
 def build_batches(text):
