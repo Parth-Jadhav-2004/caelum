@@ -7,7 +7,9 @@ from functools import cache
 from pathlib import Path
 
 import comtypes
+import pywintypes
 import win32api
+import win32gui
 from comtypes.client import CreateObject, GetModule
 
 
@@ -57,36 +59,62 @@ def field_id(element):
     return tuple(element.GetRuntimeId() or ()) or None
 
 
-def focused_field(*, wait_for_tree=False):
+def renderer_field(client, top):
+    # A Chromium-based browser can expose its outer ContentsWebView as focused,
+    # while a distinct child renderer owns the actual editable DOM element.
+    renderers = []
+    def collect(window, _):
+        if win32gui.IsWindowVisible(window) and win32gui.GetClassName(window) == "Chrome_RenderWidgetHostHWND":
+            renderers.append(window)
+    win32gui.EnumChildWindows(top, collect, None)
+    focused = client.CreatePropertyCondition(30008, True)  # UIA_HasKeyboardFocusPropertyId
+    matches = set()
+    for window in renderers:
+        root = client.ElementFromHandle(window)
+        elements = root.FindAll(4, focused)  # TreeScope_Descendants of this renderer
+        for index in range(elements.Length):
+            element = elements.GetElement(index)
+            if element.CurrentIsOffscreen:
+                continue
+            identity = field_id(element)
+            if not identity:
+                return None
+            matches.add(identity)
+    return matches.pop() if len(matches) == 1 else None
+
+
+def focused_field(*, top=None, wait_for_tree=False):
     # Run UI Automation off the HUD's message thread. Only the identity crosses apartments.
     comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
     try:
         uia = automation_types()
         client = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
         try:
-            element = client.GetFocusedElement()
-            field = field_id(element)
-            if field or not wait_for_tree:
-                return field
-            # On its first UIA request a browser may expose only its host pane
-            # until the renderer publishes the focused widget. Keep the client
-            # connected during that transition. Never retry a rejected widget.
-            deadline = time.monotonic() + 2.5
+            deadline = time.monotonic() + (2.5 if wait_for_tree else 0)
             last_input = win32api.GetLastInputInfo()
-            while (element and element.CurrentControlType in (50032, 50033)
-                   and element.CurrentIsEnabled and not element.CurrentIsPassword
-                   and time.monotonic() < deadline):
-                time.sleep(0.04)
+            while top is None or top == win32gui.GetForegroundWindow():
                 element = client.GetFocusedElement()
+                if not element or element.CurrentIsPassword or not element.CurrentIsEnabled:
+                    return None
                 field = field_id(element)
-                if win32api.GetLastInputInfo() != last_input:
+                host = element.CurrentClassName
+                browser_host = host == "ContentsWebView" or host.startswith("Chrome_WidgetWin_")
+                if not field and top and browser_host:
+                    field = renderer_field(client, top)
+                if wait_for_tree and win32api.GetLastInputInfo() != last_input:
                     return None
                 if field:
                     return field
+                # Retry only a host placeholder, never a rejected field or button.
+                if not (browser_host or element.CurrentControlType in (50032, 50033)):
+                    return None
+                if time.monotonic() >= deadline:
+                    return None
+                time.sleep(0.04)
             return None
         finally:
             del client
-    except (comtypes.COMError, OSError, ValueError):
+    except (comtypes.COMError, OSError, ValueError, pywintypes.error):
         return None
     finally:
         comtypes.CoUninitialize()

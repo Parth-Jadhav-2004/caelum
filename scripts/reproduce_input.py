@@ -42,7 +42,11 @@ async def test_app(kind, folder):
     def wd(method,path,body=None):
         data = json.dumps(body).encode() if body is not None else None
         req=urllib.request.Request("http://127.0.0.1:4444"+path,data=data,method=method,headers={"Content-Type":"application/json"})
-        return json.load(urllib.request.urlopen(req,timeout=30))["value"]
+        try:
+            return json.load(urllib.request.urlopen(req,timeout=30))["value"]
+        except urllib.error.HTTPError as exc:
+            print("WebDriver setup", path,exc.read()[:900],flush=True)
+            raise
 
     if browser == "zen":
         zen = next((root / "zen").rglob("zen.exe"))
@@ -59,13 +63,6 @@ async def test_app(kind, folder):
     else:
         args = [chrome if browser=="chrome" else edge,"--remote-debugging-port=0","--no-first-run","--disable-first-run-ui","--user-data-dir="+str(folder/"profile"),page.as_uri()]
     proc = subprocess.Popen(args, cwd=folder)
-    real_read = windows_input.field_id
-    def traced(element):
-        result = real_read(element)
-        print("worker element",kind,element.CurrentClassName,element.CurrentControlType,
-              element.GetCurrentPropertyValue(30149),bool(result),flush=True)
-        return result
-    windows_input.field_id = traced
     binding = Bindings("CTRL+SUPER","hold")
     hud = HUD(App())
     await hud.start()
@@ -75,8 +72,6 @@ async def test_app(kind, folder):
             prefs={"zen.welcome-screen.seen":True,"browser.aboutwelcome.enabled":False,"browser.shell.checkDefaultBrowser":False}
             sess=await asyncio.to_thread(wd,"POST","/session",{"capabilities":{"alwaysMatch":{"moz:firefoxOptions":{"binary":str(zen),"prefs":prefs}}}})
             endpoint="/session/"+sess["sessionId"]
-            window = wd("POST",endpoint+"/window/new",{"type":"window"})
-            wd("POST",endpoint+"/window",{"handle":window["handle"]})
             await asyncio.to_thread(wd,"POST",endpoint+"/url",{"url":page.as_uri()})
             def zen_script(source):
                 return wd("POST",endpoint+"/execute/sync",{"script":source,"args":[]})
@@ -131,22 +126,6 @@ async def test_app(kind, folder):
         await asyncio.sleep(.1)
         target = await binding.target()
         print(kind, "window and child", [win32gui.GetClassName(w) if w else None for w in (target.top,target.address)], flush=True)
-        if browser in ("aside","zen"):
-            auto_probe=CreateObject(uia.CUIAutomation,interface=uia.IUIAutomation)
-            focus_cond=auto_probe.CreatePropertyCondition(30008,True)
-            def inspect_hwnd(w, _=None):
-                e=auto_probe.ElementFromHandle(w)
-                found=e.FindAll(7,focus_cond)
-                meta=lambda v: [v.CurrentClassName,v.CurrentControlType,v.GetCurrentPropertyValue(30149),v.GetCurrentPropertyValue(30043), v.GetCurrentPropertyValue(30102)]
-                print("HANDLE",kind,win32gui.GetClassName(w),"UIA",meta(e),"focused children",[meta(found.GetElement(i)) for i in range(min(5,found.Length))],flush=True)
-            inspect_hwnd(target.top)
-            win32gui.EnumChildWindows(target.top,inspect_hwnd,None)
-            from caelum.windows_desktop import GuiThreadInfo
-            info=GuiThreadInfo()
-            info.size=ctypes.sizeof(info)
-            thread,pid=win32process.GetWindowThreadProcessId(target.top)
-            ctypes.windll.user32.GetGUIThreadInfo(thread,ctypes.byref(info))
-            print("CARET HWND",info.caret,flush=True)
         await hud.emit({"state":"starting"})
         await binding.remember_field(target)
         print(kind,"captured", bool(binding.keyboard_field), "same window",target==focused_target(),flush=True)
@@ -185,7 +164,6 @@ async def test_app(kind, folder):
     finally:
         windows = []
         win32gui.EnumWindows(lambda w,_: windows.append(win32gui.GetWindowText(w)[:120]) if win32gui.IsWindowVisible(w) else None,None)
-        windows_input.field_id = real_read
         print("test windows",ascii(windows),flush=True)
         print("last window",kind,ascii(win32gui.GetWindowText(win32gui.GetForegroundWindow())[:110]), "process",proc.poll(),flush=True)
         await hud.close()
@@ -198,7 +176,7 @@ async def test_app(kind, folder):
 
 async def main():
     failed = []
-    for kind in ("aside-contenteditable","zen-contenteditable"):
+    for kind in ("aside-contenteditable","zen-contenteditable","chrome-textarea","chrome-contenteditable","terminal"):
         print("Testing",kind,flush=True)
         folder = Path(tempfile.mkdtemp())
         try:

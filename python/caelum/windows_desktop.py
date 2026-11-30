@@ -272,7 +272,7 @@ class Bindings:
             if target != focused_target():
                 return
             async with asyncio.timeout(4):
-                field = await asyncio.to_thread(self.keyboard.focused_field, wait_for_tree=True)
+                field = await asyncio.to_thread(self.keyboard.focused_field, top=target.top, wait_for_tree=True)
             if field and target == focused_target():
                 self.keyboard_field = (field, False)
 
@@ -286,7 +286,7 @@ class Bindings:
         for character in text:
             # A form can advance to another widget after just one character while
             # both Win32 window handles stay unchanged.
-            if not console and await asyncio.to_thread(self.keyboard.focused_field) != field:
+            if not console and await asyncio.to_thread(self.keyboard.focused_field, top=target.top) != field:
                 break
             if (target != focused_target() or any(win32api.GetAsyncKeyState(key) & 0x8000 for key in modifiers)
                     or not self.keyboard.send_character(character)):
