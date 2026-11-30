@@ -2,6 +2,11 @@
 
 Release notes, newest first.
 
+## 0.5.5
+
+- Windows now types single-line dictation into focused browser text fields, editors and terminal prompts while preserving the clipboard. Native Edit and RichEdit fields continue to support multiline insertion.
+- Keyboard delivery stops if focus changes. Transcripts containing tabs or line breaks remain available to copy when using the keyboard fallback.
+
 ## 0.5.4
 
 - On Hyprland, dictation can now type directly into apps that lack an accessible text field, including Chromium and single-line terminal prompts, while keeping your clipboard intact.

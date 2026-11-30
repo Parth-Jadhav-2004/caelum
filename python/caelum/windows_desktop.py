@@ -14,8 +14,10 @@ import win32con
 import win32gui
 import win32process
 
+from . import windows_input
 from .desktop_services import SettingsBusy
 from .hud import ERRORS, LABELS, presentation
+from .keyboard_text import can_type_text
 
 endpoint = None
 registered = None
@@ -124,6 +126,11 @@ def focused_target():
     child = info.focus if thread and ctypes.windll.user32.GetGUIThreadInfo(
         thread, ctypes.byref(info)
     ) else None
+    # Classic console hosts can own keyboard input without a child focus HWND.
+    if top and not child:
+        with suppress(pywintypes.error):
+            if win32gui.GetClassName(top) == "ConsoleWindowClass":
+                child = top
     return SimpleNamespace(top=top, address=child, pid=pid, output="")
 
 
@@ -135,12 +142,16 @@ def selection_start(window):
     return offset.value
 
 
+def is_edit_control(name):
+    return name == "edit" or name.startswith("richedit")
+
+
 def replace_selection(text, target):
     window = target.address
     if not window or target != focused_target():
         return False
     name = win32gui.GetClassName(window).lower()
-    if name != "edit" and not name.startswith("richedit"):
+    if not is_edit_control(name):
         return False
     style = win32gui.GetWindowLong(window, win32con.GWL_STYLE)
     if style & win32con.ES_READONLY or not win32gui.IsWindowEnabled(window):
@@ -173,6 +184,7 @@ class Bindings:
     def __init__(self, hotkey, recording_mode):
         self.hotkey, self.recording_mode = hotkey, recording_mode
         self.keys = []
+        self.keyboard_field = None
 
     @property
     def description(self):
@@ -241,11 +253,46 @@ class Bindings:
 
     async def target(self, address=None):
         self.clipboard_sequence = win32clipboard.GetClipboardSequenceNumber()
-        return focused_target()
+        target = focused_target()
+        self.keyboard_field = None
+        if target.address:
+            with suppress(pywintypes.error, TimeoutError):
+                name = win32gui.GetClassName(target.address).lower()
+                if not is_edit_control(name):
+                    console = name == "consolewindowclass"
+                    if console:
+                        # The classic console prompt is addressed by the console HWND itself.
+                        self.keyboard_field = (target.address, True)
+                    else:
+                        async with asyncio.timeout(1):
+                            field = await asyncio.to_thread(windows_input.focused_field)
+                        if field and target == focused_target():
+                            self.keyboard_field = (field, False)
+        return target
+
+    async def type_into_field(self, text, target):
+        if not self.keyboard_field or not can_type_text(text):
+            return False
+        field, console = self.keyboard_field
+        modifiers = (win32con.VK_CONTROL, win32con.VK_MENU, win32con.VK_SHIFT,
+                     win32con.VK_LWIN, win32con.VK_RWIN)
+        for offset, character in enumerate(text):
+            # Recheck the accessible widget in each short batch, and the foreground
+            # HWND and physical modifiers immediately before every Unicode keystroke.
+            if not console and offset % 16 == 0 and await asyncio.to_thread(windows_input.focused_field) != field:
+                break
+            if (target != focused_target() or any(win32api.GetAsyncKeyState(key) & 0x8000 for key in modifiers)
+                    or not windows_input.send_character(character)):
+                break
+        else:
+            return True
+        if offset:
+            raise RuntimeError("Windows typing stopped before the transcript was complete")
+        return False
 
     async def insert(self, text, target, *, auto_copy=True):
         try:
-            if replace_selection(text, target):
+            if replace_selection(text, target) or await self.type_into_field(text, target):
                 return True
         except pywintypes.error:
             pass  # The control closed, denied access or timed out.

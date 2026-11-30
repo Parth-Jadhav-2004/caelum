@@ -66,15 +66,14 @@ installer** to retry the staged download.
 
 - Complete setup with a real microphone, once with an online provider and once
   with a downloaded model and the network disconnected.
-- Focus a text field in Notepad. Use **Ctrl+Win**, the default for new setups, or your configured hold or toggle shortcut.
-  The feedback pill should not take focus. Supported Windows Edit/RichEdit
-  controls receive the text at the caret or selection, leaving your clipboard intact.
-  For other controls or a focus change, wait for **Copied**, then use **Ctrl+V**
-  in the intended field. If a field truncates the text, the clipboard changed, or copying failed,
-  choose **Retry** to copy the finished transcript before the retry window expires.
-  This also works with history saving off. With automatic clipboard copy off,
-  unsupported or failed insertions leave your clipboard untouched. Use **Copy
-  transcript** on Home before starting another recording.
+- Focus a browser text box and dictate a sentence with **Ctrl+Win** or your configured shortcut.
+  The sentence should appear at the caret and the clipboard should keep its previous contents.
+  Repeat at a Windows Terminal prompt and confirm the sentence appears without executing.
+  In Notepad, select some text and check that dictation replaces the selection.
+- The keyboard fallback accepts single-line text. If your transcript contains a tab or line break,
+  the target changes, or the app blocks keyboard input, use **Copy transcript** on Home.
+  With automatic clipboard copying enabled, wait for **Copied** and press **Ctrl+V**.
+  If Windows reports a partial insertion, check what appeared before pasting the full transcript.
 - Cancel with Escape, lock during capture, change input devices and test
   retry after a network interruption. Check tray hide/show and quit.
 - Check light, dark and high-contrast appearances, the history calendar,

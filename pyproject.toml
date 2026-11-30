@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "caelum-dictation"
-version = "0.5.4"
+version = "0.5.5"
 description = "Private-by-default dictation for Linux and Windows desktops"
 requires-python = ">=3.11,<3.15"
 license = "MIT"
@@ -19,6 +19,7 @@ dependencies = [
     "winrt-Windows.Media.Control>=3.2,<4; sys_platform == 'win32'",
     "winrt-Windows.Foundation>=3.2,<4; sys_platform == 'win32'",
     "winrt-Windows.Foundation.Collections>=3.2,<4; sys_platform == 'win32'",
+    "comtypes>=1.4,<2; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

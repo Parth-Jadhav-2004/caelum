@@ -39,7 +39,8 @@ def main():
         run("uv", "build", "--wheel", "--out-dir", work)
         run("uv", "pip", "install", "--python", engine, "--target", site,
             "--no-deps", "--link-mode", "copy", next(work.glob("caelum*.whl")))
-    run(engine, "-I", "-c", "import sherpa_onnx, faster_whisper, sounddevice, caelum.windows_desktop")
+    run(engine, "-I", "-c", "import sherpa_onnx, faster_whisper, sounddevice, caelum.windows_desktop; "
+        "from caelum.windows_input import automation_types; automation_types()")
     info = {"version": tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"],
             "target": "windows-x64", "source": subprocess.check_output(
                 ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()}
