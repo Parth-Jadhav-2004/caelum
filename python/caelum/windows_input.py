@@ -93,7 +93,6 @@ def focused_field(*, top, wait_for_tree=False):
         client = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
         try:
             deadline = time.monotonic() + (2.5 if wait_for_tree else 0)
-            last_input = win32api.GetLastInputInfo()
             while top and top == win32gui.GetForegroundWindow():
                 element = client.GetFocusedElement()
                 if not element or element.CurrentIsPassword or not element.CurrentIsEnabled:
@@ -103,9 +102,6 @@ def focused_field(*, top, wait_for_tree=False):
                 browser_host = host == "ContentsWebView" or host.startswith("Chrome_WidgetWin_")
                 if not field and browser_host:
                     field = renderer_field(client, top)
-                print("lookup",host,element.CurrentControlType,field,wait_for_tree,win32api.GetLastInputInfo()==last_input,flush=True)
-                if wait_for_tree and win32api.GetLastInputInfo() != last_input:
-                    return None
                 if field:
                     return field
                 # Retry only a host placeholder, never a rejected field or button.
@@ -117,8 +113,7 @@ def focused_field(*, top, wait_for_tree=False):
             return None
         finally:
             del client
-    except (comtypes.COMError, OSError, ValueError, pywintypes.error) as err:
-        print("lookup-error",repr(err)[:250],flush=True)
+    except (comtypes.COMError, OSError, ValueError, pywintypes.error):
         return None
     finally:
         comtypes.CoUninitialize()

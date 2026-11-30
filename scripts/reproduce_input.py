@@ -9,6 +9,7 @@ import traceback
 import uuid
 import ctypes
 from pathlib import Path
+from types import SimpleNamespace
 
 import win32api
 import win32con
@@ -67,6 +68,9 @@ async def test_app(kind, folder):
     hud = HUD(App())
     await hud.start()
     try:
+        binding.core = SimpleNamespace(hud=hud)
+        await binding.install()
+        print("Focus hook",bool(binding.focus_hook),flush=True)
         if browser == "zen":
             await asyncio.sleep(.5)
             prefs={"zen.welcome-screen.seen":True,"browser.aboutwelcome.enabled":False,"browser.shell.checkDefaultBrowser":False}
@@ -133,13 +137,13 @@ async def test_app(kind, folder):
         await hud.emit({"state":"starting"})
         await binding.remember_field(target)
         print(kind,"captured", bool(binding.keyboard_lookup), "same window",target==focused_target(),flush=True)
-        await asyncio.sleep(1.4)
+        await asyncio.sleep(.25)
         win32api.keybd_event(0x5B,0,2,0)
         win32api.keybd_event(0xA2,0,2,0)
         await asyncio.sleep(.7)
         await hud.emit({"state":"processing"})
         sent = await binding.insert(phrase,target,auto_copy=False)
-        print(kind,"dispatched",sent,flush=True)
+        print(kind,"dispatched",sent,"initial/current generation",binding.press_generation,binding.focus_generation, "field",await binding.keyboard_lookup,flush=True)
         automation = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
         if browser == "zen":
             import ctypes.wintypes as wt_types
@@ -209,6 +213,10 @@ async def test_app(kind, folder):
         win32gui.EnumWindows(lambda w,_: windows.append(win32gui.GetWindowText(w)[:120]) if win32gui.IsWindowVisible(w) else None,None)
         print("test windows",ascii(windows),flush=True)
         print("last window",kind,ascii(win32gui.GetWindowText(win32gui.GetForegroundWindow())[:110]), "process",proc.poll(),flush=True)
+        if browser=="zen" and "endpoint" in locals():
+            try: wd("DELETE",endpoint)
+            except Exception: pass
+        await binding.remove()
         await hud.close()
         window = win32gui.GetForegroundWindow()
         if window and marker in win32gui.GetWindowText(window):

@@ -16,6 +16,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
+          $aside = 'https://releases.aside.com/dev-updater/windows/1.0.1125.1/AsideInstaller-1.0.1125.1-win-x64.exe'
+          curl.exe -fLsS $aside -o aside-installer.exe
+          if ((Get-AuthenticodeSignature aside-installer.exe).Status -ne 'Valid') {throw "Aside signature"}
+          $a = Start-Process .\aside-installer.exe -PassThru
           $dest = "$env:RUNNER_TEMP\Caelum"
           gh release download v0.5.5-rc.1 -p 'caelum-0.5.5-x64-setup.exe'
           if ((Get-FileHash caelum-0.5.5-x64-setup.exe).Hash -ne '5eb769d28be4665ec2b11fa6adfeeb11dc5b7ecf4b5a876aff78f1c24885868e') {throw "Installer digest"}
@@ -34,10 +38,6 @@ jobs:
           gh release download v0.37.1 -R mozilla/geckodriver -p geckodriver-v0.37.1-win64.zip -O gecko.zip
           if ((Get-FileHash gecko.zip).Hash -ne 'dfed9315abe8d2fbc1b6161a2ee8002452e79cf05ee92fdc653a4e26bc35edd8') {throw "driver digest"}
           Expand-Archive gecko.zip "$env:RUNNER_TEMP\gecko"
-          $aside = 'https://releases.aside.com/dev-updater/windows/1.0.1125.1/AsideInstaller-1.0.1125.1-win-x64.exe'
-          curl.exe -fLsS $aside -o aside-installer.exe
-          if ((Get-AuthenticodeSignature aside-installer.exe).Status -ne 'Valid') {throw "Aside signature"}
-          $a = Start-Process .\aside-installer.exe -PassThru
           if ($a.WaitForExit(50000)) { Write-Output "Aside install exit $($a.ExitCode)" }
           Get-ChildItem "$env:LOCALAPPDATA\Aside" -Filter *.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
           exit 0

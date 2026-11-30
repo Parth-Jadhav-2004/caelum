@@ -177,6 +177,11 @@ def replace_selection(text, target):
     raise RuntimeError("The field did not confirm full insertion")
 
 
+# EVENT_OBJECT_FOCUS reports changes inside shared browser HWNDs as well as native windows.
+FocusEventProc = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
+                                   wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD)
+
+
 class Bindings:
     mode = "native"
 
@@ -188,6 +193,11 @@ class Bindings:
         self.hotkey, self.recording_mode = hotkey, recording_mode
         self.keys = []
         self.keyboard_lookup = None
+        self.focus_generation = 0
+        self.focus_hook = None
+
+    def focus_changed(self, *_):
+        self.focus_generation += 1
 
     @property
     def description(self):
@@ -198,11 +208,18 @@ class Bindings:
         self.keys = shortcut(self.hotkey)
         self.reserved = reserve(self.hotkey, self.core.hud.window, 1)
         self.core.hud.presses = 0
+        self.focus_callback = FocusEventProc(self.focus_changed)
+        hook = ctypes.windll.user32.SetWinEventHook
+        hook.restype = wintypes.HANDLE
+        self.focus_hook = hook(0x8005, 0x8005, None, self.focus_callback, 0, 0, 2)  # skip own process
         registered = self.hotkey
 
     async def remove(self):
         global registered
         self.clear_keyboard_lookup()
+        if self.focus_hook:
+            ctypes.windll.user32.UnhookWinEvent(wintypes.HANDLE(self.focus_hook))
+            self.focus_hook = None
         if getattr(self, "reserved", False):
             ctypes.windll.user32.UnregisterHotKey(wintypes.HWND(self.core.hud.window), 1)
         self.reserved = False
@@ -261,6 +278,7 @@ class Bindings:
 
     async def target(self, address=None):
         self.clear_keyboard_lookup()
+        self.press_generation = self.focus_generation
         self.clipboard_sequence = win32clipboard.GetClipboardSequenceNumber()
         return focused_target()
 
@@ -280,7 +298,7 @@ class Bindings:
             with suppress(pywintypes.error, TimeoutError):
                 async with asyncio.timeout(4):
                     field = await asyncio.to_thread(self.keyboard.focused_field, top=target.top, wait_for_tree=True)
-                if field and target == focused_target():
+                if field and self.press_generation == self.focus_generation and target == focused_target():
                     return field, False
         return None
 
