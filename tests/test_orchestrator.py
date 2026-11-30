@@ -555,6 +555,36 @@ async def test_media_pauses_before_capture_and_resumes_when_capture_ends(core, m
     assert core.capture is None
 
 
+@pytest.mark.parametrize("auto_copy", [False, True])
+async def test_capture_starts_while_windows_field_lookup_is_pending(core, monkeypatch, auto_copy):
+    core.pcm = None
+    core.config.desktop.auto_copy = auto_copy
+    core.bindings.target = AsyncMock(return_value=core.target)
+    mic_started, lookup_started, finish_lookup = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    loop = asyncio.get_running_loop()
+    capture = SimpleNamespace(start=lambda: loop.call_soon_threadsafe(mic_started.set),
+                              level=0, history=[], error=None, stop=Mock(), discard=Mock())
+    monkeypatch.setattr("caelum.orchestrator.Capture", lambda _: capture)
+    core.poll = AsyncMock()
+
+    async def remember_field(target):
+        assert target is core.target
+        lookup_started.set()
+        await finish_lookup.wait()
+
+    core.bindings.remember_field = remember_field
+    start = asyncio.create_task(core.handle("start"))
+    try:
+        async with asyncio.timeout(2):
+            await lookup_started.wait()
+            await mic_started.wait()
+        assert not start.done()
+    finally:
+        finish_lookup.set()
+        await start
+        await core.handle("cancel")
+
+
 async def test_microphone_start_failure_restores_media(core, monkeypatch):
     from unittest.mock import Mock
 

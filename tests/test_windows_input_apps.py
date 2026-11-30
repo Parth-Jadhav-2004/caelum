@@ -68,6 +68,7 @@ async def test_real_browser_and_console_input(tmp_path, browser):
             async with asyncio.timeout(12):
                 while active_window() == hwnd:
                     target = await binding.target()
+                    await binding.remember_field(target)
                     if target.top == hwnd and binding.keyboard_field:
                         return target
                     await asyncio.sleep(0.15)

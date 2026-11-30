@@ -181,6 +181,10 @@ class Bindings:
     mode = "native"
 
     def __init__(self, hotkey, recording_mode):
+        # Initialize the automation module on the service thread before its first shortcut.
+        from . import windows_input
+
+        self.keyboard = windows_input
         self.hotkey, self.recording_mode = hotkey, recording_mode
         self.keys = []
         self.keyboard_field = None
@@ -252,32 +256,30 @@ class Bindings:
 
     async def target(self, address=None):
         self.clipboard_sequence = win32clipboard.GetClipboardSequenceNumber()
-        target = focused_target()
         self.keyboard_field = None
-        if target.address:
-            with suppress(pywintypes.error, TimeoutError):
-                name = win32gui.GetClassName(target.address).lower()
-                if not is_edit_control(name):
-                    console = name == "consolewindowclass"
-                    if console:
-                        # The classic console prompt is addressed by the console HWND itself.
-                        self.keyboard_field = (target.address, True)
-                    else:
-                        # Importing comtypes initializes COM on this thread. Native edit
-                        # controls and clipboard-only delivery do not need that apartment.
-                        from .windows_input import focused_field
+        return focused_target()
 
-                        async with asyncio.timeout(1):
-                            field = await asyncio.to_thread(focused_field)
-                        if field and target == focused_target():
-                            self.keyboard_field = (field, False)
-        return target
+    async def remember_field(self, target):
+        if not target.address:
+            return
+        with suppress(pywintypes.error, TimeoutError):
+            name = win32gui.GetClassName(target.address).lower()
+            if is_edit_control(name):
+                return
+            if name == "consolewindowclass":
+                # The classic console prompt is addressed by the console HWND itself.
+                self.keyboard_field = (target.address, True)
+                return
+            if target != focused_target():
+                return
+            async with asyncio.timeout(1):
+                field = await asyncio.to_thread(self.keyboard.focused_field)
+            if field and target == focused_target():
+                self.keyboard_field = (field, False)
 
     async def type_into_field(self, text, target):
         if not self.keyboard_field or not can_type_text(text):
             return False
-        from . import windows_input
-
         field, console = self.keyboard_field
         modifiers = (win32con.VK_CONTROL, win32con.VK_MENU, win32con.VK_SHIFT,
                      win32con.VK_LWIN, win32con.VK_RWIN)
@@ -285,10 +287,10 @@ class Bindings:
         for character in text:
             # A form can advance to another widget after just one character while
             # both Win32 window handles stay unchanged.
-            if not console and await asyncio.to_thread(windows_input.focused_field) != field:
+            if not console and await asyncio.to_thread(self.keyboard.focused_field) != field:
                 break
             if (target != focused_target() or any(win32api.GetAsyncKeyState(key) & 0x8000 for key in modifiers)
-                    or not windows_input.send_character(character)):
+                    or not self.keyboard.send_character(character)):
                 break
             sent_any = True
         else:

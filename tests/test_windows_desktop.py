@@ -238,6 +238,7 @@ async def test_keyboard_delivery_preserves_clipboard(bindings, clipboard, contro
 
     monkeypatch.setattr(ctypes.windll.user32, "SendInput", send)
     target = await bindings.target()
+    await bindings.remember_field(target)
     assert await bindings.insert(TEXT, target)
     units = memoryview(TEXT.encode("utf-16-le")).cast("H")
     assert events == [(unit, flags) for unit in units for flags in (4, 6)]
@@ -251,6 +252,7 @@ async def test_keyboard_stops_or_recovers(bindings, clipboard, control, monkeypa
     monkeypatch.setattr(win32gui, "GetClassName", lambda _: "Chrome_RenderWidgetHostHWND")
     monkeypatch.setattr(keyboard, "focused_field", lambda: (42, 7))
     target = await bindings.target()
+    await bindings.remember_field(target)
     if failure == "field":
         monkeypatch.setattr(keyboard, "focused_field", lambda: (42, 8))
     if failure == "auto-advance":
