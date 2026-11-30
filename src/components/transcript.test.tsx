@@ -13,7 +13,7 @@ it("labels days in local time across month and year boundaries", () => {
     "Yesterday",
   );
 });
-it("groups transcripts by day and reveals metadata only on selection", async () => {
+it("preserves list line breaks in the preview and expanded transcript", async () => {
   render(
     <TooltipProvider>
       <TranscriptList
@@ -21,8 +21,8 @@ it("groups transcripts by day and reveals metadata only on selection", async () 
           {
             id: "1",
             created_at: new Date().toISOString(),
-            final_transcript: "My own words",
-            word_count: 3,
+            final_transcript: "- Check Windows\n- Check Linux\n- Check macOS",
+            word_count: 6,
             duration_ms: 1500,
             refined: 0,
             copied: 0,
@@ -32,14 +32,19 @@ it("groups transcripts by day and reveals metadata only on selection", async () 
     </TooltipProvider>,
   );
   expect(screen.getByRole("heading", { name: "Today" })).toBeInTheDocument();
-  expect(screen.queryByText("3 words")).not.toBeInTheDocument();
+  const transcript = screen.getByRole("paragraph");
+  expect(transcript).toHaveClass("whitespace-pre-wrap", "line-clamp-2");
+  expect(transcript.textContent?.split("\n")).toHaveLength(3);
+  expect(screen.queryByText("6 words")).not.toBeInTheDocument();
   await userEvent.click(
     screen.getByRole("button", { name: "Show dictation details" }),
   );
-  expect(screen.getByText("3 words")).toBeInTheDocument();
+  expect(transcript).toHaveClass("whitespace-pre-wrap");
+  expect(transcript).not.toHaveClass("line-clamp-2");
+  expect(screen.getByText("6 words")).toBeInTheDocument();
   expect(screen.getByText("Raw")).toBeInTheDocument();
   await userEvent.keyboard("{Enter}");
-  expect(screen.queryByText("3 words")).not.toBeInTheDocument();
+  expect(screen.queryByText("6 words")).not.toBeInTheDocument();
 });
 
 it("exposes selectable transcript words as text, independently of the details button", () => {

@@ -2,6 +2,10 @@
 
 Release notes, newest first.
 
+## Unreleased
+
+- Local dictation and Light and Thorough cleanup now recognize conversational bullet lists introduced with “bullet points,” including “first one,” “second,” and “the third is.” Transcript previews preserve the list’s line breaks.
+
 ## 0.5.5
 
 - Windows recognizes rich-text editors and locates the focused field inside Chromium-based browser windows. Identifying a browser field or Windows Terminal prompt runs in the background so the recording shortcut stays responsive.
