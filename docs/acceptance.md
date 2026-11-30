@@ -45,7 +45,7 @@ removed with their widgets; four real Hyprland tests remain opt-in.
 - [ ] MPRIS pauses only playing media and resumes safely after completion/cancel.
 - [ ] Lock/suspend cancels capture; no late insertion after unlock.
 - [ ] Closing hides only with a working tray; watcher loss reopens the window;
-  tray open/pause/resume/quit, active-work quit confirmation, second-instance activation.
+  tray open/pause/resume/quit, single-action quit during active work, second-instance activation.
 - [ ] Parent/sidecar/HUD failure stops recording; no orphan capture/hotkey bindings.
 - [ ] App-launcher discovery and next-login autostart with provider credentials.
 - [ ] Install each target-native .deb/.rpm/Arch package in a clean desktop image,

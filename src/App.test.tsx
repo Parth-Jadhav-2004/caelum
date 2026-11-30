@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { vi, it, expect, beforeEach } from "vitest";
 import App from "./App";
+import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { ipc, IpcError, type Config } from "@/lib/ipc";
 import { useApp } from "@/stores/app";
@@ -80,6 +81,21 @@ function mount(
     </QueryClientProvider>,
   );
 }
+it.each(["hidden", "recording"])("quits directly from %s after saving pending settings", async (state) => {
+  useApp.setState({ status: { ...useApp.getState().status!, state } });
+  mount();
+  await screen.findByRole("heading", { name: /Record, finish/ });
+  fireEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
+  const quit = vi.mocked(listen).mock.calls.find(([name]) => name === "desktop:quit")![1];
+  act(() => {
+    quit({ event: "desktop:quit", id: 1, payload: null });
+    quit({ event: "desktop:quit", id: 2, payload: null });
+  });
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("quit_app", { discard: true }));
+  expect(vi.mocked(invoke).mock.calls.filter(([name]) => name === "quit_app")).toHaveLength(1);
+  expect(ipc).toHaveBeenCalledWith("settings.save", { config: { desktop: { sidebar_visible: false } } });
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+});
 it("starts the service after setup without automatically recording", async () => {
   mount();
   await screen.findByRole("heading", { name: /Record, finish/ });

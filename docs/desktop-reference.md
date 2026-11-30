@@ -57,7 +57,8 @@ Native shortcuts retain target-addressed paste, Escape cancellation, lock/suspen
 safety, MPRIS pause/resume, and retryable audio held only in bounded memory.
 Portable desktops retain portal shortcuts where available, Record/Finish, explicit
 copy, and desktop notifications. Closing the main window keeps it alive only when
-a tray watcher is available; quitting stops the service after confirmation.
+a tray watcher is available. Choosing **Quit Caelum** stops the service immediately
+after pending settings saves finish and discards any active or retryable recording.
 
 Data paths and formats are preserved: `$XDG_CONFIG_HOME/caelum/config.toml`,
 credentials/setup metadata alongside it, and

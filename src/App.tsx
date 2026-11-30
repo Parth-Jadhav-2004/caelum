@@ -9,7 +9,6 @@ import {
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { useShallow } from "zustand/react/shallow";
 import { ThemeProvider } from "@/lib/theme";
 import { MotionConfig } from "motion/react";
 import {
@@ -158,19 +157,8 @@ export default function App() {
   const settingsGroup = useApp((s) => s.settingsGroup);
   const page = useApp((s) => s.page),
     navigate = useApp((s) => s.navigate),
-    status = useApp(
-      useShallow((s) =>
-        s.status
-          ? {
-              state: s.status.state,
-              pending_audio: s.status.pending_audio,
-            }
-          : null,
-      ),
-    ),
     engineError = useApp((s) => s.engineError);
-  const [quitting, setQuitting] = useState(false),
-    [restarting, setRestarting] = useState(false),
+  const [restarting, setRestarting] = useState(false),
     [command, setCommand] = useState(false),
     [updateAvailable, setUpdateAvailable] = useState(false),
     [config, setConfig] = useState<Config | null>(null),
@@ -178,12 +166,64 @@ export default function App() {
   const draft = useRef<Config | null>(null);
   const pendingPatch = useRef<ConfigPatch>({});
   const failedPatch = useRef<ConfigPatch>({});
-  const onQuit = useCallback(() => setQuitting(true), []);
-  const bootstrap = useEngine(onQuit),
-    client = useQueryClient(),
-    initialized = useRef(false),
-    timer = useRef<ReturnType<typeof setTimeout> | null>(null),
-    chain = useRef(Promise.resolve());
+  const client = useQueryClient();
+  const initialized = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chain = useRef(Promise.resolve());
+  const quitRequested = useRef(false);
+  const commit = useCallback(
+    async (next: Config) => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      const patch = mergePatch(
+        pendingPatch.current,
+        changedFields(draft.current, next),
+      );
+      pendingPatch.current = {};
+      draft.current = next;
+      setConfig(next);
+      setSaveState("Saving…");
+      const operation = chain.current
+        .catch(() => {})
+        .then(async () => {
+          // A preceding queued save may have failed after this edit was submitted.
+          const config = mergePatch(failedPatch.current, patch);
+          const result = await ipc("settings.save", { config }).catch((error) => {
+            failedPatch.current = config;
+            throw error;
+          });
+          failedPatch.current = {};
+          setSaveState(result.warning ?? "Saved automatically");
+          if (result.warning) toast.warning(result.warning);
+          await client.invalidateQueries({ queryKey: ["bootstrap"] });
+        });
+      chain.current = operation;
+      try {
+        await operation;
+      } catch (error) {
+        setSaveState(`Not saved: ${errorText(error)}`);
+        throw error;
+      }
+    },
+    [client],
+  );
+  const flushSettings = useCallback(async () => {
+    if (timer.current && draft.current) await commit(draft.current).catch(() => {});
+    await chain.current.catch(() => {});
+  }, [commit]);
+  const onQuit = useCallback(() => {
+    if (quitRequested.current) return;
+    quitRequested.current = true;
+    void action(async () => {
+      try {
+        await flushSettings();
+        await invoke("quit_app", { discard: true });
+      } finally {
+        quitRequested.current = false;
+      }
+    });
+  }, [flushSettings]);
+  const bootstrap = useEngine(onQuit);
   const content = useRef<HTMLDivElement>(null);
   const configured = config !== null;
   useLayoutEffect(() => {
@@ -255,42 +295,6 @@ export default function App() {
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, []);
-  const commit = useCallback(
-    async (next: Config) => {
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = null;
-      const patch = mergePatch(
-        pendingPatch.current,
-        changedFields(draft.current, next),
-      );
-      pendingPatch.current = {};
-      draft.current = next;
-      setConfig(next);
-      setSaveState("Saving…");
-      const operation = chain.current
-        .catch(() => {})
-        .then(async () => {
-          // A preceding queued save may have failed after this edit was submitted.
-          const config = mergePatch(failedPatch.current, patch);
-          const result = await ipc("settings.save", { config }).catch((error) => {
-            failedPatch.current = config;
-            throw error;
-          });
-          failedPatch.current = {};
-          setSaveState(result.warning ?? "Saved automatically");
-          if (result.warning) toast.warning(result.warning);
-          await client.invalidateQueries({ queryKey: ["bootstrap"] });
-        });
-      chain.current = operation;
-      try {
-        await operation;
-      } catch (error) {
-        setSaveState(`Not saved: ${errorText(error)}`);
-        throw error;
-      }
-    },
-    [client],
-  );
   function change(next: Config) {
     pendingPatch.current = mergePatch(
       pendingPatch.current,
@@ -548,43 +552,13 @@ export default function App() {
             </CommandList>
           </CommandDialog>
           <Confirm
-            open={quitting}
-            title={
-              status?.pending_audio ||
-              [
-                "starting",
-                "listening",
-                "recording",
-                "processing",
-                "refining",
-              ].includes(status?.state ?? "")
-                ? "Quit and discard this recording?"
-                : "Quit Caelum?"
-            }
-            detail="Caelum and its dictation service will stop. Any active or retryable recording is discarded."
-            confirm="Quit Caelum"
-            onCancel={() => setQuitting(false)}
-            onConfirm={async () => {
-              if (timer.current) {
-                clearTimeout(timer.current);
-                await commit(config).catch(() => {});
-              }
-              await chain.current.catch(() => {});
-              await invoke("quit_app", { discard: true });
-            }}
-          />
-          <Confirm
             open={restarting}
             title="Restart Caelum?"
             detail="An active or retryable recording may be discarded, and unsaved settings may be lost. Recording and transcription requests will not be replayed."
             confirm="Restart Caelum"
             onCancel={() => setRestarting(false)}
             onConfirm={async () => {
-              if (timer.current) {
-                clearTimeout(timer.current);
-                await commit(config).catch(() => {});
-              }
-              await chain.current.catch(() => {});
+              await flushSettings();
               await invoke("restart_app", { discard: true });
             }}
           />
