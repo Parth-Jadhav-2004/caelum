@@ -29,10 +29,7 @@ function call(method, params={}, sessionId) {
 try {
  let targetId;
  if(action==="prepare") {
-    if (browser === "aside") {
-      targetId = await waitFor(async () => (await call("Target.getTargets")).targetInfos
-        .find(t => t.type === "page" && t.url === url)?.targetId);
-    } else ({targetId}=await call("Target.createTarget",{url,newWindow:true}));
+    ({targetId}=await call("Target.createTarget",{url,newWindow:browser!=="aside"}));
     await fs.writeFile(path.join(profile,"qa-target"),targetId);
  } else targetId=await fs.readFile(path.join(profile,"qa-target"),"utf8");
  const {sessionId}=await call("Target.attachToTarget",{targetId,flatten:true});

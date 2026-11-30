@@ -58,7 +58,7 @@ async def test_app(kind, folder):
         choices = [p for parent in parents for p in parent.rglob("aside.exe")]
         print("Aside paths", [str(p) for p in choices],flush=True)
         aside = next((p for p in choices if p.parent.name == "Application"),choices[0])
-        args = [aside,"--remote-debugging-port=0", "--no-first-run", "--user-data-dir="+str(folder/"profile"),page.as_uri()]
+        args = [aside,"--remote-debugging-port=0", "--no-first-run", "--user-data-dir="+str(folder/"profile"),"about:blank"]
     elif kind == "terminal":
         args = [wt,"-w","new","new-tab","-d",folder,"--title",marker,"--suppressApplicationTitle",opencode]
     else:
