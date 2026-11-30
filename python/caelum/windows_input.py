@@ -54,7 +54,10 @@ def observe_focus(on_change, stopped):
         handler = FocusHandler()
         client.AddFocusChangedEventHandler(None, handler)
         try:
-            client.GetFocusedElement()
+            try:
+                client.GetFocusedElement()
+            except comtypes.COMError:
+                pass  # The foreground app may still be starting.
             stopped.wait()
         finally:
             client.RemoveFocusChangedEventHandler(handler)
@@ -119,6 +122,7 @@ def renderer_field(client, top):
             if not identity:
                 return None
             matches.add(identity)
+    print("renderer matches", len(renderers), matches,flush=True)
     return matches.pop() if len(matches) == 1 else None
 
 
@@ -129,7 +133,8 @@ def focused_field(*, top, wait_for_tree=False):
         uia = automation_types()
         client = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
         try:
-            deadline = time.monotonic() + (2.5 if wait_for_tree else 0)
+            # A renderer can briefly revert to its outer wrapper even after capture.
+            deadline = time.monotonic() + (2.5 if wait_for_tree else 0.4)
             while top and top == win32gui.GetForegroundWindow():
                 element = client.GetFocusedElement()
                 if not element or element.CurrentIsPassword or not element.CurrentIsEnabled:
@@ -139,6 +144,7 @@ def focused_field(*, top, wait_for_tree=False):
                 browser_host = host == "ContentsWebView" or host.startswith("Chrome_WidgetWin_")
                 if not field and browser_host:
                     field = renderer_field(client, top)
+                print("resolved",host,element.CurrentControlType,field,wait_for_tree,flush=True)
                 if field:
                     return field
                 # Retry only a host placeholder, never a rejected field or button.
@@ -150,7 +156,8 @@ def focused_field(*, top, wait_for_tree=False):
             return None
         finally:
             del client
-    except (comtypes.COMError, OSError, ValueError, pywintypes.error):
+    except (comtypes.COMError, OSError, ValueError, pywintypes.error) as err:
+        print("lookup error",repr(err)[:250],flush=True)
         return None
     finally:
         comtypes.CoUninitialize()

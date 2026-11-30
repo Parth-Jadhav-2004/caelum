@@ -237,7 +237,7 @@ async def test_app(kind, folder):
 
 async def main():
     failed = []
-    for kind in ("aside-contenteditable","zen-contenteditable","zen-textarea"):
+    for kind in ("aside-contenteditable","zen-contenteditable","zen-textarea","chrome-textarea","chrome-contenteditable","terminal"):
         print("Testing",kind,flush=True)
         folder = Path(tempfile.mkdtemp())
         try:
