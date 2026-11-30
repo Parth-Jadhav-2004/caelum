@@ -48,11 +48,17 @@ def observe_focus(on_change, stopped):
             _com_interfaces_ = [uia.IUIAutomationFocusChangedEventHandler]
 
             def HandleFocusChangedEvent(self, sender):
-                on_change()
+                try:
+                    identity = tuple(sender.GetCachedPropertyValue(30000)) if sender else None
+                except (comtypes.COMError, TypeError, ValueError):
+                    identity = None
+                on_change(identity)
 
         client = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
         handler = FocusHandler()
-        client.AddFocusChangedEventHandler(None, handler)
+        cache_request = client.CreateCacheRequest()
+        cache_request.AddProperty(30000)  # UIA_RuntimeIdPropertyId
+        client.AddFocusChangedEventHandler(cache_request, handler)
         try:
             try:
                 client.GetFocusedElement()
@@ -122,7 +128,6 @@ def renderer_field(client, top):
             if not identity:
                 return None
             matches.add(identity)
-    print("renderer matches", len(renderers), matches,flush=True)
     return matches.pop() if len(matches) == 1 else None
 
 
@@ -144,7 +149,6 @@ def focused_field(*, top, wait_for_tree=False):
                 browser_host = host == "ContentsWebView" or host.startswith("Chrome_WidgetWin_")
                 if not field and browser_host:
                     field = renderer_field(client, top)
-                print("resolved",host,element.CurrentControlType,field,wait_for_tree,flush=True)
                 if field:
                     return field
                 # Retry only a host placeholder, never a rejected field or button.
@@ -156,8 +160,7 @@ def focused_field(*, top, wait_for_tree=False):
             return None
         finally:
             del client
-    except (comtypes.COMError, OSError, ValueError, pywintypes.error) as err:
-        print("lookup error",repr(err)[:250],flush=True)
+    except (comtypes.COMError, OSError, ValueError, pywintypes.error):
         return None
     finally:
         comtypes.CoUninitialize()

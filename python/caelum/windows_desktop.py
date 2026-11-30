@@ -2,8 +2,8 @@
 
 import asyncio
 import ctypes
-import time
 import threading
+import time
 from contextlib import suppress
 from ctypes import wintypes
 from types import SimpleNamespace
@@ -190,10 +190,15 @@ class Bindings:
         self.keys = []
         self.keyboard_lookup = None
         self.focus_generation = 0
+        self.last_focus_id = None
         self.stop_focus_observer = None
 
-    def focus_changed(self, *_):
-        self.focus_generation += 1
+    def focus_changed(self, identity):
+        # Providers can announce the same pane repeatedly as its host starts.
+        # An unknown identity still invalidates an in-flight field lookup.
+        if not identity or identity != self.last_focus_id:
+            self.focus_generation += 1
+        self.last_focus_id = identity
 
     @property
     def description(self):
