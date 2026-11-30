@@ -14,6 +14,8 @@ import pytest
 if sys.platform != "win32":
     pytest.skip("Windows desktop adapter", allow_module_level=True)
 
+import win32api
+import win32con
 import win32gui
 from caelum.config import App
 from caelum.windows_desktop import HUD, Bindings
@@ -66,17 +68,26 @@ async def test_real_browser_and_console_input(tmp_path, app):
     args = ([str(browser_exe), "--no-first-run", "--disable-first-run-ui",
              "--user-data-dir=" + str(tmp_path / "profile"), "--app=" + page.as_uri()]
             if browser else [sys.executable, "-c", child, marker, str(len(text)), str(result)])
-    process = subprocess.Popen(args, creationflags=0 if browser else subprocess.CREATE_NEW_CONSOLE)
+    process = None
     hud = HUD(App())
     await hud.start()
     binding.core = SimpleNamespace(hud=hud)
     try:
         await binding.install()
+        process = subprocess.Popen(args, creationflags=0 if browser else subprocess.CREATE_NEW_CONSOLE)
+
         def active_window():
             hwnd = win32gui.GetForegroundWindow()
             return hwnd if hwnd and marker in win32gui.GetWindowText(hwnd) else None
 
         hwnd = await wait_for(active_window)
+        if browser:
+            # A window title appears before the browser necessarily gives the
+            # page keyboard focus. Verify that a normal key reaches the field.
+            win32api.keybd_event(ord("Q"), 0, 0, 0)
+            win32api.keybd_event(ord("Q"), 0, win32con.KEYEVENTF_KEYUP, 0)
+            await wait_for(lambda: marker + "q" in win32gui.GetWindowText(hwnd))
+
         async def capture():
             target = await binding.target()
             assert target.top == hwnd
@@ -86,13 +97,15 @@ async def test_real_browser_and_console_input(tmp_path, app):
             return target
 
         target = await capture()
-        assert await binding.insert(text, target, auto_copy=False)
+        inserted = await binding.insert(text, target, auto_copy=False)
+        assert inserted, (binding.press_generation, binding.focus_generation,
+                          await binding.keyboard_lookup if binding.keyboard_lookup else None)
         if browser:
-            await wait_for(lambda: marker + text in win32gui.GetWindowText(hwnd))
+            await wait_for(lambda: marker + "q" + text in win32gui.GetWindowText(hwnd))
             target = await capture()
             with pytest.raises(RuntimeError, match="stopped"):
                 await binding.insert("!X", target, auto_copy=False)
-            await wait_for(lambda: marker + text + "!" in win32gui.GetWindowText(hwnd))
+            await wait_for(lambda: marker + "q" + text + "!" in win32gui.GetWindowText(hwnd))
         else:
             await wait_for(lambda: result.exists() and result.read_text(encoding="utf-8") == text)
     finally:
@@ -102,5 +115,5 @@ async def test_real_browser_and_console_input(tmp_path, app):
         hwnd = win32gui.GetForegroundWindow()
         if hwnd and marker in win32gui.GetWindowText(hwnd):
             win32gui.PostMessage(hwnd, 0x0010, 0, 0)
-        if process.poll() is None:
+        if process and process.poll() is None:
             process.terminate()
