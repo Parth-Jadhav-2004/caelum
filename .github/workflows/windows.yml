@@ -27,6 +27,13 @@ jobs:
           gh release download v1.19.6 -R anomalyco/opencode -p 'opencode-windows-x64.zip' -O opencode.zip
           if ((Get-FileHash opencode.zip).Hash -ne 'fa31c9ec0bac7611ab12699ef8e2fc4c173fb95ac977b09b189b255b8f559bcc') {throw "OpenCode digest"}
           Expand-Archive opencode.zip "$env:RUNNER_TEMP\opencode"
+          gh release download 1.25b -R zen-browser/desktop -p 'zen.installer.exe'
+          if ((Get-FileHash zen.installer.exe).Hash -ne '0807cb6f59860b8f827d49848b406e5b874116fa95985848bef8a4e8ad948732') {throw "Zen digest"}
+          7z x zen.installer.exe "-o$env:RUNNER_TEMP\zen" -y | Out-Null
+          $aside = 'https://releases.aside.com/dev-updater/windows/1.0.1125.1/AsideInstaller-1.0.1125.1-win-x64.exe'
+          curl.exe -fLsS $aside -o aside-installer.exe
+          if ((Get-AuthenticodeSignature aside-installer.exe).Status -ne 'Valid') {throw "Aside signature"}
+          Start-Process .\aside-installer.exe -ArgumentList '--silent'
       - name: Verify text reaches the original input
         shell: pwsh
         run: |

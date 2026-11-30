@@ -6,6 +6,7 @@ import traceback
 import uuid
 from pathlib import Path
 
+import win32api
 import win32con
 import win32gui
 from comtypes.client import CreateObject
@@ -15,22 +16,34 @@ from caelum.windows_desktop import Bindings, HUD, focused_target
 
 root = Path(os.environ["RUNNER_TEMP"])
 uia = windows_input.automation_types()
-automation = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
+
 edge = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft/Edge/Application/msedge.exe"
 wt = next((root / "terminal").rglob("WindowsTerminal.exe"))
 opencode = next((root / "opencode").rglob("opencode.exe"))
 
 
 async def test_app(kind, folder):
+    browser, _, control = kind.partition("-")
     marker = "CaelumTest" + uuid.uuid4().hex
     phrase = "dictated sample"
     page = folder / "index.html"
-    field = '<textarea autofocus id="field"></textarea>' if kind == "textarea" else '<div contenteditable="true" tabindex="0" id="field"></div>'
-    page.write_text(f'<title>{marker}</title>{field}<script>field.focus(); field.oninput=()=>document.title="{marker}"+field.textContent+field.value;</script>')
-    if kind == "terminal":
+    field = '<textarea autofocus id="field"></textarea>' if control == "textarea" else '<div contenteditable="true" tabindex="0" id="field"></div>'
+    page.write_text(f'<title>{marker}</title><style>#field{{position:fixed;inset:0;width:100%;height:100%;}}</style>{field}<script>field.focus(); field.oninput=()=>document.title="{marker}"+field.textContent+field.value;</script>')
+    chrome = Path(os.environ["ProgramFiles"]) / "Google/Chrome/Application/chrome.exe"
+    if browser == "zen":
+        zen = next((root / "zen").rglob("zen.exe"))
+        profile = folder / "profile"
+        profile.mkdir()
+        (profile/"user.js").write_text('user_pref("browser.shell.checkDefaultBrowser",false); user_pref("browser.aboutwelcome.enabled",false); user_pref("zen.welcome-screen.seen",true);')
+        args = [zen,"-no-remote","-profile",profile,page.as_uri()]
+    elif browser == "aside":
+        parents = [Path(os.environ["LOCALAPPDATA"]) / "Programs",Path(os.environ["LOCALAPPDATA"]) / "Aside",Path(os.environ["PROGRAMFILES"]) / "Aside"]
+        aside = next(path for parent in parents for path in parent.rglob("aside.exe"))
+        args = [aside, "--no-first-run", "--user-data-dir="+str(folder/"profile"),page.as_uri()]
+    elif kind == "terminal":
         args = [wt,"-w","new","new-tab","-d",folder,"--title",marker,"--suppressApplicationTitle",opencode]
     else:
-        args = [edge,"--no-first-run","--disable-first-run-ui","--user-data-dir="+str(folder/"profile"),page.as_uri()]
+        args = [chrome if browser=="chrome" else edge,"--no-first-run","--disable-first-run-ui","--user-data-dir="+str(folder/"profile"),page.as_uri()]
     proc = subprocess.Popen(args, cwd=folder)
     binding = Bindings("CTRL+SUPER","hold")
     hud = HUD(App())
@@ -41,11 +54,29 @@ async def test_app(kind, folder):
                 await asyncio.sleep(.1)
         if kind == "terminal":
             await asyncio.sleep(5)
+        if kind != "terminal":
+            hwnd = win32gui.GetForegroundWindow()
+            l,t,r,b = win32gui.GetWindowRect(hwnd)
+            win32api.SetCursorPos(((l+r)//2,(t+b)//2))
+            win32api.mouse_event(2,0,0)
+            win32api.mouse_event(4,0,0)
+            win32api.keybd_event(ord("Q"),0,0,0)
+            win32api.keybd_event(ord("Q"),0,2,0)
+            async with asyncio.timeout(3):
+                while marker+"q" not in win32gui.GetWindowText(hwnd):
+                    await asyncio.sleep(.05)
+        win32api.keybd_event(0xA2,0,0,0)
+        win32api.keybd_event(0x5B,0,0,0)
+        await asyncio.sleep(.1)
         target = await binding.target()
         print(kind, "window and child", [win32gui.GetClassName(w) if w else None for w in (target.top,target.address)], flush=True)
         await hud.emit({"state":"starting"})
         await binding.remember_field(target)
         print(kind,"captured", bool(binding.keyboard_field), "same window",target==focused_target(),flush=True)
+        win32api.keybd_event(0x5B,0,2,0)
+        win32api.keybd_event(0xA2,0,2,0)
+        await asyncio.sleep(.7)
+        automation = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
         e = automation.GetFocusedElement()
         print(kind,"UIA",e.CurrentClassName,e.CurrentControlType,e.CurrentIsEnabled,e.CurrentIsPassword, "hasValue",e.GetCurrentPropertyValue(30043),"readOnly",e.GetCurrentPropertyValue(30046),flush=True)
         await hud.emit({"state":"processing"})
@@ -78,7 +109,8 @@ async def test_app(kind, folder):
 
 async def main():
     failed = []
-    for kind in ("textarea","contenteditable","terminal"):
+    for kind in ("chrome-textarea","chrome-contenteditable","zen-contenteditable","terminal","aside-contenteditable"):
+        print("Testing",kind,flush=True)
         folder = Path(tempfile.mkdtemp())
         try:
             if await test_app(kind,folder):
