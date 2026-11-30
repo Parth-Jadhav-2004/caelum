@@ -240,10 +240,12 @@ export default function App() {
     initialized.current = true;
     draft.current = bootstrap.data.config;
     setConfig(bootstrap.data.config);
+    const launchChannel = bootstrap.data.config.desktop.update_channel;
     // This is a local version check, even when online update checks are off.
     if (/Windows/i.test(navigator.userAgent))
       void ipc("updates.pending", {})
         .then((pending) => {
+          if (draft.current?.desktop.update_channel !== launchChannel) return;
           if (pending?.state === "installed")
             toast.success(`Update confirmed: Caelum ${pending.version} is running.`);
           else if (pending?.state === "queued") {
@@ -258,7 +260,7 @@ export default function App() {
       if (bootstrap.data.config.desktop.check_updates)
         void ipc("updates.check", {})
           .then((value) => {
-            if (value) {
+            if (value && !value.installed && draft.current?.desktop.update_channel === launchChannel) {
               setUpdateAvailable(true);
               toast.info(`Caelum ${value.version} is available in Settings.`);
             }
@@ -296,6 +298,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", handler);
   }, []);
   function change(next: Config) {
+    if (next.desktop.update_channel !== draft.current?.desktop.update_channel) setUpdateAvailable(false);
     pendingPatch.current = mergePatch(
       pendingPatch.current,
       changedFields(draft.current, next),

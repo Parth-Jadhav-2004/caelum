@@ -75,6 +75,7 @@ class Desktop:
     history_enabled: bool = True
     auto_copy: bool = False
     check_updates: bool = True
+    update_channel: str = "stable"
     theme: str = "dark"
     color_theme: str = "caelum"
     sidebar_visible: bool = True
@@ -94,6 +95,7 @@ class Config:
         desktop = replace(
             self.desktop, theme=other.desktop.theme, color_theme=other.desktop.color_theme,
             sidebar_visible=other.desktop.sidebar_visible,
+            update_channel=other.desktop.update_channel, check_updates=other.desktop.check_updates,
         )
         return replace(self, desktop=desktop) == other
 
@@ -199,6 +201,8 @@ def validate(config):
         raise ValueError("Unknown cleanup style")
     if a.backend not in ("auto", "hyprland", "portable"):
         raise ValueError("backend must be auto, hyprland, or portable")
+    if config.desktop.update_channel not in ("stable", "nightly"):
+        raise ValueError("Update channel must be stable or nightly")
     if config.desktop.theme not in ("system", "light", "dark"):
         raise ValueError("Theme must be system, light, or dark")
     if config.desktop.color_theme not in ("t3-code", "t3-chat", "grove", "ocean", "ember", "iris", "caelum", "caelum-iris", "caelum-ochre"):

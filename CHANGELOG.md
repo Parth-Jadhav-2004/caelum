@@ -4,6 +4,7 @@ Release notes, newest first.
 
 ## Unreleased
 
+- In **Settings → System**, choose **Nightly** to receive signed release candidates through the app on supported Linux and Windows packages. **Stable** remains the default. Caelum recognizes the accepted RC when it becomes Stable and offers the promoted package to users on earlier candidates.
 - Choosing **Quit Caelum** exits in one step, including during recording.
 - Local dictation and Light and Thorough cleanup now recognize conversational bullet lists introduced with “bullet points,” including “first one,” “second,” and “the third is.” Transcript previews preserve the list’s line breaks.
 

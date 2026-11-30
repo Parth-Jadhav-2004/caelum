@@ -41,7 +41,7 @@ const config = {
     base_url: "https://api.groq.com/openai/v1",
     key_env: "GROQ_API_KEY",
   },
-  desktop: { theme: "dark", sidebar_visible: true, check_updates: false },
+  desktop: { theme: "dark", sidebar_visible: true, update_channel: "stable", check_updates: false },
 } as Config;
 beforeEach(() => {
   useApp.setState({
@@ -66,7 +66,6 @@ beforeEach(() => {
         autostart: false,
       };
     if (method === "status") return useApp.getState().status;
-    if (method === "updates.testing") return null;
     if (method === "history" || method === "devices") return [];
     if (method === "summary") return { daily: {}, activity: {} };
     return { saved: true };

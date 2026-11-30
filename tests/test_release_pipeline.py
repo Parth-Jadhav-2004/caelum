@@ -61,7 +61,11 @@ def release_candidate(tmp_path, monkeypatch):
         ],
         check=True,
     )
-    identity = {"sha": "a" * 40, "version": value, "run_id": "123", "run_attempt": "1"}
+    nightly_key = tmp_path / "nightly.pem"
+    subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(nightly_key)], check=True)
+    nightly_public = subprocess.check_output(["openssl", "pkey", "-in", str(nightly_key), "-pubout"], text=True)
+    identity = {"rc_number": "1", "build": "123.1", "nightly_public_key": nightly_public.strip(),
+                "sha": "a" * 40, "version": value, "run_id": "123", "run_attempt": "1"}
     monkeypatch.setattr(candidate, "source_identity", lambda: identity)
     assets = tmp_path / "assets"
     assets.mkdir()
@@ -84,6 +88,9 @@ def release_candidate(tmp_path, monkeypatch):
             },
         }
         (assets / f"build-info-{target}.json").write_text(json.dumps(info))
+    (assets / "build-info-windows-x64.json").write_text(json.dumps({
+        **identity, "target": "windows-x64", "source": identity["sha"],
+    }))
     for name in candidate.desktop_assets(value):
         (assets / name).write_bytes(name.encode())
     candidate.assemble(assets)
@@ -148,22 +155,22 @@ class PrereleaseGitHub(GitHub):
 
 
 def publish_preview(data, github, rc_number="1"):
-    assets, identity, _ = data
+    assets, identity, key = data
     preview.publish(assets, identity["sha"], identity["run_id"], identity["run_attempt"],
-                    rc_number, github)
+                    rc_number, key.with_name("nightly.pem"), github)
 
 
 def test_numbered_prerelease_contains_reviewed_notes_and_verified_public_files(release_candidate):
     assets, identity, _ = release_candidate
     github = PrereleaseGitHub()
-    publish_preview(release_candidate, github, "2")
-    assert github.tag == f"v{identity['version']}-rc.2"
+    publish_preview(release_candidate, github, "1")
+    assert github.tag == f"v{identity['version']}-rc.1"
     assert github.info["prerelease"] and not github.info["draft"]
     assert "Verified user-visible changes." in github.notes
     assert all(identity[key] in github.notes for key in ("sha", "run_id", "run_attempt"))
     packages = set(candidate.package_names(identity["version"]).values())
     packages |= candidate.desktop_assets(identity["version"])
-    assert set(github.assets) == packages | {"SHA256SUMS", "provenance.zip"}
+    assert set(github.assets) == packages | {"SHA256SUMS", "provenance.zip", "update.json", "update.json.sig"}
     with ZipFile(io.BytesIO(github.assets["provenance.zip"])) as archive:
         assert set(archive.namelist()) == {p.name for p in assets.glob("*.json")}
         assert all(archive.read(name) == (assets / name).read_bytes() for name in archive.namelist())
@@ -216,19 +223,21 @@ def test_testing_to_production_signs_the_same_packages_without_rebuilding(releas
                            identity["run_attempt"], "1", testing)
     production = GitHub()
     promote(release_candidate, production)
-    for name in testing.assets.keys() - {"SHA256SUMS"}:
+    for name in testing.assets.keys() - {"SHA256SUMS", "update.json", "update.json.sig"}:
         assert testing.assets[name] == production.assets[name]
     assert "update.json.sig" in production.assets
-    assert "update.json.sig" not in testing.assets
+    assert json.loads(testing.assets["update.json"])["version"] == identity["version"] + "-rc.1"
+    assert json.loads(production.assets["update.json"])["version"] == identity["version"]
+    assert len(testing.assets["update.json.sig"]) == 64
 
 
 def test_another_rc_does_not_satisfy_production_testing_gate(release_candidate):
     github = PrereleaseGitHub()
-    publish_preview(release_candidate, github, "2")
+    publish_preview(release_candidate, github, "1")
     assets, identity, _ = release_candidate
-    with pytest.raises(ValueError, match="testing before production"):
+    with pytest.raises(ValueError, match="RC number recorded"):
         preview.verify_testing(assets, identity["sha"], identity["run_id"],
-                               identity["run_attempt"], "1", github)
+                               identity["run_attempt"], "2", github)
 
 
 def test_testing_rejects_a_version_already_in_production(release_candidate, monkeypatch):
@@ -255,13 +264,15 @@ def test_rebuilt_attempt_cannot_reuse_previously_tested_candidate(release_candid
     publish_preview(release_candidate, github)
     assets, identity, _ = release_candidate
     identity["run_attempt"] = "2"
+    identity["build"] = "123.2"
     for path in assets.glob("build-info-*.json"):
         info = json.loads(path.read_text())
         info["run_attempt"] = "2"
+        info["build"] = "123.2"
         path.write_text(json.dumps(info))
     (assets / "candidate.json").unlink()
     candidate.assemble(assets)
-    with pytest.raises(ValueError, match="incomplete|differs"):
+    with pytest.raises(ValueError, match="incomplete|differs|verification failed"):
         preview.verify_testing(assets, identity["sha"], identity["run_id"], "2", "1", github)
 
 
@@ -476,3 +487,54 @@ def test_release_notes_selects_only_requested_version(tmp_path, monkeypatch):
     assert "Older changes." not in notes
     with pytest.raises(ValueError, match="Reviewed release notes"):
         publisher.release_notes({"version": "0.5.0"})
+
+
+def test_promotion_rejects_modified_nightly_signature(release_candidate):
+    testing = PrereleaseGitHub()
+    publish_preview(release_candidate, testing)
+    assets, identity, _ = release_candidate
+    testing.assets["update.json.sig"] = b"x" * 64
+    with pytest.raises(ValueError, match="signature verification failed"):
+        preview.verify_testing(assets, identity["sha"], "123", "1", "1", testing)
+
+
+def test_assembly_rejects_windows_installer_from_another_attempt(release_candidate):
+    assets, _, _ = release_candidate
+    path = assets / "build-info-windows-x64.json"
+    info = json.loads(path.read_text())
+    info["build"] = "123.2"
+    path.write_text(json.dumps(info))
+    (assets / "candidate.json").unlink()
+    with pytest.raises(ValueError, match="Windows candidate provenance"):
+        candidate.assemble(assets)
+
+
+def test_nightly_manifest_authenticates_every_native_target(release_candidate):
+    from caelum import updates
+
+    assets, identity, _ = release_candidate
+    github = PrereleaseGitHub()
+    publish_preview(release_candidate, github)
+    raw, sig = github.assets["update.json"], github.assets["update.json.sig"]
+    for target in [*candidate.TARGETS, "windows-x64"]:
+        info = {"target": target, "nightly_public_key": identity["nightly_public_key"]}
+        manifest, asset = updates.verify_manifest(raw, sig, info, channel="nightly")
+        assert manifest["build"] == identity["build"]
+        updates.verify_package(assets / asset["name"], asset)
+        with pytest.raises(ValueError, match="Nightly channel"):
+            updates.verify_manifest(raw, sig, info)
+
+
+def test_package_embeds_only_public_nightly_key_and_run_identity(release_candidate, monkeypatch):
+    from candidate_identity import candidate_fields
+
+    _, identity, production_key = release_candidate
+    monkeypatch.setenv("GITHUB_RUN_ID", "789")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    monkeypatch.setenv("CAELUM_RC_NUMBER", "10")
+    monkeypatch.setenv("CAELUM_NIGHTLY_PUBLIC_KEY", identity["nightly_public_key"].replace("\n", "\r\n"))
+    assert candidate_fields() == {"rc_number": "10", "build": "789.2",
+                                  "nightly_public_key": identity["nightly_public_key"]}
+    monkeypatch.setenv("CAELUM_NIGHTLY_PUBLIC_KEY", production_key.read_text())
+    with pytest.raises(ValueError, match="public PEM"):
+        candidate_fields()

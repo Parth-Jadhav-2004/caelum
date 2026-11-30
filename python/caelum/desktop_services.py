@@ -39,7 +39,7 @@ def request(action, *, config=None, progress=None):
         return result
 
 
-def install_queued_update():
+def install_queued_update(channel="stable", version=None):
     from .updates import apply_pending
 
     try:
@@ -65,7 +65,7 @@ def install_queued_update():
                         "Dictation is still stopping. Restart Caelum to retry."
                     ) from None
                 time.sleep(0.1)
-        return apply_pending()
+        return apply_pending(channel, version)
 
 
 def display_version():

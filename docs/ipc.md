@@ -27,6 +27,12 @@ must define parameters/results here and frontend method types; invalid requests
 are rejected before dispatch and successful results are checked on both sides.
 Configuration's existing semantic/range validation remains authoritative.
 
+`updates.check` reads the saved channel and returns an offered `version`, a
+stable version with `installed: true` for an exact promotion, or null. Changing channels
+invalidates the sidecar’s cached offer and in-flight checks. The UI sends the
+confirmed `version` to `updates.stage` and `updates.apply`. Both recheck
+eligibility against the saved channel.
+
 The v1 envelope retains its original `error` string for older consumers and adds
 `error_info: {code, message, retryable}`. Rust validates framing/version/envelopes
 and returns this typed error through Tauri. The frontend uses `IpcError` and

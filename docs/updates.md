@@ -2,22 +2,28 @@
 
 ## User experience
 
-Official x86-64 native packages built with a pinned update key check the latest
-**stable** GitHub release when the desktop app opens. The Settings footer can also
-check manually. Manual checks also look for testing releases, including newer
-candidates with the same package version. A testing build gets a separate
-**Download testing build** action opening its GitHub release page for explicit
-package-manager installation. It is never staged as an unsigned automatic update.
-Development builds stay in Actions. Testing uses numbered `vX.Y.Z-rc.N` prereleases.
-Stable uses `vX.Y.Z`. Manual testing discovery checks up to 100 releases.
-Use **View releases** to browse the full history. Maintainers promote identical
-packages through the channels; see [releasing.md](releasing.md).
-Official packages record the source commit and source date so the check can
-recognize the installed build and avoid offering older testing builds.
+Open **Settings → System → Update channel** on an official native package.
+**Stable** is the default for new and existing profiles. It checks GitHub Latest
+for a signed stable release. Choose **Nightly** to include published, signed
+release candidates. The preference is saved as `desktop.update_channel` in TOML.
 
-Disable **Check for updates when Caelum opens** in Advanced settings
-to stop automatic network checks; changes save automatically. The background dictation service never checks,
-downloads, or opens authorization dialogs by itself.
+Nightly checks the latest stable tag and up to 100 published release records.
+It compares major, minor, patch and RC numbers numerically. For example,
+`0.6.0-rc.10` follows `0.6.0-rc.2`, and `0.6.0` supersedes both. Older unsigned
+testing releases and Actions artifacts are ineligible. If a signed manifest
+omits your target, the check looks for the next eligible release. AppImage,
+source and unsupported installations continue to use their original install method.
+
+Stable promotion reuses the accepted RC package bytes. If you already run that
+exact build, a check confirms you have the published Stable build. If another
+RC was promoted, Caelum offers the stable package for your target. Switching
+back to Stable clears a cached offer and removes a verified queued RC. The
+installed application stays in place until an eligible stable update exists.
+
+**Check updates** and **Check updates when Caelum opens** use the saved channel.
+Turning off launch checks leaves manual checks available. Checking only fetches
+release metadata. Download and installation start when you confirm the version
+in Settings. The background dictation service never checks for updates.
 
 Omarchy uses the Arch package target when its system Python minor version matches
 the package. Other derivative distribution IDs are not automatically accepted.
@@ -28,12 +34,11 @@ because the installer is not Authenticode-signed. Caelum checks the running vers
 on next launch; if setup was cancelled, retry from Settings without downloading again.
 
 On Linux, choose **Update & restart** when an update is available to approve the download.
-**Later** leaves the application unchanged. Accepted downloads go to `$XDG_DATA_HOME/caelum/updates/pending`
+**Cancel** closes the confirmation. Accepted downloads go to `$XDG_DATA_HOME/caelum/updates/pending`
 (normally `~/.local/share/caelum/updates/pending`), not the installation directory.
 After download and verification, Caelum requests administrator authorization through
 polkit, installs the package, and restarts the desktop app automatically. Pending
-settings edits are saved before restarting. Queued updates are also retried on the
-next desktop app launch.
+settings edits are saved before restarting. A queued download can be retried from Settings after reopening the app.
 
 Installation stops an idle dictation service, takes its process lock, installs the
 verified package with apt/dnf/pacman, then reloads the desktop and restarts dictation
@@ -43,7 +48,7 @@ that session and choose **Update & restart** to retry. Already queued hotkey req
 blocked once the service has accepted the update shutdown.
 
 Cancelled authorization or installation failure retains the pending download.
-Use **Update & restart** to retry, or discard it in Advanced settings. The dictation service may need manually starting after
+Use **Update & restart** to retry, or discard it in Settings → System. The dictation service may need manually starting after
 a failed installation. Source checkouts, pip installations, AUR source packages,
 unsupported architectures, Python versions, and mismatched OS releases must use
 their original installation method; the updater does not replace those installs.
@@ -55,13 +60,13 @@ manager. There is no automatic rollback or silent privilege escalation.
 
 ## Verification and trust
 
-- Only stable `major.minor.patch` versions newer than the installed version qualify.
+- The app compares the signed version to the installed package’s release identity during check, staging and installation. For a same-base RC upgrade, apt and dnf reinstall the verified local package and pacman upgrades from the local file.
 - A detached Ed25519 signature authenticates the exact `update.json` bytes using
   the public key shipped in the installed package. A key downloaded beside an
-  update is **never** trusted. TLS verification stays enabled, environment proxy
+  update is **never** trusted. RC manifests require the separate Nightly public key embedded in the installed package and a version matching the published RC tag. TLS verification stays enabled, environment proxy
   overrides are disabled, and redirects to HTTP are rejected before sending them.
 - Signed metadata binds each supported target to a package filename, byte length,
-  and SHA-256 digest. Metadata is limited to 64 KiB, signatures to 64 bytes, and
+  and SHA-256 digest. Metadata is limited to 64 KiB, raw signatures to 64 bytes, stable signature bundles to 4 KiB, and
   packages to 512 MiB. Compressed HTTP responses are rejected to keep these bounds.
 - Metadata expires after at most 90 days. Bad signatures, unsupported targets,
   future/expired metadata, truncated downloads, wrong hashes, and downgrades fail
@@ -102,11 +107,18 @@ tag publishing fails closed rather than producing unsigned updater metadata.
    `CAELUM_UPDATE_SIGNING_KEY` environment secret using GitHub's secret UI. Do not
    paste it into chat, logs, build artifacts, or version control. Restrict who can
    alter release tags, workflow code, environment approvals, and secrets.
-4. Bump all version manifests together to a new stable version. A main push builds
+4. Generate a separate Ed25519 pair for Nightly using the same OpenSSL commands.
+   Set the repository Actions **variable** `CAELUM_NIGHTLY_PUBLIC_KEY` to its public PEM
+   before building packages. Set the protected **testing environment secret**
+   `CAELUM_NIGHTLY_SIGNING_KEY` to its private PEM. The builder embeds only the
+   public value in each native package. Testing publication checks the key pair
+   and rejects a production signing key. For a Nightly key change, distribute the
+   new public key in a Stable package before using the corresponding private key.
+5. Bump all version manifests together to a new stable version. A main push builds
    a candidate artifact; `publish.yml` with channel `testing` publishes an RC.
    Test the exact candidate, then select `production` with manual acceptance completed.
    Tags are created by the publisher; do not push or move a release tag yourself.
-5. CI builds Ubuntu 24.04/26.04, Debian 12, Arch, and Fedora 43 packages and smoke-installs
+6. CI builds Ubuntu 24.04/26.04, Debian 12, Arch, and Fedora 43 packages and smoke-installs
    them. Production requires that identical candidate to be published to testing.
    After release-environment approval, it verifies the testing assets, signs the
    native update manifest, checks that the private key matches the committed public
@@ -116,14 +128,13 @@ tag publishing fails closed rather than producing unsigned updater metadata.
 `scripts/sign_release.py ASSET_DIRECTORY PRIVATE_KEY_PATH` reproduces manifest
 signing locally. The CI secret is written to a temporary mode-600 file and removed
 on exit. `scripts/build_package.py TARGET` records the installed version, target,
-and Python minor version in the native package's `release.json`.
+Python minor version, candidate number, build run and attempt in the native package's `release.json`. The Windows runtime carries the same candidate identity.
 
 Existing 0.2.0 installations without this updater must install the first
 updater-enabled package manually. Keep the same signing key for later releases.
 Changing only the public key in a future package will strand older installations;
-planned key rotation needs a separately designed old-key-authorized transition.
-If a release job fails after draft creation, inspect the failure and remove that
-unpublished draft before retrying. Never overwrite an already published version
+follow the [stable key rotation procedure](releasing.md#signing-key-rotation).
+If a release job fails after draft creation, retry the same candidate to resume matching uploads. Never overwrite an already published version
 with different package bytes; release a higher version instead.
 
 ## Validation and release acceptance

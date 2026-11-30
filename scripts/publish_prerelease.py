@@ -9,6 +9,7 @@ from pathlib import Path
 
 from publish_release import GitHub, checksummed_files, public_assets, reconcile, release_notes
 from release_candidate import verify
+from sign_release import sign, update_verifier, write_manifest
 
 
 def tag_for(manifest, rc_number):
@@ -16,6 +17,8 @@ def tag_for(manifest, rc_number):
         raise ValueError("Prereleases require a GitHub candidate run and attempt")
     if not re.fullmatch(r"[1-9][0-9]*", rc_number):
         raise ValueError("Choose a positive RC number, for example 1")
+    if rc_number != manifest.get("rc_number"):
+        raise ValueError("Select the RC number recorded in candidate.json")
     return f"v{manifest['version']}-rc.{rc_number}"
 
 
@@ -45,14 +48,15 @@ def testing_manifest(directory, sha, run_id, run_attempt):
     return manifest
 
 
-def publish(directory, sha, run_id, run_attempt, rc_number, github=None):
+def publish(directory, sha, run_id, run_attempt, rc_number, private_key, github=None):
     manifest = testing_manifest(directory, sha, run_id, run_attempt)
     tag = tag_for(manifest, rc_number)
     notes = (
-        release_notes(manifest) + "\nInstall this testing build manually. "
+        release_notes(manifest) + "\nSelect Nightly in Settings → System to install this release candidate. "
         "Use a disposable profile or back up settings and history before testing.\n"
     )
     with public_assets(directory, manifest) as stage:
+        sign(stage, private_key, now=manifest["created"], candidate=manifest, nightly=True)
         publish_testing(stage, tag, manifest, notes, github)
 
 
@@ -94,6 +98,12 @@ def verify_testing(directory, sha, run_id, run_attempt, rc_number, github=None):
     if release is None or release.get("draft") is not False or release.get("prerelease") is not True:
         raise ValueError("Publish this exact candidate to testing before production")
     with public_assets(directory, manifest) as stage:
+        raw = write_manifest(stage, tag[1:], manifest["build"], manifest["created"])
+        github.download(tag, "update.json.sig", stage)
+        signature = (stage / "update.json.sig").read_bytes()
+        update_verifier().verify_manifest(raw.read_bytes(), signature, {
+            "target": "windows-x64", "nightly_public_key": manifest["nightly_public_key"],
+        }, channel="nightly")
         expected = checksummed_files(stage)
         if reconcile(github, tag, stage, expected, release) != set(expected):
             raise ValueError("Testing release does not match the production candidate")
@@ -108,8 +118,11 @@ if __name__ == "__main__":
     parser.add_argument("run_id")
     parser.add_argument("run_attempt")
     parser.add_argument("rc_number")
+    parser.add_argument("--key", type=Path)
     args = parser.parse_args()
     if args.channel == "verify-testing":
         verify_testing(args.directory, args.sha, args.run_id, args.run_attempt, args.rc_number)
     else:
-        publish(args.directory, args.sha, args.run_id, args.run_attempt, args.rc_number)
+        if not args.key:
+            parser.error("Testing publication requires --key")
+        publish(args.directory, args.sha, args.run_id, args.run_attempt, args.rc_number, args.key)

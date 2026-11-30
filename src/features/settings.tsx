@@ -711,7 +711,8 @@ export function Settings({
                 />
               }
             >
-              <UpdateSettings config={config} change={change} />
+              <UpdateSettings key={config.desktop.update_channel} config={config} change={change}
+                saving={saveState === "Saving…" || saveState.startsWith("Not saved")} />
             </Suspense>
           )}
           {group === "Advanced" && (

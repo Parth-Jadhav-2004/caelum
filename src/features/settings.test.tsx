@@ -333,56 +333,31 @@ it("shows help on screen and focuses the selected group without repeated heading
   ).not.toBeInTheDocument();
 });
 
-it("finds same-version testing builds without offering unsigned automatic installation", async () => {
-  mount({ description: "Saved", storage: "keyring" });
-  const original = vi.mocked(ipc).getMockImplementation()!;
-  vi.mocked(ipc).mockImplementation(((method, params) =>
-    method === "updates.check"
-      ? Promise.resolve(null)
-      : method === "updates.testing"
-        ? Promise.resolve({ version: "0.4.1-rc.2", installed: false })
-        : original(method, params)) as typeof ipc);
-  await userEvent.click(screen.getByRole("button", { name: "System" }));
-  await userEvent.click(
-    await screen.findByRole("button", { name: "Check updates" }),
+it("offers a signed Nightly release for confirmation inside Settings", async () => {
+  const change = vi.fn();
+  vi.mocked(ipc).mockImplementation((async (method: string) =>
+    method === "updates.check" ? { version: "0.6.0-rc.10" } : null) as typeof ipc);
+  const client = new QueryClient();
+  const view = (channel: string) => (
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <Settings config={{ ...testConfig, desktop: { ...testConfig.desktop, update_channel: channel } }}
+          change={change} saveState="Saved" initialGroup="System" />
+      </TooltipProvider>
+    </QueryClientProvider>
   );
-  expect(
-    await screen.findByRole("button", { name: "Download testing build" }),
-  ).toBeEnabled();
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "0.4.1-rc.2 is available for manual installation",
-  );
-  expect(
-    screen.queryByRole("button", { name: "Update & restart" }),
-  ).not.toBeInTheDocument();
-  expect(ipc).not.toHaveBeenCalledWith("updates.stage", {});
-  await userEvent.click(
-    screen.getByRole("button", { name: "Download testing build" }),
-  );
-  expect(invoke).toHaveBeenCalledWith("open_releases", {
-    version: "0.4.1-rc.2",
-  });
-});
-
-it("reports a failed testing check while keeping a signed stable update available", async () => {
-  mount({ description: "Saved", storage: "keyring" });
-  const original = vi.mocked(ipc).getMockImplementation()!;
-  vi.mocked(ipc).mockImplementation(((method, params) =>
-    method === "updates.check"
-      ? Promise.resolve({ version: "0.4.2" })
-      : method === "updates.testing"
-        ? Promise.reject(new Error("Rate limited"))
-        : original(method, params)) as typeof ipc);
-  await userEvent.click(screen.getByRole("button", { name: "System" }));
-  await userEvent.click(
-    await screen.findByRole("button", { name: "Check updates" }),
-  );
-  expect(
-    await screen.findByRole("button", { name: "Update & restart" }),
-  ).toBeEnabled();
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "Testing releases could not be checked",
-  );
+  const app = render(view("stable"));
+  await userEvent.click(await screen.findByRole("combobox", { name: "Update channel" }));
+  await userEvent.click(screen.getByRole("option", { name: "Nightly" }));
+  expect(change).toHaveBeenCalledWith({ ...testConfig, desktop: { ...testConfig.desktop, update_channel: "nightly" } });
+  app.rerender(view("nightly"));
+  await userEvent.click(await screen.findByRole("button", { name: "Check updates" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Update & restart" }));
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("Install Caelum 0.6.0-rc.10?");
+  expect(vi.mocked(ipc).mock.calls.some(([method]) => method === "updates.stage")).toBe(false);
+  app.rerender(view("stable"));
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Check updates" })).toBeVisible();
 });
 
 it.each(["installed", "no_update"])(
@@ -521,4 +496,22 @@ it("opens Styles from online transcription settings", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Open Styles" }));
   expect(useApp.getState().page).toBe("styles");
   expect(change).not.toHaveBeenCalled();
+});
+
+it("asks again if a different release is available at confirmation", async () => {
+  mount({ description: "Saved", storage: "keyring" });
+  let version = "0.6.0-rc.10";
+  const original = vi.mocked(ipc).getMockImplementation()!;
+  vi.mocked(ipc).mockImplementation(((method, params) =>
+    method === "updates.check" ? Promise.resolve({ version })
+      : method === "updates.pending" ? Promise.resolve(null)
+      : original(method, params)) as typeof ipc);
+  await userEvent.click(screen.getByRole("button", { name: "System" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Check updates" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Update & restart" }));
+  version = "0.6.0";
+  await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Update & restart" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("status")).toHaveTextContent("Version 0.6.0 is available.");
+  expect(ipc).not.toHaveBeenCalledWith("updates.stage", { version: "0.6.0" });
 });
