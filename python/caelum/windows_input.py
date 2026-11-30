@@ -71,7 +71,7 @@ def focused_field(*, wait_for_tree=False):
             # On its first UIA request a browser may expose only its host pane
             # until the renderer publishes the focused widget. Keep the client
             # connected during that transition. Never retry a rejected widget.
-            deadline = time.monotonic() + 0.8
+            deadline = time.monotonic() + 2.5
             last_input = win32api.GetLastInputInfo()
             while (element and element.CurrentControlType in (50032, 50033)
                    and element.CurrentIsEnabled and not element.CurrentIsPassword

@@ -59,6 +59,13 @@ async def test_app(kind, folder):
     else:
         args = [chrome if browser=="chrome" else edge,"--remote-debugging-port=0","--no-first-run","--disable-first-run-ui","--user-data-dir="+str(folder/"profile"),page.as_uri()]
     proc = subprocess.Popen(args, cwd=folder)
+    real_read = windows_input.field_id
+    def traced(element):
+        result = real_read(element)
+        print("worker element",kind,element.CurrentClassName,element.CurrentControlType,
+              element.GetCurrentPropertyValue(30149),bool(result),flush=True)
+        return result
+    windows_input.field_id = traced
     binding = Bindings("CTRL+SUPER","hold")
     hud = HUD(App())
     await hud.start()
@@ -158,6 +165,7 @@ async def test_app(kind, folder):
     finally:
         windows = []
         win32gui.EnumWindows(lambda w,_: windows.append(win32gui.GetWindowText(w)[:120]) if win32gui.IsWindowVisible(w) else None,None)
+        windows_input.field_id = real_read
         print("test windows",ascii(windows),flush=True)
         print("last window",kind,ascii(win32gui.GetWindowText(win32gui.GetForegroundWindow())[:110]), "process",proc.poll(),flush=True)
         await hud.close()

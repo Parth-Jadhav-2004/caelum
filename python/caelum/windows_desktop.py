@@ -271,7 +271,7 @@ class Bindings:
                 return
             if target != focused_target():
                 return
-            async with asyncio.timeout(1.5):
+            async with asyncio.timeout(4):
                 field = await asyncio.to_thread(self.keyboard.focused_field, wait_for_tree=True)
             if field and target == focused_target():
                 self.keyboard_field = (field, False)
