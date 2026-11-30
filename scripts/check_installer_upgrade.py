@@ -15,7 +15,8 @@ if sys.argv[1] == "seed":
     config.app.high_contrast = True
     config.desktop.retention_days = 19
     save(config)
-    assert history.record(identifier, sample, {}, config, False, False)
+    history.record(identifier, sample, {}, config, False, False)
+    assert history.read(sample)[0]["id"] == identifier
 else:
     config = load()
     assert config.app.high_contrast and config.desktop.retention_days == 19
