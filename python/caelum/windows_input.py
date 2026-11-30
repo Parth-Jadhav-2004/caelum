@@ -103,6 +103,7 @@ def focused_field(*, top, wait_for_tree=False):
                 browser_host = host == "ContentsWebView" or host.startswith("Chrome_WidgetWin_")
                 if not field and browser_host:
                     field = renderer_field(client, top)
+                print("lookup",host,element.CurrentControlType,field,wait_for_tree,win32api.GetLastInputInfo()==last_input,flush=True)
                 if wait_for_tree and win32api.GetLastInputInfo() != last_input:
                     return None
                 if field:
@@ -116,7 +117,8 @@ def focused_field(*, top, wait_for_tree=False):
             return None
         finally:
             del client
-    except (comtypes.COMError, OSError, ValueError, pywintypes.error):
+    except (comtypes.COMError, OSError, ValueError, pywintypes.error) as err:
+        print("lookup-error",repr(err)[:250],flush=True)
         return None
     finally:
         comtypes.CoUninitialize()

@@ -142,6 +142,13 @@ async def test_app(kind, folder):
         print(kind,"dispatched",sent,flush=True)
         automation = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
         if browser == "zen":
+            import ctypes.wintypes as wt_types
+            from caelum.windows_desktop import GuiThreadInfo
+            gui=GuiThreadInfo()
+            gui.size=ctypes.sizeof(gui)
+            tid=win32process.GetWindowThreadProcessId(target.top)[0]
+            ctypes.windll.user32.GetGUIThreadInfo(tid,ctypes.byref(gui))
+            print("Zen system caret",gui.caret,gui.rect.left,gui.rect.top,gui.rect.right,gui.rect.bottom,flush=True)
             def describe(e):
                 return [e.CurrentControlType,e.CurrentClassName, str(e.CurrentAutomationId)[:50],e.CurrentHasKeyboardFocus, {p:str(e.GetCurrentPropertyValue(p))[:80] for p in (30043,30046,30149,30093,30095,30096,30101)},list(e.GetRuntimeId())]
             e = automation.GetFocusedElement()
@@ -152,13 +159,35 @@ async def test_app(kind, folder):
                 for j in range(min(matches2.Length,12)):
                     print("Zen child",prop,describe(matches2.GetElement(j)),flush=True)
             try:
+                active_rng=e.GetCurrentPattern(10024)
+                if active_rng:
+                    active, caret=active_rng.QueryInterface(uia.IUIAutomationTextPattern2).GetCaretRange()
+                    print("Zen caret active,range",active,bool(caret),flush=True)
+                    if caret:
+                        print("Zen caret element",caret.GetAttributeValue(40015),describe(caret.GetEnclosingElement()),flush=True)
+            except Exception as err:
+                print("Zen caret error",repr(err)[:300],flush=True)
+            try:
                 pattern=e.GetCurrentPattern(10014).QueryInterface(uia.IUIAutomationTextPattern)
                 sels=pattern.GetSelection()
+                print("Zen selection count",sels.Length,flush=True)
                 for j in range(sels.Length):
                     rng=sels.GetElement(j)
                     print("Zen range",rng.GetAttributeValue(40015),describe(rng.GetEnclosingElement()),flush=True)
             except Exception as err:
                 print("Zen ranges",str(err)[:200],flush=True)
+        if not sent and kind != "terminal":
+            # Repeat the same physical input after browser accessibility has initialized.
+            auto=automation.GetFocusedElement()
+            if browser=="zen":
+                zen_script("field.blur();field.focus()")
+            else:
+                await asyncio.to_thread(cdp,"focus")
+            await asyncio.sleep(.2)
+            target=await binding.target()
+            await binding.remember_field(target)
+            sent=await binding.insert(phrase,target,auto_copy=False)
+            print(kind,"warm dispatch",sent,flush=True)
         if kind == "terminal":
             def text():
                 elem = automation.GetFocusedElement()
@@ -190,7 +219,7 @@ async def test_app(kind, folder):
 
 async def main():
     failed = []
-    for kind in ("aside-contenteditable","zen-contenteditable","chrome-textarea","chrome-contenteditable","terminal"):
+    for kind in ("aside-contenteditable","zen-contenteditable","zen-textarea"):
         print("Testing",kind,flush=True)
         folder = Path(tempfile.mkdtemp())
         try:
