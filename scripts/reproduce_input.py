@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import traceback
 import uuid
+import ctypes
 from pathlib import Path
 
 import win32api
@@ -38,7 +39,9 @@ async def test_app(kind, folder):
         args = [zen,"-no-remote","-profile",profile,page.as_uri()]
     elif browser == "aside":
         parents = [Path(os.environ["LOCALAPPDATA"]) / "Programs",Path(os.environ["LOCALAPPDATA"]) / "Aside",Path(os.environ["PROGRAMFILES"]) / "Aside"]
-        aside = next(path for parent in parents for path in parent.rglob("aside.exe"))
+        choices = [p for parent in parents for p in parent.rglob("aside.exe")]
+        print("Aside paths", [str(p) for p in choices],flush=True)
+        aside = next((p for p in choices if p.parent.name == "Application"),choices[0])
         args = [aside, "--no-first-run", "--user-data-dir="+str(folder/"profile"),page.as_uri()]
     elif kind == "terminal":
         args = [wt,"-w","new","new-tab","-d",folder,"--title",marker,"--suppressApplicationTitle",opencode]
@@ -48,8 +51,13 @@ async def test_app(kind, folder):
     binding = Bindings("CTRL+SUPER","hold")
     hud = HUD(App())
     await hud.start()
+    async def pump():
+        while True:
+            win32gui.PumpWaitingMessages()
+            await asyncio.sleep(.01)
+    pumping = asyncio.create_task(pump())
     try:
-        async with asyncio.timeout(30):
+        async with asyncio.timeout(13):
             while marker not in win32gui.GetWindowText(win32gui.GetForegroundWindow()):
                 await asyncio.sleep(.1)
         if kind == "terminal":
@@ -57,9 +65,11 @@ async def test_app(kind, folder):
         if kind != "terminal":
             hwnd = win32gui.GetForegroundWindow()
             l,t,r,b = win32gui.GetWindowRect(hwnd)
+            await asyncio.sleep(1)
             win32api.SetCursorPos(((l+r)//2,(t+b)//2))
             win32api.mouse_event(2,0,0)
             win32api.mouse_event(4,0,0)
+            await asyncio.sleep(.2)
             win32api.keybd_event(ord("Q"),0,0,0)
             win32api.keybd_event(ord("Q"),0,2,0)
             async with asyncio.timeout(3):
@@ -79,6 +89,13 @@ async def test_app(kind, folder):
         automation = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
         e = automation.GetFocusedElement()
         print(kind,"UIA",e.CurrentClassName,e.CurrentControlType,e.CurrentIsEnabled,e.CurrentIsPassword, "hasValue",e.GetCurrentPropertyValue(30043),"readOnly",e.GetCurrentPropertyValue(30046),flush=True)
+        print("FIELD META",kind, {p: str(e.GetCurrentPropertyValue(p))[:200] for p in (30003,30021,30040,30043,30090,30092,30101,30102,30119,30149)},flush=True)
+        try:
+            tp = e.GetCurrentPattern(10024).QueryInterface(uia.IUIAutomationTextPattern2)
+            active, caret = tp.GetCaretRange()
+            print("CARET",active,caret.GetAttributeValue(40015),flush=True)
+        except Exception as exc:
+            print("CARET absent",type(exc).__name__,flush=True)
         await hud.emit({"state":"processing"})
         sent = await binding.insert(phrase,target,auto_copy=False)
         print(kind,"dispatched",sent,flush=True)
@@ -99,6 +116,9 @@ async def test_app(kind, folder):
             print("Runner test terminal:",ascii(text()[:650]),flush=True)
         return False
     finally:
+        print("last window",kind,ascii(win32gui.GetWindowText(win32gui.GetForegroundWindow())[:110]), "process",proc.poll(),flush=True)
+        pumping.cancel()
+        await asyncio.gather(pumping,return_exceptions=True)
         await hud.close()
         window = win32gui.GetForegroundWindow()
         if window and marker in win32gui.GetWindowText(window):
