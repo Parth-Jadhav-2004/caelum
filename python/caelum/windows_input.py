@@ -1,6 +1,7 @@
 """Windows keyboard delivery for editors that do not implement EM_REPLACESEL."""
 
 import ctypes
+import time
 from ctypes import wintypes
 from functools import cache
 from pathlib import Path
@@ -39,28 +40,50 @@ def field_id(element):
         return None
     # UI Automation control type and property identifiers from UIAutomationClient.h.
     edit, document = 50004, 50030
-    value_available, value_readonly = 30043, 30046
+    value_available, value_readonly, text_edit_available = 30043, 30046, 30149
     if element.CurrentClassName != "TermControl":
         # Chromium/Electron and Firefox can share one HWND across many distinct fields.
-        if element.CurrentControlType not in (edit, document):
+        kind = element.CurrentControlType
+        # Chromium exposes a contenteditable div as Group with TextEditPattern.
+        # A plain web document or group can expose TextPattern for reading.
+        rich_editor = element.GetCurrentPropertyValue(text_edit_available)
+        if kind not in (edit, document) and not rich_editor:
             return None
         if element.GetCurrentPropertyValue(value_available):
             if element.GetCurrentPropertyValue(value_readonly):
                 return None
-        elif element.CurrentControlType == document:
-            # A web page itself is a Document. Typing there can invoke site shortcuts.
+        elif kind != edit and not rich_editor:
             return None
     return tuple(element.GetRuntimeId() or ()) or None
 
 
-def focused_field():
+def focused_field(*, wait_for_tree=False):
     # Run UI Automation off the HUD's message thread. Only the identity crosses apartments.
     comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
     try:
         uia = automation_types()
         client = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
         try:
-            return field_id(client.GetFocusedElement())
+            element = client.GetFocusedElement()
+            field = field_id(element)
+            if field or not wait_for_tree:
+                return field
+            # On its first UIA request a browser may expose only its host pane
+            # until the renderer publishes the focused widget. Keep the client
+            # connected during that transition. Never retry a rejected widget.
+            deadline = time.monotonic() + 0.8
+            last_input = win32api.GetLastInputInfo()
+            while (element and element.CurrentControlType in (50032, 50033)
+                   and element.CurrentIsEnabled and not element.CurrentIsPassword
+                   and time.monotonic() < deadline):
+                time.sleep(0.04)
+                element = client.GetFocusedElement()
+                field = field_id(element)
+                if win32api.GetLastInputInfo() != last_input:
+                    return None
+                if field:
+                    return field
+            return None
         finally:
             del client
     except (comtypes.COMError, OSError, ValueError):

@@ -225,7 +225,7 @@ async def test_keyboard_delivery_preserves_clipboard(bindings, clipboard, contro
                               GetCurrentPropertyValue=lambda key: key == 30043,
                               GetRuntimeId=lambda: [42, 7])
     monkeypatch.setattr(win32gui, "GetClassName", lambda _: window_class)
-    monkeypatch.setattr(keyboard, "focused_field", lambda: keyboard.field_id(element))
+    monkeypatch.setattr(keyboard, "focused_field", lambda **_: keyboard.field_id(element))
     monkeypatch.setattr(desktop.win32api, "GetAsyncKeyState", lambda _: 0)
     events = []
 
@@ -245,12 +245,27 @@ async def test_keyboard_delivery_preserves_clipboard(bindings, clipboard, contro
     assert clipboard.mock_calls == [call.GetClipboardSequenceNumber()]
 
 
+@pytest.mark.parametrize("text_edit,readonly,password,enabled,accepted", [
+    (True, False, False, True, True), (False, False, False, True, False),
+    (True, True, False, True, False), (True, False, True, True, False),
+    (True, False, False, False, False),
+])
+def test_contenteditable_group_requires_editability(text_edit, readonly, password, enabled, accepted):
+    from caelum.windows_input import field_id
+
+    properties = {30149: text_edit, 30043: readonly, 30046: readonly}
+    group = SimpleNamespace(CurrentClassName="", CurrentControlType=50026, CurrentIsEnabled=enabled,
+                            CurrentIsPassword=password, GetCurrentPropertyValue=properties.get,
+                            GetRuntimeId=lambda: [42, 7])
+    assert field_id(group) == ((42, 7) if accepted else None)
+
+
 @pytest.mark.parametrize("failure", ["field", "auto-advance", "window", "modifier", "newline", "tab", "blocked", "partial"])
 async def test_keyboard_stops_or_recovers(bindings, clipboard, control, monkeypatch, failure):
     from caelum import windows_input as keyboard
 
     monkeypatch.setattr(win32gui, "GetClassName", lambda _: "Chrome_RenderWidgetHostHWND")
-    monkeypatch.setattr(keyboard, "focused_field", lambda: (42, 7))
+    monkeypatch.setattr(keyboard, "focused_field", lambda **_: (42, 7))
     target = await bindings.target()
     await bindings.remember_field(target)
     if failure == "field":
