@@ -207,6 +207,9 @@
                   "check_updates": {
                     "type": "boolean"
                   },
+                  "update_channel": {
+                    "type": "string"
+                  },
                   "theme": {
                     "type": "string"
                   },
@@ -230,6 +233,7 @@
                   "history_enabled",
                   "auto_copy",
                   "check_updates",
+                  "update_channel",
                   "theme",
                   "color_theme",
                   "sidebar_visible",
@@ -805,6 +809,9 @@
                   "check_updates": {
                     "type": "boolean"
                   },
+                  "update_channel": {
+                    "type": "string"
+                  },
                   "theme": {
                     "type": "string"
                   },
@@ -1265,6 +1272,9 @@
             "properties": {
               "version": {
                 "type": "string"
+              },
+              "installed": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -1278,41 +1288,14 @@
         ]
       }
     },
-    "updates.testing": {
-      "params": {
-        "type": "object",
-        "properties": {},
-        "required": [],
-        "additionalProperties": false
-      },
-      "result": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "version": {
-                "type": "string"
-              },
-              "installed": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "version",
-              "installed"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "null"
-          }
-        ]
-      }
-    },
     "updates.stage": {
       "params": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "version": {
+            "type": "string"
+          }
+        },
         "required": [],
         "additionalProperties": false
       },
@@ -1323,7 +1306,11 @@
     "updates.apply": {
       "params": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "version": {
+            "type": "string"
+          }
+        },
         "required": [],
         "additionalProperties": false
       },

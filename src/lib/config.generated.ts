@@ -44,6 +44,7 @@ export interface DesktopConfig {
   history_enabled: boolean
   auto_copy: boolean
   check_updates: boolean
+  update_channel: string
   theme: string
   color_theme: string
   sidebar_visible: boolean

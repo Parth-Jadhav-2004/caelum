@@ -38,12 +38,11 @@ practice text. Reopening Online setup can revalidate provider access; local prac
 ## Update checks
 
 Official updater-enabled native packages contact GitHub when the desktop window
-opens to fetch signed release metadata. GitHub and its download CDN can observe
+opens to fetch signed release metadata for the saved channel. Nightly also requests public release listings from the GitHub API. GitHub and its download CDN can observe
 your IP address and requested release/asset paths. Update requests do not include
 provider credentials, recordings, transcripts, history, device identifiers, or
 analytics events. Disable automatic checking in Settings → System to
 prevent launch-time checks; manual checks remain available. Package downloads
 require approval and are stored in the user's private data directory until
-installation or explicit discard. Installation requests administrator privileges
-through the desktop's polkit agent. The background service never performs update
+installation or discard. Switching to Stable removes a verified pending RC. Linux installation requests administrator privileges through the desktop’s polkit agent. Windows opens the verified installer. The background service never performs update
 network requests. See [updater security and lifecycle](updates.md).

@@ -16,14 +16,32 @@ concurrency:
   group: candidate-${{ github.sha }}
   cancel-in-progress: false
 jobs:
+  identity:
+    runs-on: ubuntu-24.04
+    outputs:
+      rc: ${{ steps.number.outputs.rc }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: number
+        run: |
+          rc=$(python3 scripts/release_candidate.py next-rc)
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
   windows:
+    needs: identity
     uses: ./.github/workflows/windows.yml
+    with:
+      rc_number: ${{ needs.identity.outputs.rc }}
   checks:
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
     uses: ./.github/workflows/ci.yml
   package:
     name: Package ${{ matrix.target }}
-    needs: checks
+    needs: [checks, identity]
+    env:
+      CAELUM_RC_NUMBER: ${{ needs.identity.outputs.rc }}
+      CAELUM_NIGHTLY_PUBLIC_KEY: ${{ vars.CAELUM_NIGHTLY_PUBLIC_KEY }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     container: ${{ matrix.image }}
@@ -122,7 +140,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   assemble:
-    needs: [package, windows]
+    needs: [package, windows, identity]
+    env:
+      CAELUM_RC_NUMBER: ${{ needs.identity.outputs.rc }}
+      CAELUM_NIGHTLY_PUBLIC_KEY: ${{ vars.CAELUM_NIGHTLY_PUBLIC_KEY }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

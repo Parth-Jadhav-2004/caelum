@@ -7,57 +7,56 @@ import { ipc, errorText, type Config } from "@/lib/ipc";
 import { action, Confirm } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { Row } from "./settings";
+import { Choice, Row } from "./settings";
 
 export function UpdateSettings({
   config,
   change,
+  saving,
 }: {
   config: Config;
+  saving: boolean;
   change: (next: Config) => void;
 }) {
+  const channel = config.desktop.update_channel;
   const pending = useQuery({
-    queryKey: ["updates.pending"],
+    queryKey: ["updates.pending", channel],
+    enabled: !saving,
     queryFn: () => ipc("updates.pending", {}),
   });
   const windows = /Windows/i.test(navigator.userAgent);
   const hasPending = !!pending.data && pending.data.state !== "installed";
+  const queuedVersion =
+    pending.data?.state === "queued" ? pending.data.version : null;
   const installAction = windows ? "Open installer" : "Update & restart";
   const [updateChecking, setUpdateChecking] = useState(false),
     [updateStatus, setUpdateStatus] = useState(""),
     [update, setUpdate] = useState<string | null>(null),
-    [confirmUpdate, setConfirmUpdate] = useState(false);
-  const [testingRelease, setTestingRelease] = useState<{
-    version: string;
-    installed: boolean;
-  } | null>(null);
+    [confirmVersion, setConfirmVersion] = useState<string | null>(null);
   async function checkUpdates() {
     setUpdateChecking(true);
-    setUpdateStatus("Checking stable and testing releases…");
-    setTestingRelease(null);
+    setUpdateStatus("Checking for updates…");
     try {
-      const [stable, preview] = await Promise.allSettled([
-        ipc("updates.check", {}),
-        ipc("updates.testing", {}),
-      ]);
-      let message: string;
-      if (stable.status === "fulfilled") {
-        setUpdate(stable.value?.version ?? null);
-        message = stable.value?.version
-          ? `Version ${stable.value.version} is available.`
-          : "No newer stable release.";
-      } else {
+      const found = await ipc("updates.check", {});
+      if (found?.installed) {
         setUpdate(null);
-        message = `Could not check stable updates. ${errorText(stable.reason)}`;
+        setUpdateStatus(
+          `You’re running the published Stable build of Caelum ${found.version}.`,
+        );
+        return;
       }
-      if (preview.status === "fulfilled") {
-        setTestingRelease(preview.value || null);
-        if (preview.value)
-          message += preview.value.installed
-            ? ` Testing build ${preview.value.version} is installed.`
-            : ` Testing build ${preview.value.version} is available for manual installation.`;
-      } else message += " Testing releases could not be checked. Try again.";
-      setUpdateStatus(message);
+      setUpdate(found?.version ?? null);
+      setUpdateStatus(
+        found
+          ? `Version ${found.version} is available.`
+          : channel === "nightly"
+            ? "No newer Nightly or Stable release."
+            : "No newer stable release.",
+      );
+      return found?.version;
+    } catch (error) {
+      setUpdate(null);
+      setUpdateStatus(errorText(error));
     } finally {
       setUpdateChecking(false);
     }
@@ -65,10 +64,31 @@ export function UpdateSettings({
   return (
     <>
       <Row
+        title="Update channel"
+        detail="Nightly includes published release candidates."
+      >
+        <Choice
+          label="Update channel"
+          value={channel}
+          items={[
+            ["stable", "Stable"],
+            ["nightly", "Nightly"],
+          ]}
+          change={(update_channel) =>
+            change({
+              ...config,
+              desktop: { ...config.desktop, update_channel },
+            })
+          }
+        />
+      </Row>
+      <Row
         title={`Caelum ${version}`}
         detail={
           hasPending
-            ? "An update is queued."
+            ? queuedVersion
+              ? `Caelum ${queuedVersion} is queued.`
+              : "Discard the unverified download to check again."
             : update
               ? `Version ${update} available`
               : "Caelum verifies updates against a signed release manifest."
@@ -77,10 +97,12 @@ export function UpdateSettings({
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
-            disabled={updateChecking}
+            disabled={
+              saving || updateChecking || (hasPending && !queuedVersion)
+            }
             onClick={() => {
               if (update || hasPending) {
-                setConfirmUpdate(true);
+                setConfirmVersion(queuedVersion ?? update);
                 return;
               }
               void checkUpdates();
@@ -110,25 +132,6 @@ export function UpdateSettings({
           )}
         </div>
       </Row>
-      {testingRelease && !testingRelease.installed && (
-        <Row
-          title={`Testing build ${testingRelease.version}`}
-          detail="Install this testing release manually with your package manager."
-        >
-          <Button
-            variant="secondary"
-            onClick={() =>
-              void action(() =>
-                invoke("open_releases", {
-                  version: testingRelease.version,
-                }),
-              )
-            }
-          >
-            Download testing build
-          </Button>
-        </Row>
-      )}
       <Row title="Check updates when Caelum opens">
         <Switch
           aria-label="Check updates on launch"
@@ -145,40 +148,53 @@ export function UpdateSettings({
         {updateStatus}
       </p>
       <Confirm
-        open={confirmUpdate}
-        title={windows ? "Open the Caelum installer?" : `Install ${hasPending ? "queued update" : `Caelum ${update}`}?`}
-        detail={windows
-          ? "Finish dictation first. Caelum checks the installer against the signed release manifest, then opens it and closes the app. The installer is not Authenticode-signed, so Windows SmartScreen may prompt you. If you cancel, reopen Caelum to retry in Settings."
-          : "Caelum verifies the package against the signed release manifest. Administrator authorization is required. Finish dictation first. Settings and history are preserved."}
+        open={confirmVersion !== null}
+        title={
+          windows
+            ? `Open the Caelum ${confirmVersion} installer?`
+            : `Install Caelum ${confirmVersion}?`
+        }
+        detail={
+          windows
+            ? "Finish dictation first. Caelum checks the installer against the signed release manifest, then opens it and closes the app. The installer is not Authenticode-signed, so Windows SmartScreen may prompt you. If you cancel, reopen Caelum to retry in Settings."
+            : "Caelum verifies the package against the signed release manifest. Administrator authorization is required. Finish dictation first. Settings and history are preserved."
+        }
         confirm={installAction}
-        onCancel={() => setConfirmUpdate(false)}
+        onCancel={() => setConfirmVersion(null)}
         onConfirm={async () => {
           try {
+            const version = confirmVersion;
+            if (!version) return;
             const queued = await pending.refetch();
             if (queued.isError) throw queued.error;
             if (!queued.data || queued.data.state === "installed") {
-              const available = await ipc("updates.check", {});
-              setUpdate(available?.version ?? null);
-              if (!available) {
-                setUpdateStatus("Caelum is already up to date.");
-                setConfirmUpdate(false);
+              if ((await checkUpdates()) !== version) {
+                setConfirmVersion(null);
                 return;
               }
-              await ipc("updates.stage", {});
+              await ipc("updates.stage", { version });
             }
-            const applied = await ipc("updates.apply", {});
+            const applied = await ipc("updates.apply", { version });
             setUpdate(null);
-            setConfirmUpdate(false);
+            setConfirmVersion(null);
             if (applied === "installer_launched") {
-              setUpdateStatus("Installer opened. Finish the update in the installer.");
+              setUpdateStatus(
+                "Installer opened. Finish the update in the installer.",
+              );
               await invoke("quit_app", { discard: false });
             } else if (applied === "installed") await invoke("restart_app");
-            else setUpdateStatus("No update is queued.");
+            else {
+              setUpdateStatus("No update is queued.");
+              await pending.refetch();
+            }
           } catch (error) {
             setUpdateStatus(errorText(error));
+            const queued = await pending.refetch();
+            if (queued.data?.state !== "queued" || queued.data.version !== confirmVersion) {
+              setUpdate(null);
+              setConfirmVersion(null);
+            }
             throw error;
-          } finally {
-            await pending.refetch();
           }
         }}
       />

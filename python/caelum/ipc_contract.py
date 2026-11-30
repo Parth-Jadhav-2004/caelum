@@ -187,10 +187,9 @@ method("setup.skip")
 method(
     "launcher", obj({"autostart": BOOL, "enabled": BOOL}, optional=("autostart", "enabled")), STRING
 )
-method("updates.check", result=union(obj({"version": STRING}), NULL))
-method("updates.testing", result=union(obj({"version": STRING, "installed": BOOL}), NULL))
-method("updates.stage", result=STRING)
-method("updates.apply", result={"enum": ["installed", "installer_launched", "no_update"]})
+method("updates.check", result=union(obj({"version": STRING, "installed": BOOL}, optional=("installed",)), NULL))
+method("updates.stage", obj({"version": STRING}, optional=("version",)), result=STRING)
+method("updates.apply", obj({"version": STRING}, optional=("version",)), result={"enum": ["installed", "installer_launched", "no_update"]})
 method("updates.discard")
 method("updates.pending", result=union(
     NULL, obj({"state": {"enum": ["unverified"]}, "version": NULL}),

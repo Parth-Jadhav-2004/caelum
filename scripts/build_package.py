@@ -17,6 +17,8 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+from candidate_identity import candidate_fields
+
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
     "ubuntu-24.04": ("deb", "3.12"),
@@ -116,6 +118,7 @@ def build(target, output, epoch):
         write(
             library / "caelum/release.json",
             json.dumps({
+                **candidate_fields(),
                 "version": version, "target": target, "python": python,
                 "source": subprocess.check_output(
                     ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True,

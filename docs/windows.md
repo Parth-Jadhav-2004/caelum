@@ -52,8 +52,8 @@ npx --no-install tauri dev
 The [Windows desktop Actions workflow](https://github.com/Parth-Jadhav-2004/caelum/actions/workflows/windows.yml)
 builds an installer, installs it to a path with spaces, exercises the installed
 Python engine and checks WebView2 frontend startup. Successful runs upload
-`Caelum-Windows-x64` for development testing. The public stable installer and
-its checksums are published together in GitHub Releases.
+`Caelum-Windows-x64` for development testing. Published Stable and Nightly installers have a signed update manifest and checksums.
+Choose the channel in **Settings → System**.
 
 For in-app updates, Caelum verifies the release manifest signature and the
 installer's SHA-256 hash. The `.exe` itself is not Authenticode-signed, so

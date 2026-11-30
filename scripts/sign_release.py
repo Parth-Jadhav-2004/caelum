@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Create and sign bounded, expiring native update metadata for a stable release."""
+"""Create and sign bounded, expiring native update metadata for a published release."""
 
 import argparse
 import base64
-import hashlib
 import importlib.util
 import json
 import re
@@ -13,12 +12,55 @@ import tomllib
 from pathlib import Path
 
 from build_package import ROOT, TARGETS
+from release_candidate import digest, package_names
 
 
-def sign(directory, private_key, now=None, legacy_private_key=None):
+def update_verifier():
+    spec = importlib.util.spec_from_file_location(
+        "caelum_trust", Path(__file__).resolve().parents[1] / "python/caelum/updates.py"
+    )
+    verifier = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(verifier)
+    verifier.BASE = ROOT / "python/caelum"
+    return verifier
+
+
+def write_manifest(directory, release_version, build, now):
+    version = release_version.split("-")[0]
+    names = package_names(version)
+    windows = f"caelum-{version}-x64-setup.exe"
+    if (directory / windows).exists():
+        names["windows-x64"] = windows
+    assets = {target: {"name": name, **digest(directory / name)} for target, name in names.items()}
+    issued = int(time.time()) if now is None else now
+    manifest = directory / "update.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "version": release_version,
+                **({"build": build} if build else {}),
+                "issued": issued,
+                "expires": issued + 90 * 86400,
+                "assets": assets,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    )
+    return manifest
+
+
+def sign(directory, private_key, now=None, legacy_private_key=None, *, candidate=None, nightly=False):
     version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
-    if not re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", version):
-        raise ValueError("Only stable major.minor.patch releases can be published")
+    verifier = update_verifier()
+    if not re.fullmatch(verifier.STABLE_VERSION, version):
+        raise ValueError("Expected a stable base version")
+    info = {"target": next(iter(TARGETS))}
+    if nightly:
+        version += "-rc." + candidate["rc_number"]
+        info["nightly_public_key"] = candidate["nightly_public_key"]
+    manifest = write_manifest(directory, version, candidate["build"] if candidate else None, now)
     public_key = ROOT / "python/caelum/update-public.pem"
     encoded = subprocess.check_output(
         ["openssl", "pkey", "-in", str(private_key), "-pubout", "-outform", "DER"],
@@ -28,59 +70,21 @@ def sign(directory, private_key, now=None, legacy_private_key=None):
     derived = subprocess.check_output(
         ["openssl", "pkey", "-in", str(private_key), "-pubout"],
     )
-    spec = importlib.util.spec_from_file_location(
-        "caelum_trust", Path(__file__).resolve().parents[1] / "python/caelum/updates.py"
-    )
-    verifier = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(verifier)
     trusted = verifier.trusted_public_keys(ROOT / "python/caelum")
-    if not any(derived.strip() == value.strip() for value in trusted):
+    if nightly:
+        if derived.strip() != info["nightly_public_key"].encode().strip():
+            raise ValueError("Nightly signing key differs from the key packaged in the candidate")
+        if any(derived.strip() == value.strip() for value in [*trusted, public_key.read_bytes()]):
+            raise ValueError("Use a separate Nightly signing key")
+    elif not any(derived.strip() == value.strip() for value in trusted):
         raise ValueError("Signing key does not match an active public key shipped in Caelum")
     legacy = derived
     if legacy_private_key:
         legacy = subprocess.check_output(
             ["openssl", "pkey", "-in", str(legacy_private_key), "-pubout"]
         )
-    if legacy.strip() != public_key.read_bytes().strip():
-        raise ValueError(
-            "Rotation requires the legacy signing key to preserve older updater compatibility"
-        )
-    assets = {}
-    for target, (kind, _) in TARGETS.items():
-        name = {
-            "deb": f"caelum_{version}-1_{target}_amd64.deb",
-            "arch": f"caelum-{version}-1-x86_64.pkg.tar.zst",
-            "rpm": f"caelum-{version}-1.fedora43.x86_64.rpm",
-        }[kind]
-        path = directory / name
-        if not 0 < path.stat().st_size <= 512 * 1024 * 1024:
-            raise ValueError(f"Invalid package size: {name}")
-        with path.open("rb") as source:
-            checksum = hashlib.file_digest(source, "sha256").hexdigest()
-        assets[target] = {"name": name, "sha256": checksum, "size": path.stat().st_size}
-    windows = directory / f"caelum-{version}-x64-setup.exe"
-    if windows.exists():
-        size = windows.stat().st_size
-        if not 0 < size <= verifier.MAX_PACKAGE:
-            raise ValueError("Invalid Windows installer size")
-        with windows.open("rb") as source:
-            assets["windows-x64"] = {"name": windows.name, "size": size,
-                                     "sha256": hashlib.file_digest(source, "sha256").hexdigest()}
-    issued = int(time.time()) if now is None else now
-    manifest = directory / "update.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "schema": 1,
-                "version": version,
-                "issued": issued,
-                "expires": issued + 90 * 86400,
-                "assets": assets,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-    )
+    if not nightly and legacy.strip() != public_key.read_bytes().strip():
+        raise ValueError("Rotation requires the legacy signing key to preserve older updater compatibility")
     entries = []
     for signing_key, public in [(private_key, derived)] + (
         [(legacy_private_key, legacy)] if legacy_private_key else []
@@ -101,6 +105,10 @@ def sign(directory, private_key, now=None, legacy_private_key=None):
             ],
             check=True,
         )
+        if nightly:
+            verifier.verify_manifest(manifest.read_bytes(), signature.read_bytes(), info,
+                                     now=now, channel="nightly")
+            return
         identifier = verifier.public_key_id(public)
         if not any(item["key_id"] == identifier for item in entries):
             entries.append(
@@ -114,9 +122,8 @@ def sign(directory, private_key, now=None, legacy_private_key=None):
     bundle.write_text(
         json.dumps({"schema": 1, "signatures": entries}, sort_keys=True, separators=(",", ":"))
     )
-    verifier.BASE = ROOT / "python/caelum"
     verifier.verify_manifest(
-        manifest.read_bytes(), bundle.read_bytes(), {"target": next(iter(TARGETS))}, now=issued
+        manifest.read_bytes(), bundle.read_bytes(), {"target": next(iter(TARGETS))}, now=now
     )
     subprocess.run(
         [

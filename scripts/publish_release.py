@@ -165,7 +165,8 @@ def publish(directory, sha, run_id, run_attempt, private_key, github=None, legac
     notes = release_notes(manifest)
     with public_assets(directory, manifest) as stage:
         # The candidate's creation time makes signed metadata repeatable across retries.
-        sign(stage, private_key, now=manifest["created"], legacy_private_key=legacy_private_key)
+        sign(stage, private_key, now=manifest["created"], legacy_private_key=legacy_private_key,
+             candidate=manifest)
         publish_stable(stage, manifest, notes, github)
 
 
