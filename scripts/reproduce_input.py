@@ -2,6 +2,9 @@ import asyncio
 import os
 import subprocess
 import tempfile
+import json
+import urllib.request
+import win32process
 import traceback
 import uuid
 import ctypes
@@ -31,33 +34,57 @@ async def test_app(kind, folder):
     field = '<textarea autofocus id="field"></textarea>' if control == "textarea" else '<div contenteditable="true" tabindex="0" id="field"></div>'
     page.write_text(f'<title>{marker}</title><style>#field{{position:fixed;inset:0;width:100%;height:100%;}}</style>{field}<script>field.focus(); field.oninput=()=>document.title="{marker}"+field.textContent+field.value;</script>')
     chrome = Path(os.environ["ProgramFiles"]) / "Google/Chrome/Application/chrome.exe"
+    profile = folder/"profile"
+    def cdp(action):
+        return subprocess.check_output(["node", Path(__file__).with_name("qa_browser.mjs"),
+                                        action, profile, page.as_uri()],text=True,timeout=22).strip()
+
+    def wd(method,path,body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        req=urllib.request.Request("http://127.0.0.1:4444"+path,data=data,method=method,headers={"Content-Type":"application/json"})
+        return json.load(urllib.request.urlopen(req,timeout=30))["value"]
+
     if browser == "zen":
         zen = next((root / "zen").rglob("zen.exe"))
-        profile = folder / "profile"
-        profile.mkdir()
-        (profile/"user.js").write_text('user_pref("browser.shell.checkDefaultBrowser",false); user_pref("browser.aboutwelcome.enabled",false); user_pref("zen.welcome-screen.seen",true);')
-        args = [zen,"-no-remote","-wait-for-browser","-profile",profile,page.as_uri()]
+        driver = next((root/"gecko").rglob("geckodriver.exe"))
+        args = [driver,"--port","4444"]
     elif browser == "aside":
         parents = [Path(os.environ["LOCALAPPDATA"]) / "Programs",Path(os.environ["LOCALAPPDATA"]) / "Aside",Path(os.environ["PROGRAMFILES"]) / "Aside"]
         choices = [p for parent in parents for p in parent.rglob("aside.exe")]
         print("Aside paths", [str(p) for p in choices],flush=True)
         aside = next((p for p in choices if p.parent.name == "Application"),choices[0])
-        args = [aside, "--no-first-run", "--user-data-dir="+str(folder/"profile"),page.as_uri()]
+        args = [aside,"--remote-debugging-port=0", "--no-first-run", "--user-data-dir="+str(folder/"profile"),page.as_uri()]
     elif kind == "terminal":
         args = [wt,"-w","new","new-tab","-d",folder,"--title",marker,"--suppressApplicationTitle",opencode]
     else:
-        args = [chrome if browser=="chrome" else edge,"--no-first-run","--disable-first-run-ui","--user-data-dir="+str(folder/"profile"),page.as_uri()]
+        args = [chrome if browser=="chrome" else edge,"--remote-debugging-port=0","--no-first-run","--disable-first-run-ui","--user-data-dir="+str(folder/"profile"),page.as_uri()]
     proc = subprocess.Popen(args, cwd=folder)
     binding = Bindings("CTRL+SUPER","hold")
     hud = HUD(App())
     await hud.start()
     try:
+        if browser == "zen":
+            await asyncio.sleep(.5)
+            prefs={"zen.welcome-screen.seen":True,"browser.aboutwelcome.enabled":False,"browser.shell.checkDefaultBrowser":False}
+            sess=await asyncio.to_thread(wd,"POST","/session",{"capabilities":{"alwaysMatch":{"moz:firefoxOptions":{"binary":str(zen),"prefs":prefs}}}})
+            endpoint="/session/"+sess["sessionId"]
+            await asyncio.to_thread(wd,"POST",endpoint+"/url",{"url":page.as_uri()})
+            def zen_script(source):
+                return wd("POST",endpoint+"/execute/sync",{"script":source,"args":[]})
+            zen_script('window.focus(); document.getElementById("field").focus()')
+        elif kind != "terminal":
+            await asyncio.to_thread(cdp,"prepare")
+
+        def matches(hwnd):
+            title=win32gui.GetWindowText(hwnd)
+            return marker in title or (browser=="aside" and title=="Aside")
+
         async with asyncio.timeout(22):
-            while marker not in win32gui.GetWindowText(win32gui.GetForegroundWindow()):
+            while not matches(win32gui.GetForegroundWindow()):
                 windows = []
                 win32gui.EnumWindows(lambda w, _: windows.append(w) if win32gui.IsWindowVisible(w) else None, None)
                 for w in windows:
-                    if marker in win32gui.GetWindowText(w):
+                    if matches(w):
                         win32api.keybd_event(18,0,0,0)
                         win32api.keybd_event(18,0,2,0)
                         win32gui.SetForegroundWindow(w)
@@ -76,17 +103,18 @@ async def test_app(kind, folder):
             print("OpenCode typed baseline",ascii(preview()[-1300:]),flush=True)
         if kind != "terminal":
             hwnd = win32gui.GetForegroundWindow()
-            l,t,r,b = win32gui.GetWindowRect(hwnd)
-            await asyncio.sleep(1)
-            win32api.SetCursorPos(((l+r)//2,(t+b)//2))
-            win32api.mouse_event(2,0,0)
-            win32api.mouse_event(4,0,0)
+            if browser=="zen":
+                zen_script('window.focus(); document.getElementById("field").focus()')
+                read=lambda: zen_script('return field.value ?? field.textContent')
+            else:
+                await asyncio.to_thread(cdp,"focus")
+                read=lambda: cdp("read")
             await asyncio.sleep(.2)
             win32api.keybd_event(ord("Q"),0,0,0)
             win32api.keybd_event(ord("Q"),0,2,0)
-            async with asyncio.timeout(3):
-                while marker+"q" not in win32gui.GetWindowText(hwnd):
-                    await asyncio.sleep(.05)
+            async with asyncio.timeout(4):
+                while "q" not in await asyncio.to_thread(read):
+                    await asyncio.sleep(.08)
         win32api.keybd_event(0xA2,0,0,0)
         win32api.keybd_event(0x5B,0,0,0)
         await asyncio.sleep(.1)
@@ -118,7 +146,7 @@ async def test_app(kind, folder):
                 return pattern.DocumentRange.GetText(-1)
         else:
             def text():
-                return win32gui.GetWindowText(target.top)
+                return read()
         for _ in range(20):
             if phrase in text():
                 print(kind, "text verified",flush=True)

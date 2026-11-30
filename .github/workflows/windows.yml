@@ -31,6 +31,9 @@ jobs:
           if ((Get-FileHash zen.installer.exe).Hash -ne '0807cb6f59860b8f827d49848b406e5b874116fa95985848bef8a4e8ad948732') {throw "Zen digest"}
           7z x zen.installer.exe "-o$env:RUNNER_TEMP\zen" -y | Out-Null
           Get-ChildItem "$env:RUNNER_TEMP\zen" -Filter zen.exe -Recurse | Select-Object -ExpandProperty FullName
+          gh release download v0.37.1 -R mozilla/geckodriver -p geckodriver-v0.37.1-win64.zip -O gecko.zip
+          if ((Get-FileHash gecko.zip).Hash -ne 'dfed9315abe8d2fbc1b6161a2ee8002452e79cf05ee92fdc653a4e26bc35edd8') {throw "driver digest"}
+          Expand-Archive gecko.zip "$env:RUNNER_TEMP\gecko"
           $aside = 'https://releases.aside.com/dev-updater/windows/1.0.1125.1/AsideInstaller-1.0.1125.1-win-x64.exe'
           curl.exe -fLsS $aside -o aside-installer.exe
           if ((Get-AuthenticodeSignature aside-installer.exe).Status -ne 'Valid') {throw "Aside signature"}
