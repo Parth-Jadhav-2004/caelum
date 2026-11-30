@@ -2,6 +2,7 @@
 
 import asyncio
 import ctypes
+import threading
 import time
 from contextlib import suppress
 from ctypes import wintypes
@@ -187,7 +188,17 @@ class Bindings:
         self.keyboard = windows_input
         self.hotkey, self.recording_mode = hotkey, recording_mode
         self.keys = []
-        self.keyboard_field = None
+        self.keyboard_lookup = None
+        self.focus_generation = 0
+        self.last_focus_id = None
+        self.stop_focus_observer = None
+
+    def focus_changed(self, identity):
+        # Providers can announce the same pane repeatedly as its host starts.
+        # An unknown identity still invalidates an in-flight field lookup.
+        if not identity or identity != self.last_focus_id:
+            self.focus_generation += 1
+        self.last_focus_id = identity
 
     @property
     def description(self):
@@ -198,10 +209,20 @@ class Bindings:
         self.keys = shortcut(self.hotkey)
         self.reserved = reserve(self.hotkey, self.core.hud.window, 1)
         self.core.hud.presses = 0
+        self.stop_focus_observer = threading.Event()
+        self.focus_observer = threading.Thread(
+            target=self.keyboard.observe_focus, args=(self.focus_changed, self.stop_focus_observer),
+            daemon=True, name="Caelum Windows focus",
+        )
+        self.focus_observer.start()
         registered = self.hotkey
 
     async def remove(self):
         global registered
+        self.clear_keyboard_lookup()
+        if self.stop_focus_observer is not None:
+            self.stop_focus_observer.set()
+            self.stop_focus_observer = None
         if getattr(self, "reserved", False):
             ctypes.windll.user32.UnregisterHotKey(wintypes.HWND(self.core.hud.window), 1)
         self.reserved = False
@@ -231,7 +252,6 @@ class Bindings:
         down = escape = False
         last = time.monotonic()
         while True:
-            win32gui.PumpWaitingMessages()
             fired = self.core.hud.presses
             self.core.hud.presses = 0
             now = time.monotonic()
@@ -254,40 +274,51 @@ class Bindings:
             last = time.monotonic()
             await asyncio.sleep(0.025)
 
+    def clear_keyboard_lookup(self):
+        if self.keyboard_lookup is not None:
+            self.keyboard_lookup.cancel()
+            self.keyboard_lookup = None
+
     async def target(self, address=None):
+        self.clear_keyboard_lookup()
+        self.press_generation = self.focus_generation
         self.clipboard_sequence = win32clipboard.GetClipboardSequenceNumber()
-        self.keyboard_field = None
         return focused_target()
 
     async def remember_field(self, target):
         if not target.address:
             return
-        with suppress(pywintypes.error, TimeoutError):
+        with suppress(pywintypes.error):
             name = win32gui.GetClassName(target.address).lower()
-            if is_edit_control(name):
-                return
-            if name == "consolewindowclass":
-                # The classic console prompt is addressed by the console HWND itself.
-                self.keyboard_field = (target.address, True)
-                return
-            if target != focused_target():
-                return
-            async with asyncio.timeout(1):
-                field = await asyncio.to_thread(self.keyboard.focused_field)
-            if field and target == focused_target():
-                self.keyboard_field = (field, False)
+            if not is_edit_control(name):
+                # Delivery needs this result; microphone startup and shortcut release do not.
+                self.keyboard_lookup = asyncio.create_task(self.identify_field(target, name))
+
+    async def identify_field(self, target, name):
+        if name == "consolewindowclass":
+            return target.address, True
+        if target == focused_target():
+            with suppress(pywintypes.error, TimeoutError):
+                async with asyncio.timeout(4):
+                    field = await asyncio.to_thread(self.keyboard.focused_field, top=target.top, wait_for_tree=True)
+                if field and self.press_generation == self.focus_generation and target == focused_target():
+                    return field, False
+        return None
 
     async def type_into_field(self, text, target):
-        if not self.keyboard_field or not can_type_text(text):
+        if self.keyboard_lookup is None or not can_type_text(text):
             return False
-        field, console = self.keyboard_field
+        identity = await self.keyboard_lookup
+        if identity is None:
+            return False
+        field, console = identity
         modifiers = (win32con.VK_CONTROL, win32con.VK_MENU, win32con.VK_SHIFT,
                      win32con.VK_LWIN, win32con.VK_RWIN)
         sent_any = False
         for character in text:
             # A form can advance to another widget after just one character while
             # both Win32 window handles stay unchanged.
-            if not console and await asyncio.to_thread(self.keyboard.focused_field) != field:
+            if not console and await asyncio.to_thread(self.keyboard.focused_field, top=target.top) != field:
                 break
             if (target != focused_target() or any(win32api.GetAsyncKeyState(key) & 0x8000 for key in modifiers)
                     or not self.keyboard.send_character(character)):
@@ -344,6 +375,7 @@ class HUD:
         self.message = {"state": "hidden"}
         self.timer = None
         self.presses = 0
+        self.message_pump = None
 
     def hotkey(self, *_):
         self.presses += 1
@@ -394,6 +426,13 @@ class HUD:
         self.window = win32gui.CreateWindowEx(style, self.atom, "Caelum", win32con.WS_POPUP,
                                               0, 0, 184, 36, 0, 0, cls.hInstance, None)
         self.width = 0
+        self.pump_messages()
+
+    def pump_messages(self):
+        # UI Automation can synchronously message the HUD thread while the
+        # shortcut handler awaits a worker. Keep servicing that thread during capture.
+        win32gui.PumpWaitingMessages()
+        self.message_pump = asyncio.get_running_loop().call_later(0.025, self.pump_messages)
 
     async def emit(self, message):
         if self.timer:
@@ -420,6 +459,8 @@ class HUD:
                 layout["dwell"], win32gui.ShowWindow, self.window, win32con.SW_HIDE)
 
     async def close(self):
+        if self.message_pump:
+            self.message_pump.cancel()
         if getattr(self, "timer", None):
             self.timer.cancel()
         if getattr(self, "window", None):
