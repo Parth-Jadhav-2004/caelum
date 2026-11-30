@@ -48,11 +48,17 @@ def observe_focus(on_change, stopped):
             _com_interfaces_ = [uia.IUIAutomationFocusChangedEventHandler]
 
             def HandleFocusChangedEvent(self, sender):
-                on_change()
+                try:
+                    identity = tuple(sender.GetCachedPropertyValue(30000)) if sender else None
+                except (comtypes.COMError, TypeError, ValueError):
+                    identity = None
+                on_change(identity)
 
         client = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
         handler = FocusHandler()
-        client.AddFocusChangedEventHandler(None, handler)
+        cache_request = client.CreateCacheRequest()
+        cache_request.AddProperty(30000)  # UIA_RuntimeIdPropertyId
+        client.AddFocusChangedEventHandler(cache_request, handler)
         try:
             try:
                 client.GetFocusedElement()

@@ -295,23 +295,28 @@ async def test_next_recording_discards_pending_field_lookup(bindings, clipboard,
         await old_lookup
 
 
-@pytest.mark.parametrize("focus_changed", [False, True])
+@pytest.mark.parametrize("focus_events,accepted", [
+    ([], True), ([(42, 7)] * 3, True), ([(42, 8)], False),
+    ([(42, 8), (42, 7)], False), ([None], False),
+])
 async def test_slow_lookup_ignores_shortcut_release_and_detects_focus_change(
-    bindings, clipboard, control, monkeypatch, focus_changed
+    bindings, clipboard, control, monkeypatch, focus_events, accepted
 ):
     from caelum import windows_input as keyboard
 
     monkeypatch.setattr(win32gui, "GetClassName", lambda _: "MozillaWindowClass")
 
+    bindings.focus_changed((42, 7))
+
     def probe(**_):
-        if focus_changed:
-            bindings.focus_changed()
+        for identity in focus_events:
+            bindings.focus_changed(identity)
         return (42, 7)
 
     monkeypatch.setattr(keyboard, "focused_field", probe)
     await bindings.remember_field(await bindings.target())
     identity = await bindings.keyboard_lookup
-    assert identity == (None if focus_changed else ((42, 7), False))
+    assert identity == (((42, 7), False) if accepted else None)
 
 
 @pytest.mark.parametrize("identities,expected", [([(42, 7)], (42, 7)), ([(42, 7), (42, 8)], None),

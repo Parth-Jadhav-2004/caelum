@@ -66,6 +66,8 @@ async def test_real_browser_and_console_input(tmp_path, app):
     child = (
         "import ctypes, msvcrt, pathlib, sys, time; "
         "ctypes.windll.kernel32.SetConsoleTitleW(sys.argv[1]); "
+        "assert msvcrt.getwch() == 'q'; "
+        "ctypes.windll.kernel32.SetConsoleTitleW(sys.argv[1] + 'q'); "
         "s = ''.join(msvcrt.getwch() for _ in range(int(sys.argv[2]))); "
         "pathlib.Path(sys.argv[3]).write_text(s, encoding='utf-8'); time.sleep(5)"
     )
@@ -104,10 +106,12 @@ async def test_real_browser_and_console_input(tmp_path, app):
                 return False
 
             await wait_for(focus_editor)
-            # Verify that normal keyboard input reaches this exact editor.
-            win32api.keybd_event(ord("Q"), 0, 0, 0)
-            win32api.keybd_event(ord("Q"), 0, win32con.KEYEVENTF_KEYUP, 0)
-            await wait_for(lambda: marker + "q" in win32gui.GetWindowText(hwnd))
+        # Wait for the page or console reader to acknowledge actual keyboard
+        # input. A new terminal can set its title before its prompt has focus.
+        assert active_window() == hwnd
+        win32api.keybd_event(ord("Q"), 0, 0, 0)
+        win32api.keybd_event(ord("Q"), 0, win32con.KEYEVENTF_KEYUP, 0)
+        await wait_for(lambda: marker + "q" in win32gui.GetWindowText(hwnd))
 
         async def capture():
             target = await binding.target()
