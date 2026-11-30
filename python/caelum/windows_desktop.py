@@ -16,6 +16,7 @@ import win32process
 
 from .desktop_services import SettingsBusy
 from .hud import ERRORS, LABELS, presentation
+from .keyboard_text import can_type_text
 
 endpoint = None
 registered = None
@@ -124,6 +125,11 @@ def focused_target():
     child = info.focus if thread and ctypes.windll.user32.GetGUIThreadInfo(
         thread, ctypes.byref(info)
     ) else None
+    # Classic console hosts can own keyboard input without a child focus HWND.
+    if top and not child:
+        with suppress(pywintypes.error):
+            if win32gui.GetClassName(top) == "ConsoleWindowClass":
+                child = top
     return SimpleNamespace(top=top, address=child, pid=pid, output="")
 
 
@@ -135,12 +141,16 @@ def selection_start(window):
     return offset.value
 
 
+def is_edit_control(name):
+    return name == "edit" or name.startswith("richedit")
+
+
 def replace_selection(text, target):
     window = target.address
     if not window or target != focused_target():
         return False
     name = win32gui.GetClassName(window).lower()
-    if name != "edit" and not name.startswith("richedit"):
+    if not is_edit_control(name):
         return False
     style = win32gui.GetWindowLong(window, win32con.GWL_STYLE)
     if style & win32con.ES_READONLY or not win32gui.IsWindowEnabled(window):
@@ -171,8 +181,13 @@ class Bindings:
     mode = "native"
 
     def __init__(self, hotkey, recording_mode):
+        # Initialize the automation module on the service thread before its first shortcut.
+        from . import windows_input
+
+        self.keyboard = windows_input
         self.hotkey, self.recording_mode = hotkey, recording_mode
         self.keys = []
+        self.keyboard_field = None
 
     @property
     def description(self):
@@ -241,11 +256,52 @@ class Bindings:
 
     async def target(self, address=None):
         self.clipboard_sequence = win32clipboard.GetClipboardSequenceNumber()
+        self.keyboard_field = None
         return focused_target()
+
+    async def remember_field(self, target):
+        if not target.address:
+            return
+        with suppress(pywintypes.error, TimeoutError):
+            name = win32gui.GetClassName(target.address).lower()
+            if is_edit_control(name):
+                return
+            if name == "consolewindowclass":
+                # The classic console prompt is addressed by the console HWND itself.
+                self.keyboard_field = (target.address, True)
+                return
+            if target != focused_target():
+                return
+            async with asyncio.timeout(1):
+                field = await asyncio.to_thread(self.keyboard.focused_field)
+            if field and target == focused_target():
+                self.keyboard_field = (field, False)
+
+    async def type_into_field(self, text, target):
+        if not self.keyboard_field or not can_type_text(text):
+            return False
+        field, console = self.keyboard_field
+        modifiers = (win32con.VK_CONTROL, win32con.VK_MENU, win32con.VK_SHIFT,
+                     win32con.VK_LWIN, win32con.VK_RWIN)
+        sent_any = False
+        for character in text:
+            # A form can advance to another widget after just one character while
+            # both Win32 window handles stay unchanged.
+            if not console and await asyncio.to_thread(self.keyboard.focused_field) != field:
+                break
+            if (target != focused_target() or any(win32api.GetAsyncKeyState(key) & 0x8000 for key in modifiers)
+                    or not self.keyboard.send_character(character)):
+                break
+            sent_any = True
+        else:
+            return True
+        if sent_any:
+            raise RuntimeError("Windows typing stopped before the transcript was complete")
+        return False
 
     async def insert(self, text, target, *, auto_copy=True):
         try:
-            if replace_selection(text, target):
+            if replace_selection(text, target) or await self.type_into_field(text, target):
                 return True
         except pywintypes.error:
             pass  # The control closed, denied access or timed out.
