@@ -142,9 +142,12 @@ def focused_field(*, top, wait_for_tree=False):
         try:
             # A renderer can briefly revert to its outer wrapper even after capture.
             deadline = time.monotonic() + (2.5 if wait_for_tree else 0.4)
+            pending_group = None
             while top and top == win32gui.GetForegroundWindow():
                 element = client.GetFocusedElement()
                 if not element or element.CurrentIsPassword or not element.CurrentIsEnabled:
+                    return None
+                if pending_group and tuple(element.GetRuntimeId() or ()) != pending_group:
                     return None
                 field = field_id(element)
                 host = element.CurrentClassName
@@ -153,8 +156,15 @@ def focused_field(*, top, wait_for_tree=False):
                     field = renderer_field(client, top)
                 if field:
                     return field
-                # Retry only a host placeholder, never a rejected field or button.
-                if not (browser_host or element.CurrentControlType in (50032, 50033)):
+                kind = element.CurrentControlType
+                # Gecko can publish the focused group before its writable caret,
+                # or briefly return the enclosing document during initialization.
+                gecko_editor = kind in (50026, 50030) and win32gui.GetClassName(top) == "MozillaWindowClass"
+                if gecko_editor and kind == 50026:
+                    pending_group = tuple(element.GetRuntimeId() or ())
+                    if not pending_group:
+                        return None
+                if not (browser_host or gecko_editor or kind in (50032, 50033)):
                     return None
                 if time.monotonic() >= deadline:
                     return None
