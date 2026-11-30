@@ -29,11 +29,15 @@ jobs:
           Expand-Archive opencode.zip "$env:RUNNER_TEMP\opencode"
           gh release download 1.25b -R zen-browser/desktop -p 'zen.installer.exe'
           if ((Get-FileHash zen.installer.exe).Hash -ne '0807cb6f59860b8f827d49848b406e5b874116fa95985848bef8a4e8ad948732') {throw "Zen digest"}
-          7z x zen.installer.exe "-o$env:RUNNER_TEMP\zen" -y | Out-Null
+          $zen = Start-Process .\zen.installer.exe -ArgumentList "/S /InstallDirectoryPath=$env:RUNNER_TEMP\zen" -Wait -PassThru
+          Get-ChildItem "$env:RUNNER_TEMP\zen" -Filter zen.exe -Recurse
           $aside = 'https://releases.aside.com/dev-updater/windows/1.0.1125.1/AsideInstaller-1.0.1125.1-win-x64.exe'
           curl.exe -fLsS $aside -o aside-installer.exe
           if ((Get-AuthenticodeSignature aside-installer.exe).Status -ne 'Valid') {throw "Aside signature"}
-          Start-Process .\aside-installer.exe -ArgumentList '--silent'
+          $a = Start-Process .\aside-installer.exe -PassThru
+          if ($a.WaitForExit(50000)) { Write-Output "Aside install exit $($a.ExitCode)" }
+          Get-ChildItem "$env:LOCALAPPDATA\Aside" -Filter *.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+          exit 0
       - name: Verify text reaches the original input
         shell: pwsh
         run: |

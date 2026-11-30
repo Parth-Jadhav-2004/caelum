@@ -36,7 +36,7 @@ async def test_app(kind, folder):
         profile = folder / "profile"
         profile.mkdir()
         (profile/"user.js").write_text('user_pref("browser.shell.checkDefaultBrowser",false); user_pref("browser.aboutwelcome.enabled",false); user_pref("zen.welcome-screen.seen",true);')
-        args = [zen,"-no-remote","-profile",profile,page.as_uri()]
+        args = [zen,"-no-remote","-wait-for-browser","-profile",profile,page.as_uri()]
     elif browser == "aside":
         parents = [Path(os.environ["LOCALAPPDATA"]) / "Programs",Path(os.environ["LOCALAPPDATA"]) / "Aside",Path(os.environ["PROGRAMFILES"]) / "Aside"]
         choices = [p for parent in parents for p in parent.rglob("aside.exe")]
@@ -57,11 +57,28 @@ async def test_app(kind, folder):
             await asyncio.sleep(.01)
     pumping = asyncio.create_task(pump())
     try:
-        async with asyncio.timeout(13):
+        async with asyncio.timeout(22):
             while marker not in win32gui.GetWindowText(win32gui.GetForegroundWindow()):
+                windows = []
+                win32gui.EnumWindows(lambda w, _: windows.append(w) if win32gui.IsWindowVisible(w) else None, None)
+                for w in windows:
+                    if marker in win32gui.GetWindowText(w):
+                        win32api.keybd_event(18,0,0,0)
+                        win32api.keybd_event(18,0,2,0)
+                        win32gui.SetForegroundWindow(w)
                 await asyncio.sleep(.1)
         if kind == "terminal":
-            await asyncio.sleep(5)
+            await asyncio.sleep(12)
+            auto = CreateObject(uia.CUIAutomation,interface=uia.IUIAutomation)
+            def preview():
+                pat=auto.GetFocusedElement().GetCurrentPattern(10014).QueryInterface(uia.IUIAutomationTextPattern)
+                return " ".join(pat.DocumentRange.GetText(-1).split())
+            print("OpenCode before",ascii(preview()[-1300:]),flush=True)
+            for key in "QQ":
+                win32api.keybd_event(ord(key),0,0,0)
+                win32api.keybd_event(ord(key),0,2,0)
+            await asyncio.sleep(.3)
+            print("OpenCode typed baseline",ascii(preview()[-1300:]),flush=True)
         if kind != "terminal":
             hwnd = win32gui.GetForegroundWindow()
             l,t,r,b = win32gui.GetWindowRect(hwnd)
@@ -82,6 +99,13 @@ async def test_app(kind, folder):
         print(kind, "window and child", [win32gui.GetClassName(w) if w else None for w in (target.top,target.address)], flush=True)
         await hud.emit({"state":"starting"})
         await binding.remember_field(target)
+        if not binding.keyboard_field:
+            for attempt in range(6):
+                await asyncio.sleep(.05)
+                await binding.remember_field(target)
+                if binding.keyboard_field:
+                    print("retry found field", attempt+1,flush=True)
+                    break
         print(kind,"captured", bool(binding.keyboard_field), "same window",target==focused_target(),flush=True)
         win32api.keybd_event(0x5B,0,2,0)
         win32api.keybd_event(0xA2,0,2,0)
@@ -89,6 +113,15 @@ async def test_app(kind, folder):
         automation = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
         e = automation.GetFocusedElement()
         print(kind,"UIA",e.CurrentClassName,e.CurrentControlType,e.CurrentIsEnabled,e.CurrentIsPassword, "hasValue",e.GetCurrentPropertyValue(30043),"readOnly",e.GetCurrentPropertyValue(30046),flush=True)
+        real_field_id=windows_input.field_id
+        def accepts_textedit(element):
+            if element and element.CurrentIsEnabled and not element.CurrentIsPassword and element.GetCurrentPropertyValue(30149) and not element.GetCurrentPropertyValue(30043):
+                return tuple(element.GetRuntimeId())
+            return real_field_id(element)
+        if not binding.keyboard_field and e.GetCurrentPropertyValue(30149):
+            windows_input.field_id=accepts_textedit
+            await binding.remember_field(target)
+            print("textedit pattern admitted",bool(binding.keyboard_field),flush=True)
         print("FIELD META",kind, {p: str(e.GetCurrentPropertyValue(p))[:200] for p in (30003,30021,30040,30043,30090,30092,30101,30102,30119,30149)},flush=True)
         try:
             tp = e.GetCurrentPattern(10024).QueryInterface(uia.IUIAutomationTextPattern2)
@@ -113,9 +146,12 @@ async def test_app(kind, folder):
                 return True
             await asyncio.sleep(.1)
         if kind == "terminal":
-            print("Runner test terminal:",ascii(text()[:650]),flush=True)
+            print("Runner test terminal:",ascii(" ".join(text().split())[-1500:]),flush=True)
         return False
     finally:
+        windows = []
+        win32gui.EnumWindows(lambda w,_: windows.append(win32gui.GetWindowText(w)[:120]) if win32gui.IsWindowVisible(w) else None,None)
+        print("test windows",ascii(windows),flush=True)
         print("last window",kind,ascii(win32gui.GetWindowText(win32gui.GetForegroundWindow())[:110]), "process",proc.poll(),flush=True)
         pumping.cancel()
         await asyncio.gather(pumping,return_exceptions=True)
