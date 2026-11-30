@@ -51,11 +51,6 @@ async def test_app(kind, folder):
     binding = Bindings("CTRL+SUPER","hold")
     hud = HUD(App())
     await hud.start()
-    async def pump():
-        while True:
-            win32gui.PumpWaitingMessages()
-            await asyncio.sleep(.01)
-    pumping = asyncio.create_task(pump())
     try:
         async with asyncio.timeout(22):
             while marker not in win32gui.GetWindowText(win32gui.GetForegroundWindow()):
@@ -99,13 +94,6 @@ async def test_app(kind, folder):
         print(kind, "window and child", [win32gui.GetClassName(w) if w else None for w in (target.top,target.address)], flush=True)
         await hud.emit({"state":"starting"})
         await binding.remember_field(target)
-        if not binding.keyboard_field:
-            for attempt in range(6):
-                await asyncio.sleep(.05)
-                await binding.remember_field(target)
-                if binding.keyboard_field:
-                    print("retry found field", attempt+1,flush=True)
-                    break
         print(kind,"captured", bool(binding.keyboard_field), "same window",target==focused_target(),flush=True)
         win32api.keybd_event(0x5B,0,2,0)
         win32api.keybd_event(0xA2,0,2,0)
@@ -113,15 +101,6 @@ async def test_app(kind, folder):
         automation = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
         e = automation.GetFocusedElement()
         print(kind,"UIA",e.CurrentClassName,e.CurrentControlType,e.CurrentIsEnabled,e.CurrentIsPassword, "hasValue",e.GetCurrentPropertyValue(30043),"readOnly",e.GetCurrentPropertyValue(30046),flush=True)
-        real_field_id=windows_input.field_id
-        def accepts_textedit(element):
-            if element and element.CurrentIsEnabled and not element.CurrentIsPassword and element.GetCurrentPropertyValue(30149) and not element.GetCurrentPropertyValue(30043):
-                return tuple(element.GetRuntimeId())
-            return real_field_id(element)
-        if not binding.keyboard_field and e.GetCurrentPropertyValue(30149):
-            windows_input.field_id=accepts_textedit
-            await binding.remember_field(target)
-            print("textedit pattern admitted",bool(binding.keyboard_field),flush=True)
         print("FIELD META",kind, {p: str(e.GetCurrentPropertyValue(p))[:200] for p in (30003,30021,30040,30043,30090,30092,30101,30102,30119,30149)},flush=True)
         try:
             tp = e.GetCurrentPattern(10024).QueryInterface(uia.IUIAutomationTextPattern2)
@@ -153,8 +132,6 @@ async def test_app(kind, folder):
         win32gui.EnumWindows(lambda w,_: windows.append(win32gui.GetWindowText(w)[:120]) if win32gui.IsWindowVisible(w) else None,None)
         print("test windows",ascii(windows),flush=True)
         print("last window",kind,ascii(win32gui.GetWindowText(win32gui.GetForegroundWindow())[:110]), "process",proc.poll(),flush=True)
-        pumping.cancel()
-        await asyncio.gather(pumping,return_exceptions=True)
         await hud.close()
         window = win32gui.GetForegroundWindow()
         if window and marker in win32gui.GetWindowText(window):

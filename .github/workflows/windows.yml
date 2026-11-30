@@ -29,8 +29,8 @@ jobs:
           Expand-Archive opencode.zip "$env:RUNNER_TEMP\opencode"
           gh release download 1.25b -R zen-browser/desktop -p 'zen.installer.exe'
           if ((Get-FileHash zen.installer.exe).Hash -ne '0807cb6f59860b8f827d49848b406e5b874116fa95985848bef8a4e8ad948732') {throw "Zen digest"}
-          $zen = Start-Process .\zen.installer.exe -ArgumentList "/S /InstallDirectoryPath=$env:RUNNER_TEMP\zen" -Wait -PassThru
-          Get-ChildItem "$env:RUNNER_TEMP\zen" -Filter zen.exe -Recurse
+          7z x zen.installer.exe "-o$env:RUNNER_TEMP\zen" -y | Out-Null
+          Get-ChildItem "$env:RUNNER_TEMP\zen" -Filter zen.exe -Recurse | Select-Object -ExpandProperty FullName
           $aside = 'https://releases.aside.com/dev-updater/windows/1.0.1125.1/AsideInstaller-1.0.1125.1-win-x64.exe'
           curl.exe -fLsS $aside -o aside-installer.exe
           if ((Get-AuthenticodeSignature aside-installer.exe).Status -ne 'Valid') {throw "Aside signature"}
@@ -41,4 +41,5 @@ jobs:
       - name: Verify text reaches the original input
         shell: pwsh
         run: |
+          Copy-Item python/caelum/windows_*.py "$env:RUNNER_TEMP\Caelum\engine\Lib\site-packages\caelum" -Force
           & "$env:RUNNER_TEMP\Caelum\engine\python.exe" -I scripts/reproduce_input.py

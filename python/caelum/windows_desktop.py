@@ -231,7 +231,6 @@ class Bindings:
         down = escape = False
         last = time.monotonic()
         while True:
-            win32gui.PumpWaitingMessages()
             fired = self.core.hud.presses
             self.core.hud.presses = 0
             now = time.monotonic()
@@ -272,8 +271,8 @@ class Bindings:
                 return
             if target != focused_target():
                 return
-            async with asyncio.timeout(1):
-                field = await asyncio.to_thread(self.keyboard.focused_field)
+            async with asyncio.timeout(1.5):
+                field = await asyncio.to_thread(self.keyboard.focused_field, wait_for_tree=True)
             if field and target == focused_target():
                 self.keyboard_field = (field, False)
 
@@ -344,6 +343,7 @@ class HUD:
         self.message = {"state": "hidden"}
         self.timer = None
         self.presses = 0
+        self.message_pump = None
 
     def hotkey(self, *_):
         self.presses += 1
@@ -394,6 +394,13 @@ class HUD:
         self.window = win32gui.CreateWindowEx(style, self.atom, "Caelum", win32con.WS_POPUP,
                                               0, 0, 184, 36, 0, 0, cls.hInstance, None)
         self.width = 0
+        self.pump_messages()
+
+    def pump_messages(self):
+        # UI Automation can synchronously message the HUD thread while the
+        # shortcut handler awaits a worker. Keep servicing that thread during capture.
+        win32gui.PumpWaitingMessages()
+        self.message_pump = asyncio.get_running_loop().call_later(0.025, self.pump_messages)
 
     async def emit(self, message):
         if self.timer:
@@ -420,6 +427,8 @@ class HUD:
                 layout["dwell"], win32gui.ShowWindow, self.window, win32con.SW_HIDE)
 
     async def close(self):
+        if self.message_pump:
+            self.message_pump.cancel()
         if getattr(self, "timer", None):
             self.timer.cancel()
         if getattr(self, "window", None):
