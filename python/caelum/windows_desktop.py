@@ -187,7 +187,7 @@ class Bindings:
         self.keyboard = windows_input
         self.hotkey, self.recording_mode = hotkey, recording_mode
         self.keys = []
-        self.keyboard_field = None
+        self.keyboard_lookup = None
 
     @property
     def description(self):
@@ -202,6 +202,7 @@ class Bindings:
 
     async def remove(self):
         global registered
+        self.clear_keyboard_lookup()
         if getattr(self, "reserved", False):
             ctypes.windll.user32.UnregisterHotKey(wintypes.HWND(self.core.hud.window), 1)
         self.reserved = False
@@ -253,33 +254,43 @@ class Bindings:
             last = time.monotonic()
             await asyncio.sleep(0.025)
 
+    def clear_keyboard_lookup(self):
+        if self.keyboard_lookup is not None:
+            self.keyboard_lookup.cancel()
+            self.keyboard_lookup = None
+
     async def target(self, address=None):
+        self.clear_keyboard_lookup()
         self.clipboard_sequence = win32clipboard.GetClipboardSequenceNumber()
-        self.keyboard_field = None
         return focused_target()
 
     async def remember_field(self, target):
         if not target.address:
             return
-        with suppress(pywintypes.error, TimeoutError):
+        with suppress(pywintypes.error):
             name = win32gui.GetClassName(target.address).lower()
-            if is_edit_control(name):
-                return
-            if name == "consolewindowclass":
-                # The classic console prompt is addressed by the console HWND itself.
-                self.keyboard_field = (target.address, True)
-                return
-            if target != focused_target():
-                return
-            async with asyncio.timeout(4):
-                field = await asyncio.to_thread(self.keyboard.focused_field, top=target.top, wait_for_tree=True)
-            if field and target == focused_target():
-                self.keyboard_field = (field, False)
+            if not is_edit_control(name):
+                # Delivery needs this result; microphone startup and shortcut release do not.
+                self.keyboard_lookup = asyncio.create_task(self.identify_field(target, name))
+
+    async def identify_field(self, target, name):
+        if name == "consolewindowclass":
+            return target.address, True
+        if target == focused_target():
+            with suppress(pywintypes.error, TimeoutError):
+                async with asyncio.timeout(4):
+                    field = await asyncio.to_thread(self.keyboard.focused_field, top=target.top, wait_for_tree=True)
+                if field and target == focused_target():
+                    return field, False
+        return None
 
     async def type_into_field(self, text, target):
-        if not self.keyboard_field or not can_type_text(text):
+        if self.keyboard_lookup is None or not can_type_text(text):
             return False
-        field, console = self.keyboard_field
+        identity = await self.keyboard_lookup
+        if identity is None:
+            return False
+        field, console = identity
         modifiers = (win32con.VK_CONTROL, win32con.VK_MENU, win32con.VK_SHIFT,
                      win32con.VK_LWIN, win32con.VK_RWIN)
         sent_any = False

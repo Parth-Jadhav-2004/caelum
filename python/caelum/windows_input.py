@@ -63,9 +63,11 @@ def renderer_field(client, top):
     # A Chromium-based browser can expose its outer ContentsWebView as focused,
     # while a distinct child renderer owns the actual editable DOM element.
     renderers = []
+
     def collect(window, _):
         if win32gui.IsWindowVisible(window) and win32gui.GetClassName(window) == "Chrome_RenderWidgetHostHWND":
             renderers.append(window)
+
     win32gui.EnumChildWindows(top, collect, None)
     focused = client.CreatePropertyCondition(30008, True)  # UIA_HasKeyboardFocusPropertyId
     matches = set()
@@ -83,7 +85,7 @@ def renderer_field(client, top):
     return matches.pop() if len(matches) == 1 else None
 
 
-def focused_field(*, top=None, wait_for_tree=False):
+def focused_field(*, top, wait_for_tree=False):
     # Run UI Automation off the HUD's message thread. Only the identity crosses apartments.
     comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
     try:
@@ -92,14 +94,14 @@ def focused_field(*, top=None, wait_for_tree=False):
         try:
             deadline = time.monotonic() + (2.5 if wait_for_tree else 0)
             last_input = win32api.GetLastInputInfo()
-            while top is None or top == win32gui.GetForegroundWindow():
+            while top and top == win32gui.GetForegroundWindow():
                 element = client.GetFocusedElement()
                 if not element or element.CurrentIsPassword or not element.CurrentIsEnabled:
                     return None
                 field = field_id(element)
                 host = element.CurrentClassName
                 browser_host = host == "ContentsWebView" or host.startswith("Chrome_WidgetWin_")
-                if not field and top and browser_host:
+                if not field and browser_host:
                     field = renderer_field(client, top)
                 if wait_for_tree and win32api.GetLastInputInfo() != last_input:
                     return None

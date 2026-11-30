@@ -32,7 +32,7 @@ async def test_app(kind, folder):
     phrase = "dictated sample"
     page = folder / "index.html"
     field = '<textarea autofocus id="field"></textarea>' if control == "textarea" else '<div contenteditable="true" tabindex="0" id="field"></div>'
-    page.write_text(f'<title>{marker}</title><style>#field{{position:fixed;inset:0;width:100%;height:100%;}}</style>{field}<script>field.focus(); field.oninput=()=>document.title="{marker}"+field.textContent+field.value;</script>')
+    page.write_text(f'<title>{marker}</title><style>#field{{position:fixed;inset:0;width:100%;height:100%;}}</style>{field}<script>field.focus(); field.oninput=()=>document.title="{marker}"+(field.value??field.textContent);</script>')
     chrome = Path(os.environ["ProgramFiles"]) / "Google/Chrome/Application/chrome.exe"
     profile = folder/"profile"
     def cdp(action):
@@ -57,11 +57,11 @@ async def test_app(kind, folder):
         choices = [p for parent in parents for p in parent.rglob("aside.exe")]
         print("Aside paths", [str(p) for p in choices],flush=True)
         aside = next((p for p in choices if p.parent.name == "Application"),choices[0])
-        args = [aside,"--remote-debugging-port=0", "--no-first-run", "--user-data-dir="+str(folder/"profile"),page.as_uri()]
+        args = [aside,"--remote-debugging-port=0", "--no-first-run", "--user-data-dir="+str(folder/"profile"),"about:blank"]
     elif kind == "terminal":
         args = [wt,"-w","new","new-tab","-d",folder,"--title",marker,"--suppressApplicationTitle",opencode]
     else:
-        args = [chrome if browser=="chrome" else edge,"--remote-debugging-port=0","--no-first-run","--disable-first-run-ui","--user-data-dir="+str(folder/"profile"),page.as_uri()]
+        args = [chrome if browser=="chrome" else edge,"--remote-debugging-port=0","--no-first-run","--disable-first-run-ui","--user-data-dir="+str(folder/"profile"),"about:blank"]
     proc = subprocess.Popen(args, cwd=folder)
     binding = Bindings("CTRL+SUPER","hold")
     hud = HUD(App())
@@ -118,9 +118,13 @@ async def test_app(kind, folder):
             await asyncio.sleep(.2)
             win32api.keybd_event(ord("Q"),0,0,0)
             win32api.keybd_event(ord("Q"),0,2,0)
-            async with asyncio.timeout(4):
+            async with asyncio.timeout(12):
                 while "q" not in await asyncio.to_thread(read):
-                    await asyncio.sleep(.08)
+                    if browser != "zen":
+                        await asyncio.to_thread(cdp,"focus")
+                    win32api.keybd_event(ord("Q"),0,0,0)
+                    win32api.keybd_event(ord("Q"),0,2,0)
+                    await asyncio.sleep(.16)
         win32api.keybd_event(0xA2,0,0,0)
         win32api.keybd_event(0x5B,0,0,0)
         await asyncio.sleep(.1)
@@ -128,23 +132,33 @@ async def test_app(kind, folder):
         print(kind, "window and child", [win32gui.GetClassName(w) if w else None for w in (target.top,target.address)], flush=True)
         await hud.emit({"state":"starting"})
         await binding.remember_field(target)
-        print(kind,"captured", bool(binding.keyboard_field), "same window",target==focused_target(),flush=True)
+        print(kind,"captured", bool(binding.keyboard_lookup), "same window",target==focused_target(),flush=True)
+        await asyncio.sleep(1.4)
         win32api.keybd_event(0x5B,0,2,0)
         win32api.keybd_event(0xA2,0,2,0)
         await asyncio.sleep(.7)
-        automation = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
-        e = automation.GetFocusedElement()
-        print(kind,"UIA",e.CurrentClassName,e.CurrentControlType,e.CurrentIsEnabled,e.CurrentIsPassword, "hasValue",e.GetCurrentPropertyValue(30043),"readOnly",e.GetCurrentPropertyValue(30046),flush=True)
-        print("FIELD META",kind, {p: str(e.GetCurrentPropertyValue(p))[:200] for p in (30003,30021,30040,30043,30090,30092,30101,30102,30119,30149)},flush=True)
-        try:
-            tp = e.GetCurrentPattern(10024).QueryInterface(uia.IUIAutomationTextPattern2)
-            active, caret = tp.GetCaretRange()
-            print("CARET",active,caret.GetAttributeValue(40015),flush=True)
-        except Exception as exc:
-            print("CARET absent",type(exc).__name__,flush=True)
         await hud.emit({"state":"processing"})
         sent = await binding.insert(phrase,target,auto_copy=False)
         print(kind,"dispatched",sent,flush=True)
+        automation = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
+        if browser == "zen":
+            def describe(e):
+                return [e.CurrentControlType,e.CurrentClassName, str(e.CurrentAutomationId)[:50],e.CurrentHasKeyboardFocus, {p:str(e.GetCurrentPropertyValue(p))[:80] for p in (30043,30046,30149,30093,30095,30096,30101)},list(e.GetRuntimeId())]
+            e = automation.GetFocusedElement()
+            print("Zen focused",describe(e),flush=True)
+            root_element=automation.ElementFromHandle(target.top)
+            for prop,val in [(30008,True),(30011,"field")]:
+                matches2=root_element.FindAll(4,automation.CreatePropertyCondition(prop,val))
+                for j in range(min(matches2.Length,12)):
+                    print("Zen child",prop,describe(matches2.GetElement(j)),flush=True)
+            try:
+                pattern=e.GetCurrentPattern(10014).QueryInterface(uia.IUIAutomationTextPattern)
+                sels=pattern.GetSelection()
+                for j in range(sels.Length):
+                    rng=sels.GetElement(j)
+                    print("Zen range",rng.GetAttributeValue(40015),describe(rng.GetEnclosingElement()),flush=True)
+            except Exception as err:
+                print("Zen ranges",str(err)[:200],flush=True)
         if kind == "terminal":
             def text():
                 elem = automation.GetFocusedElement()
