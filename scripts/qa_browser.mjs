@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-const [action, profile, url] = process.argv.slice(2);
+const [action, profile, url, browser] = process.argv.slice(2);
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 async function waitFor(check, seconds=18) {
   const until = Date.now()+seconds*1000;
@@ -29,7 +29,10 @@ function call(method, params={}, sessionId) {
 try {
  let targetId;
  if(action==="prepare") {
-    ({targetId}=await call("Target.createTarget",{url,newWindow:true}));
+    if (browser === "aside") {
+      targetId = await waitFor(async () => (await call("Target.getTargets")).targetInfos
+        .find(t => t.type === "page" && t.url === url)?.targetId);
+    } else ({targetId}=await call("Target.createTarget",{url,newWindow:true}));
     await fs.writeFile(path.join(profile,"qa-target"),targetId);
  } else targetId=await fs.readFile(path.join(profile,"qa-target"),"utf8");
  const {sessionId}=await call("Target.attachToTarget",{targetId,flatten:true});

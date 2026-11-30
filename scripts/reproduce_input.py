@@ -23,8 +23,8 @@ root = Path(os.environ["RUNNER_TEMP"])
 uia = windows_input.automation_types()
 
 edge = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft/Edge/Application/msedge.exe"
-wt = next((root / "terminal").rglob("WindowsTerminal.exe"), None)
-opencode = next((root / "opencode").rglob("opencode.exe"), None)
+wt = next((root / "terminal").rglob("WindowsTerminal.exe"))
+opencode = next((root / "opencode").rglob("opencode.exe"))
 
 
 async def test_app(kind, folder):
@@ -38,7 +38,7 @@ async def test_app(kind, folder):
     profile = folder/"profile"
     def cdp(action):
         return subprocess.check_output(["node", Path(__file__).with_name("qa_browser.mjs"),
-                                        action, profile, page.as_uri()],text=True,timeout=22).strip()
+                                        action, profile, page.as_uri(), browser],text=True,timeout=22).strip()
 
     def wd(method,path,body=None):
         data = json.dumps(body).encode() if body is not None else None
@@ -58,7 +58,7 @@ async def test_app(kind, folder):
         choices = [p for parent in parents for p in parent.rglob("aside.exe")]
         print("Aside paths", [str(p) for p in choices],flush=True)
         aside = next((p for p in choices if p.parent.name == "Application"),choices[0])
-        args = [aside,"--remote-debugging-port=0", "--no-first-run", "--user-data-dir="+str(folder/"profile"),"about:blank"]
+        args = [aside,"--remote-debugging-port=0", "--no-first-run", "--user-data-dir="+str(folder/"profile"),page.as_uri()]
     elif kind == "terminal":
         args = [wt,"-w","new","new-tab","-d",folder,"--title",marker,"--suppressApplicationTitle",opencode]
     else:
@@ -129,14 +129,6 @@ async def test_app(kind, folder):
                     win32api.keybd_event(ord("Q"),0,0,0)
                     win32api.keybd_event(ord("Q"),0,2,0)
                     await asyncio.sleep(.16)
-        if kind=="aside-click":
-            w=win32gui.GetForegroundWindow()
-            _,_,width,height=win32gui.GetClientRect(w)
-            p=win32gui.ClientToScreen(w,(width//2,height//2))
-            win32api.SetCursorPos(p)
-            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN,0,0)
-            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP,0,0)
-            await asyncio.sleep(.15)
         win32api.keybd_event(0xA2,0,0,0)
         win32api.keybd_event(0x5B,0,0,0)
         await asyncio.sleep(.1)
@@ -151,7 +143,7 @@ async def test_app(kind, folder):
         await asyncio.sleep(.7)
         await hud.emit({"state":"processing"})
         sent = await binding.insert(phrase,target,auto_copy=False)
-        print(kind,"dispatched",sent,"initial/current generation",binding.press_generation,binding.focus_generation, "field",await binding.keyboard_lookup,flush=True)
+        print(kind,"dispatched",sent,"foreground unchanged",focused_target()==target,"active title",win32gui.GetWindowText(win32gui.GetForegroundWindow()),"initial/current generation",binding.press_generation,binding.focus_generation, "field",await binding.keyboard_lookup,flush=True)
         automation = CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
         if browser == "zen":
             import ctypes.wintypes as wt_types
@@ -188,16 +180,6 @@ async def test_app(kind, folder):
                     print("Zen range",rng.GetAttributeValue(40015),describe(rng.GetEnclosingElement()),flush=True)
             except Exception as err:
                 print("Zen ranges",str(err)[:200],flush=True)
-        if not sent and browser=="aside":
-            clients=[target.top]
-            win32gui.EnumChildWindows(target.top,lambda w,_:clients.append(w) if win32gui.IsWindowVisible(w) else None,None)
-            for host in clients:
-                ae=automation.ElementFromHandle(host)
-                for prop,value in [(30008,True),(30011,"field")]:
-                    elements=ae.FindAll(7,automation.CreatePropertyCondition(prop,value))
-                    for j in range(min(10,elements.Length)):
-                        el=elements.GetElement(j)
-                        print("Aside tree",host,win32gui.GetClassName(host),prop,el.CurrentClassName,el.CurrentControlType,el.CurrentAutomationId,el.CurrentHasKeyboardFocus,el.CurrentIsOffscreen,el.GetCurrentPropertyValue(30149),el.GetCurrentPropertyValue(30046),list(el.GetRuntimeId()),flush=True)
         if not sent:
             return False
         if kind == "terminal":
@@ -235,7 +217,7 @@ async def test_app(kind, folder):
 
 async def main():
     failed = []
-    for kind in ("aside-contenteditable","aside-click","aside-contenteditable","aside-click"):
+    for kind in ("aside-contenteditable","zen-contenteditable","zen-textarea","chrome-textarea","chrome-contenteditable","terminal"):
         print("Testing",kind,flush=True)
         folder = Path(tempfile.mkdtemp())
         try:
