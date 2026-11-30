@@ -321,19 +321,21 @@ async def test_slow_lookup_ignores_shortcut_release_and_detects_focus_change(
 
 @pytest.mark.parametrize("identities,expected", [([(42, 7)], (42, 7)), ([(42, 7), (42, 8)], None),
                                                 ([(42, 7), None], None), ([], None)])
-def test_renderer_requires_one_focused_editable_field(monkeypatch, identities, expected):
+@pytest.mark.parametrize("renderer_children", [True, False])
+def test_renderer_requires_one_focused_editable_field(monkeypatch, identities, expected, renderer_children):
     from caelum import windows_input as keyboard
 
     client = Mock()
-    handles = list(range(1, len(identities) + 1))
+    handles = list(range(1, len(identities) + 1)) if renderer_children else []
     def enumerate_children(top, callback, data):
         assert top == 17
         for handle in handles:
             callback(handle, data)
 
     def from_handle(window):
-        element = SimpleNamespace(CurrentIsOffscreen=False, identity=identities[window - 1])
-        return Mock(FindAll=Mock(return_value=SimpleNamespace(Length=1, GetElement=lambda _: element)))
+        ids = identities if window == 17 else [identities[window - 1]]
+        elements = [SimpleNamespace(CurrentIsOffscreen=False, identity=identity) for identity in ids]
+        return Mock(FindAll=Mock(return_value=SimpleNamespace(Length=len(elements), GetElement=elements.__getitem__)))
 
     client.ElementFromHandle.side_effect = from_handle
     monkeypatch.setattr(keyboard, "field_id", lambda element: element.identity)

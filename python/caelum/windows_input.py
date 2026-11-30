@@ -117,7 +117,9 @@ def renderer_field(client, top):
     win32gui.EnumChildWindows(top, collect, None)
     focused = client.CreatePropertyCondition(30008, True)  # UIA_HasKeyboardFocusPropertyId
     matches = set()
-    for window in renderers:
+    # Some Chromium window implementations expose the DOM directly below the
+    # browser HWND without creating a visible renderer child HWND.
+    for window in renderers or [top]:
         root = client.ElementFromHandle(window)
         elements = root.FindAll(4, focused)  # TreeScope_Descendants of this renderer
         for index in range(elements.Length):
