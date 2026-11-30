@@ -75,6 +75,8 @@ async def test_app(kind, folder):
             prefs={"zen.welcome-screen.seen":True,"browser.aboutwelcome.enabled":False,"browser.shell.checkDefaultBrowser":False}
             sess=await asyncio.to_thread(wd,"POST","/session",{"capabilities":{"alwaysMatch":{"moz:firefoxOptions":{"binary":str(zen),"prefs":prefs}}}})
             endpoint="/session/"+sess["sessionId"]
+            window = wd("POST",endpoint+"/window/new",{"type":"window"})
+            wd("POST",endpoint+"/window",{"handle":window["handle"]})
             await asyncio.to_thread(wd,"POST",endpoint+"/url",{"url":page.as_uri()})
             def zen_script(source):
                 return wd("POST",endpoint+"/execute/sync",{"script":source,"args":[]})
@@ -84,7 +86,7 @@ async def test_app(kind, folder):
 
         def matches(hwnd):
             title=win32gui.GetWindowText(hwnd)
-            return marker in title or (browser=="aside" and title=="Aside")
+            return marker in title or (browser=="aside" and title=="Aside") or (browser=="zen" and "Zen" in title)
 
         async with asyncio.timeout(22):
             while not matches(win32gui.GetForegroundWindow()):
@@ -111,7 +113,9 @@ async def test_app(kind, folder):
         if kind != "terminal":
             hwnd = win32gui.GetForegroundWindow()
             if browser=="zen":
-                zen_script('window.focus(); document.getElementById("field").focus()')
+                el=wd("POST",endpoint+"/element",{"using":"css selector","value":"#field"})
+                wd("POST",endpoint+"/element/"+next(iter(el.values()))+"/click",{})
+                print("Zen page",zen_script("return [location.href,document.title,document.activeElement.id,document.hasFocus()]"),flush=True)
                 read=lambda: zen_script('return field.value ?? field.textContent')
             else:
                 await asyncio.to_thread(cdp,"focus")
@@ -127,6 +131,22 @@ async def test_app(kind, folder):
         await asyncio.sleep(.1)
         target = await binding.target()
         print(kind, "window and child", [win32gui.GetClassName(w) if w else None for w in (target.top,target.address)], flush=True)
+        if browser in ("aside","zen"):
+            auto_probe=CreateObject(uia.CUIAutomation,interface=uia.IUIAutomation)
+            focus_cond=auto_probe.CreatePropertyCondition(30008,True)
+            def inspect_hwnd(w, _=None):
+                e=auto_probe.ElementFromHandle(w)
+                found=e.FindAll(7,focus_cond)
+                meta=lambda v: [v.CurrentClassName,v.CurrentControlType,v.GetCurrentPropertyValue(30149),v.GetCurrentPropertyValue(30043), v.GetCurrentPropertyValue(30102)]
+                print("HANDLE",kind,win32gui.GetClassName(w),"UIA",meta(e),"focused children",[meta(found.GetElement(i)) for i in range(min(5,found.Length))],flush=True)
+            inspect_hwnd(target.top)
+            win32gui.EnumChildWindows(target.top,inspect_hwnd,None)
+            from caelum.windows_desktop import GuiThreadInfo
+            info=GuiThreadInfo()
+            info.size=ctypes.sizeof(info)
+            thread,pid=win32process.GetWindowThreadProcessId(target.top)
+            ctypes.windll.user32.GetGUIThreadInfo(thread,ctypes.byref(info))
+            print("CARET HWND",info.caret,flush=True)
         await hud.emit({"state":"starting"})
         await binding.remember_field(target)
         print(kind,"captured", bool(binding.keyboard_field), "same window",target==focused_target(),flush=True)
@@ -178,7 +198,7 @@ async def test_app(kind, folder):
 
 async def main():
     failed = []
-    for kind in ("chrome-textarea","chrome-contenteditable","zen-contenteditable","terminal","aside-contenteditable"):
+    for kind in ("aside-contenteditable","zen-contenteditable"):
         print("Testing",kind,flush=True)
         folder = Path(tempfile.mkdtemp())
         try:
