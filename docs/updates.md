@@ -21,6 +21,9 @@ back to Stable clears a cached offer and removes a verified queued RC. The
 installed application stays in place until an eligible stable update exists.
 
 **Check updates** and **Check updates when Caelum opens** use the saved channel.
+When a check finds a newer release, the app shows **New update available** with its
+version. **Review update** opens Settings → System with that version selected.
+You can dismiss the toast and return to the update controls later in the session.
 Turning off launch checks leaves manual checks available. Checking only fetches
 release metadata. Download and installation start when you confirm the version
 in Settings. The background dictation service never checks for updates.
