@@ -41,8 +41,26 @@ jobs:
           if ($a.WaitForExit(50000)) { Write-Output "Aside install exit $($a.ExitCode)" }
           Get-ChildItem "$env:LOCALAPPDATA\Aside" -Filter *.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
           exit 0
+      - name: Upgrade RC1 in place with the published RC2 installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $dest = "$env:RUNNER_TEMP\Caelum"
+          & "$dest\engine\python.exe" -I scripts/check_installer_upgrade.py seed
+          $stage = "$env:RUNNER_TEMP\rc2-download"
+          $asset = 'caelum-0.5.5-x64-setup.exe'
+          gh release download v0.5.5-rc.2 --pattern $asset --pattern SHA256SUMS --dir $stage
+          $digest = (Get-FileHash "$stage\$asset").Hash.ToLowerInvariant()
+          $record = Get-Content "$stage\SHA256SUMS" | Where-Object { $_ -match ("^[a-fA-F0-9]{64}\s+\*?" + [regex]::Escape($asset) + "$") }
+          if (!$record -or ($record -split '\s+')[0] -ne $digest) {throw "RC2 checksum mismatch"}
+          $proc = Start-Process "$stage\$asset" -ArgumentList "/S /D=$dest" -Wait -PassThru
+          if ($proc.ExitCode) {throw "Upgrade failed"}
+          & "$dest\engine\python.exe" -I scripts/check_installer_upgrade.py verify
+          Write-Output "Tested published RC2 SHA-256 $digest"
       - name: Verify text reaches the original input
         shell: pwsh
         run: |
-          Copy-Item python/caelum/windows_*.py "$env:RUNNER_TEMP\Caelum\engine\Lib\site-packages\caelum" -Force
           & "$env:RUNNER_TEMP\Caelum\engine\python.exe" -I scripts/reproduce_input.py
