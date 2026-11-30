@@ -150,15 +150,14 @@ export function Settings({
   change,
   saveState,
   commit,
-  initialGroup = "General",
 }: {
   config: Config;
   change: (next: Config) => void;
   saveState: string;
   commit?: (next: Config) => Promise<void>;
-  initialGroup?: string;
 }) {
-  const [group, setLocalGroup] = useState(initialGroup);
+  const group = useApp((s) => s.settingsGroup);
+  const setGroup = useApp((s) => s.openSettings);
   const settingsContent = useRef<HTMLElement>(null);
   const previousGroup = useRef(group);
   useLayoutEffect(() => {
@@ -167,10 +166,6 @@ export function Settings({
     settingsContent.current?.focus({ preventScroll: true });
     settingsContent.current?.scrollIntoView({ block: "nearest" });
   }, [group]);
-  function setGroup(value: string) {
-    setLocalGroup(value);
-    useApp.setState({ settingsGroup: value });
-  }
   const navigate = useApp((s) => s.navigate);
   const running = useApp((s) => s.status?.running);
   const engine = useApp((s) => s.status?.engine);

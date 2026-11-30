@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { act, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Settings } from "./settings";
 import { ipc } from "@/lib/ipc";
@@ -14,6 +14,8 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/ipc", () => ({ ipc: vi.fn(), errorText: String }));
+
+beforeEach(() => useApp.setState({ settingsGroup: "General", updateNotice: null }));
 
 function mount(storage: string | { description: string; storage: string }) {
   vi.mocked(ipc).mockImplementation((async (method: string) => {
@@ -61,6 +63,7 @@ describe("credential storage warning", () => {
 });
 
 it("keeps model browsing passive and restores the confirmed transfer when returning to Transcription", async () => {
+  useApp.setState({ settingsGroup: "Transcription" });
   const list = structuredClone(testModels);
   const model = list.models[1];
   model.visible = false;
@@ -85,7 +88,6 @@ it("keeps model browsing passive and restores the confirmed transfer when return
           config={config}
           change={vi.fn()}
           commit={commit}
-          initialGroup="Transcription"
           saveState="Saved"
         />
       </TooltipProvider>
@@ -172,6 +174,7 @@ it("offers exactly seven settings groups and keeps advanced fields separate", as
   expect(screen.getAllByLabelText("Provider URL")).toHaveLength(2);
 });
 it("adds and removes vocabulary through the existing settings contract", async () => {
+  useApp.setState({ settingsGroup: "Dictionary" });
   const change = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -183,7 +186,6 @@ it("adds and removes vocabulary through the existing settings contract", async (
           }}
           change={change}
           saveState="Saved"
-          initialGroup="Dictionary"
         />
       </TooltipProvider>
     </QueryClientProvider>,
@@ -206,6 +208,7 @@ it("adds and removes vocabulary through the existing settings contract", async (
   );
 });
 it("saves Forever without changing the existing day limit", async () => {
+  useApp.setState({ settingsGroup: "Privacy & data" });
   const change = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -214,7 +217,6 @@ it("saves Forever without changing the existing day limit", async () => {
           config={testConfig}
           change={change}
           saveState="Saved"
-          initialGroup="Privacy & data"
         />
       </TooltipProvider>
     </QueryClientProvider>,
@@ -234,6 +236,7 @@ it("saves Forever without changing the existing day limit", async () => {
 });
 
 it("resets connection feedback when the checked provider changes", async () => {
+  useApp.setState({ settingsGroup: "Transcription" });
   vi.mocked(ipc).mockImplementation((async (method: string) =>
     method === "bootstrap"
       ? { credentials: {} }
@@ -248,7 +251,6 @@ it("resets connection feedback when the checked provider changes", async () => {
           config={config}
           change={vi.fn()}
           saveState="Saved"
-          initialGroup="Transcription"
         />
       </TooltipProvider>
     </QueryClientProvider>
@@ -291,6 +293,7 @@ it.each([
 );
 
 it("keeps update checks independent of an in-flight connection check", async () => {
+  useApp.setState({ settingsGroup: "Transcription" });
   vi.mocked(ipc).mockImplementation((async (method: string) =>
     method === "bootstrap"
       ? { credentials: {} }
@@ -306,7 +309,6 @@ it("keeps update checks independent of an in-flight connection check", async () 
           config={testConfig}
           change={vi.fn()}
           saveState="Saved"
-          initialGroup="Transcription"
         />
       </TooltipProvider>
     </QueryClientProvider>,
@@ -334,6 +336,7 @@ it("shows help on screen and focuses the selected group without repeated heading
 });
 
 it("offers a signed Nightly release for confirmation inside Settings", async () => {
+  useApp.setState({ settingsGroup: "System" });
   const change = vi.fn();
   vi.mocked(ipc).mockImplementation((async (method: string) =>
     method === "updates.check" ? { version: "0.6.0-rc.10" } : null) as typeof ipc);
@@ -342,7 +345,7 @@ it("offers a signed Nightly release for confirmation inside Settings", async () 
     <QueryClientProvider client={client}>
       <TooltipProvider>
         <Settings config={{ ...testConfig, desktop: { ...testConfig.desktop, update_channel: channel } }}
-          change={change} saveState="Saved" initialGroup="System" />
+          change={change} saveState="Saved" />
       </TooltipProvider>
     </QueryClientProvider>
   );
@@ -461,6 +464,7 @@ it("retains a queued update after failure and shows its installation error", asy
 
 
 it("preserves cloud preferences while editing offline transcription settings", async () => {
+  useApp.setState({ settingsGroup: "Transcription" });
   const change = vi.fn();
   vi.mocked(ipc).mockImplementation((async (method: string) => method === "models.list" ? testModels : {}) as typeof ipc);
   const config = {
@@ -471,7 +475,7 @@ it("preserves cloud preferences while editing offline transcription settings", a
   render(
     <QueryClientProvider client={new QueryClient()}>
       <TooltipProvider>
-        <Settings config={config} change={change} saveState="Saved" initialGroup="Transcription" />
+        <Settings config={config} change={change} saveState="Saved" />
       </TooltipProvider>
     </QueryClientProvider>,
   );
@@ -485,11 +489,12 @@ it("preserves cloud preferences while editing offline transcription settings", a
 });
 
 it("opens Styles from online transcription settings", async () => {
+  useApp.setState({ settingsGroup: "Transcription" });
   const change = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
       <TooltipProvider>
-        <Settings config={testConfig} change={change} saveState="Saved" initialGroup="Transcription" />
+        <Settings config={testConfig} change={change} saveState="Saved" />
       </TooltipProvider>
     </QueryClientProvider>,
   );

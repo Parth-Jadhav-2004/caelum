@@ -7,6 +7,7 @@ import { ipc, errorText, type Config } from "@/lib/ipc";
 import { action, Confirm } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { useApp } from "@/stores/app";
 import { Choice, Row } from "./settings";
 
 export function UpdateSettings({
@@ -19,6 +20,14 @@ export function UpdateSettings({
   change: (next: Config) => void;
 }) {
   const channel = config.desktop.update_channel;
+  const update = useApp(({ updateNotice }) =>
+    updateNotice?.channel === channel && !updateNotice.queued ? updateNotice.version : null,
+  );
+  function setUpdate(version: string | null) {
+    useApp.setState(({ updateNotice }) => ({
+      updateNotice: version ? { channel, version } : updateNotice?.channel === channel ? null : updateNotice,
+    }));
+  }
   const pending = useQuery({
     queryKey: ["updates.pending", channel],
     enabled: !saving,
@@ -31,7 +40,6 @@ export function UpdateSettings({
   const installAction = windows ? "Open installer" : "Update & restart";
   const [updateChecking, setUpdateChecking] = useState(false),
     [updateStatus, setUpdateStatus] = useState(""),
-    [update, setUpdate] = useState<string | null>(null),
     [confirmVersion, setConfirmVersion] = useState<string | null>(null);
   async function checkUpdates() {
     setUpdateChecking(true);
@@ -87,7 +95,9 @@ export function UpdateSettings({
         detail={
           hasPending
             ? queuedVersion
-              ? `Caelum ${queuedVersion} is queued.`
+              ? update && queuedVersion !== update
+                ? `Caelum ${queuedVersion} is queued. Discard it to review Caelum ${update}.`
+                : `Caelum ${queuedVersion} is queued.`
               : "Discard the unverified download to check again."
             : update
               ? `Version ${update} available`
@@ -122,7 +132,10 @@ export function UpdateSettings({
               variant="ghost"
               onClick={() => {
                 void action(
-                  () => ipc("updates.discard", {}),
+                  async () => {
+                    await ipc("updates.discard", {});
+                    if (useApp.getState().updateNotice?.queued) setUpdate(null);
+                  },
                   "Update removed.",
                 ).then(() => pending.refetch());
               }}
