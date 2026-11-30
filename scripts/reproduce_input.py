@@ -188,6 +188,16 @@ async def test_app(kind, folder):
                     print("Zen range",rng.GetAttributeValue(40015),describe(rng.GetEnclosingElement()),flush=True)
             except Exception as err:
                 print("Zen ranges",str(err)[:200],flush=True)
+        if not sent and browser=="aside":
+            clients=[target.top]
+            win32gui.EnumChildWindows(target.top,lambda w,_:clients.append(w) if win32gui.IsWindowVisible(w) else None,None)
+            for host in clients:
+                ae=automation.ElementFromHandle(host)
+                for prop,value in [(30008,True),(30011,"field")]:
+                    elements=ae.FindAll(7,automation.CreatePropertyCondition(prop,value))
+                    for j in range(min(10,elements.Length)):
+                        el=elements.GetElement(j)
+                        print("Aside tree",host,win32gui.GetClassName(host),prop,el.CurrentClassName,el.CurrentControlType,el.CurrentAutomationId,el.CurrentHasKeyboardFocus,el.CurrentIsOffscreen,el.GetCurrentPropertyValue(30149),el.GetCurrentPropertyValue(30046),list(el.GetRuntimeId()),flush=True)
         if not sent:
             return False
         if kind == "terminal":
