@@ -9,6 +9,7 @@ import tomllib
 from pathlib import Path
 
 from candidate_identity import candidate_fields
+from collect_licenses import collect
 
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / "src-tauri/windows-runtime"
@@ -29,6 +30,7 @@ def main():
     if DEST.exists():
         shutil.rmtree(DEST)
     shutil.copytree(python.parent, DEST)
+    collect(ROOT, DEST / "licenses/third-party", "x86_64-pc-windows-msvc")
     engine = DEST / "python.exe"
     site = DEST / "Lib/site-packages"
     with tempfile.TemporaryDirectory() as directory:

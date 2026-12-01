@@ -38,3 +38,11 @@ src-tauri/binaries/
 src-tauri/windows-runtime/
 
 *.tsbuildinfo
+*.log
+.21st/
+.vercel/
+.coverage
+htmlcov/
+coverage/
+playwright-report/
+test-results/

@@ -11,7 +11,7 @@ contracts and add a failure-path test; see [docs/ipc.md](docs/ipc.md).
 
 Keep capture/provider/history logic in Python and UI components in React/shadcn.
 Use semantic theme tokens, real recording state, accessible labels, keyboard
-controls, and reduced motion. Keep release notes factual and user-facing.
+controls, and reduced motion. Use one short CHANGELOG bullet per user-visible outcome. Group related fixes and put test evidence in the PR or release qualification issue.
 Do not add fabricated waveform activity, transcript telemetry, or credentials
 in logs, screenshots, fixtures, issue reports, or build artifacts.
 

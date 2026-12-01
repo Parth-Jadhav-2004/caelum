@@ -61,11 +61,10 @@ class STT:
 
 @dataclass
 class Cleanup:
-    style: str = "light"
     replacements: dict = field(default_factory=dict)
     base_url: str = "https://api.groq.com/openai/v1"
     key_env: str = "GROQ_API_KEY"
-    model: str = ""
+    model: str = "openai/gpt-oss-20b"
     contributor_consent: str = ""
     reasoning_effort: str = ""
     timeout_seconds: float = 1.8
@@ -157,12 +156,13 @@ def _parse(text):
             for retired in ("local_binary", "local_model_path"):
                 values.pop(retired, None)
         if section == "cleanup":
+            values.pop("style", None)
+            # Existing profiles could omit the model to disable online refinement.
+            values.setdefault("model", "")
             # Previously saved rules applied to local recognition only.
             values.setdefault("online_replacements", not bool(values.get("replacements")))
         if set(values) - {f.name for f in fields(cls)}:
             raise ValueError(f"Unknown option in {section}")
-        if section == "cleanup" and "style" not in values:
-            values["style"] = "thorough" if values.get("reasoning_effort") == "high" else "light"
         defaults = cls()
         for key, value in values.items():
             expected = getattr(defaults, key)
@@ -211,8 +211,6 @@ def validate(config):
         raise ValueError("Dictionary replacements must contain up to 200 text pairs")
     if len(s.vocabulary) > 4000:
         raise ValueError("Custom vocabulary must be at most 4000 characters")
-    if c.style not in ("light", "thorough", "email", "casual", "code"):
-        raise ValueError("Unknown cleanup style")
     if a.backend not in ("auto", "hyprland", "portable"):
         raise ValueError("backend must be auto, hyprland, or portable")
     if config.desktop.update_channel not in ("stable", "nightly"):

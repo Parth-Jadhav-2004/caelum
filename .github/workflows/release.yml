@@ -34,7 +34,6 @@ jobs:
     with:
       rc_number: ${{ needs.identity.outputs.rc }}
   checks:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
     uses: ./.github/workflows/ci.yml
   package:
     name: Package ${{ matrix.target }}

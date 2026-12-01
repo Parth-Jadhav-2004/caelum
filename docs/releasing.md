@@ -14,7 +14,7 @@ Both channels use the same candidate package bytes. Development builds are Actio
 ## Build once
 
 1. Set the package version in npm, Python, Rust, Tauri, their lockfiles and the Arch recipe. Add a `## X.Y.Z` section to CHANGELOG.md describing changes since the previous stable. Both release bodies use this section.
-2. A push to dev or main builds a candidate. For a site-only commit, dispatch `gh workflow run release.yml --ref dev` (or `--ref main` for a candidate on stable) if packages are needed. Inspect the seven downloads and smoke evidence. Record the successful run ID, attempt and full source SHA. The candidate is eligible for seven days. Actions retains its artifacts for fourteen.
+2. A push to dev or main builds a candidate. For a site-only commit, dispatch `gh workflow run release.yml --ref dev` (or `--ref main` for a candidate on stable) if packages are needed. Inspect the seven downloads and smoke evidence. Record the successful run ID, attempt and full source SHA. A manual dispatch on a topic branch can exercise all seven package builds. Publication accepts only eligible builds from dev or main. The candidate is eligible for seven days. Actions retains its artifacts for fourteen.
 3. Read `rc_number` from the assembled `candidate.json`. At build time the workflow chooses the next number above the existing RC tags for this base version, starting at 1. All native packages embed this number and the build run/attempt. Two unpublished builds can have the same number. Publish one, then build a fresh candidate for the next number. A different build cannot replace an existing RC tag.
 
 ## Publish a selected RC

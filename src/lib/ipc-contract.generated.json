@@ -155,9 +155,6 @@
               "cleanup": {
                 "type": "object",
                 "properties": {
-                  "style": {
-                    "type": "string"
-                  },
                   "replacements": {
                     "type": "object",
                     "additionalProperties": {
@@ -187,7 +184,6 @@
                   }
                 },
                 "required": [
-                  "style",
                   "replacements",
                   "base_url",
                   "key_env",
@@ -837,9 +833,6 @@
               "cleanup": {
                 "type": "object",
                 "properties": {
-                  "style": {
-                    "type": "string"
-                  },
                   "replacements": {
                     "type": "object",
                     "additionalProperties": {

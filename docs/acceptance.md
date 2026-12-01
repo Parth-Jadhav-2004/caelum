@@ -59,11 +59,9 @@ non-text clipboard formats are outside the fixture's preservation guarantee.
 The normal test suite isolates XDG config/data/runtime directories and does not
 use real provider credentials or microphone capture.
 
-## Local refactor verification
+## Package smoke tests
 
-See docs/verification.md for the checks actually run for this working tree. The
-four opt-in native tests are deliberately not inferred from the headless window
-smoke test. Smoke scripts for extracted packages are available:
+Use a disposable profile for package smoke tests. The release workflow attaches per-distribution screenshots and build evidence. Historical results belong with their release or candidate run. The [0.4.1 qualification record](https://github.com/Parth-Jadhav-2004/caelum/blob/v0.4.1-rc.1/docs/qualification-0.4.1.md) documents the scope of that release.
 
 ```sh
 /usr/bin/python3 scripts/smoke_package.py /tmp/extracted-package

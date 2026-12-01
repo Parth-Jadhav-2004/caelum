@@ -1,12 +1,6 @@
-# Repeatable Phase 1 benchmark
+# Benchmark dictation
 
-## Current evidence
-
-Regression tests use deterministic fake providers. Native integration tests verify overlay protocol settings, compact geometry, focus preservation, reversible bindings, actual microphone cancellation without upload, and visible paste into a disposable GTK entry.
-
-The Dictionary benchmark measured live Groq recognition and refinement and local Parakeet and Whisper recognition on synthetic clips, with vocabulary on and off. It also scored exact spelling, unwanted substitutions and code layout. Timing ended when text was ready. Release-to-visible-output latency and live OpenAI accuracy remain unmeasured. [Dictionary results and reproduction steps](dictionary-plan.md#1-recognition-and-refinement-baseline)
-
-The native HUD test observed roughly 20–22 ms from a warm IPC event to a correctly sized mapped surface in local runs. This excludes native hotkey delivery, microphone initialization, actual first-pixel observation, and cold process startup. It does not establish the specification's complete key-down-to-first-visible-frame criterion.
+Use `python scripts/make-dictionary-corpus.py /tmp/dictionary-clips` for a reproducible synthetic corpus, or prepare consented recordings. Compare the same clips and model twice, with and without vocabulary hints. Score exact spellings and unintended substitutions separately from latency. Online runs send recordings to the configured provider.
 
 ## Prepare a consented corpus
 

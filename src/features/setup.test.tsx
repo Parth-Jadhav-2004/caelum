@@ -116,6 +116,7 @@ it("uses a renamed credential and excludes pending keys no longer in the configu
   await userEvent.click(
     screen.getByRole("button", { name: "Use another service" }),
   );
+  await userEvent.clear(screen.getByLabelText("Online cleanup model"));
   await userEvent.clear(screen.getByLabelText("Key name"));
   await userEvent.type(screen.getByLabelText("Key name"), "SPEECH_KEY");
   await userEvent.keyboard("{Escape}");

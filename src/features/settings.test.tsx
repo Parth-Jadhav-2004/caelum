@@ -470,7 +470,7 @@ it("preserves cloud preferences while editing offline transcription settings", a
   const config = {
     ...testConfig,
     stt: { ...testConfig.stt, engine: "local", local_model: "parakeet-110m" },
-    cleanup: { ...testConfig.cleanup, model: "cloud-cleanup", style: "code" },
+    cleanup: { ...testConfig.cleanup, model: "cloud-cleanup" },
   };
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -488,7 +488,7 @@ it("preserves cloud preferences while editing offline transcription settings", a
   }));
 });
 
-it("opens Styles from online transcription settings", async () => {
+it("opens the cleanup provider settings from online transcription", async () => {
   useApp.setState({ settingsGroup: "Transcription" });
   const change = vi.fn();
   render(
@@ -498,8 +498,8 @@ it("opens Styles from online transcription settings", async () => {
       </TooltipProvider>
     </QueryClientProvider>,
   );
-  await userEvent.click(screen.getByRole("button", { name: "Open Styles" }));
-  expect(useApp.getState().page).toBe("styles");
+  await userEvent.click(screen.getByRole("button", { name: "Provider settings" }));
+  expect(screen.getByRole("heading", { name: "Online text cleanup" })).toBeVisible();
   expect(change).not.toHaveBeenCalled();
 });
 

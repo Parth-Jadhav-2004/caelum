@@ -1,17 +1,24 @@
-from caelum.config import Config, load, save
-from caelum.quality import cleanup_prompt
+from caelum.config import load, save
 
 
-def test_new_settings_roundtrip_and_legacy_style(tmp_path):
-    config = Config()
-    config.stt.vocabulary = "Acme, Zoë\nPostgreSQL"
-    config.cleanup.style = "email"
+def test_new_online_profile_and_legacy_cleanup_settings(tmp_path):
     path = tmp_path / "config.toml"
+    config = load(path)
+    assert config.cleanup.model == "openai/gpt-oss-20b"
+    config.stt.vocabulary = "Acme, Zoë\nPostgreSQL"
     save(config, path)
     assert load(path) == config
-    path.write_text('[cleanup]\nreasoning_effort = "high"\n')
-    assert load(path).cleanup.style == "thorough"
-    assert len({cleanup_prompt(style) for style in ("light", "thorough", "email", "casual", "code")}) == 5
+
+    path.write_text('[cleanup]\nstyle = "email"\nmodel = "my-editor"\nreasoning_effort = "high"\n')
+    migrated = load(path)
+    assert migrated.cleanup.model == "my-editor"
+    assert migrated.cleanup.reasoning_effort == "high"
+    save(migrated, path)
+    assert "style =" not in path.read_text()
+
+    for old in ('[cleanup]\nstyle = "light"\nmodel = ""', '[stt]\nlanguage = "en"'):
+        path.write_text(old)
+        assert load(path).cleanup.model == ""
 
 
 def test_retired_preview_options_are_ignored_without_execution(tmp_path):

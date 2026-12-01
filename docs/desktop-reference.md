@@ -97,9 +97,9 @@ click-through layer-shell contract. `python/caelum/hud.py` is intentionally reta
 as a separate GTK4 layer-shell helper; it is the only GTK4 UI. It never becomes a
 competing main window. GNOME and other compositors without layer-shell use portable
 notifications rather than a falsely equivalent overlay. Native Hyprland integration
-requires the existing Lua-capable compositor API. Other Linux desktops use manual paste.
+requires the existing Lua-capable compositor API. Portable Linux uses accessibility insertion where the field supports it, with manual copy available on Home.
 
-Read [migration mapping](migration.md), [architecture](architecture.md),
+Read [architecture](architecture.md),
 [Linux prerequisites](linux.md), and [acceptance checks](acceptance.md).
 Hardware recording, real provider uploads, desktop permissions, tray behavior,
 suspend/lock, and installation on each distribution require host acceptance testing.
@@ -107,18 +107,7 @@ Do not interpret passing mocked tests as production certification.
 
 ## Appearance
 
-Settings → General → Theme → **Color theme** selects T3 Code (the default), T3 Chat,
-Grove, Ocean, Ember, Iris, or the original Caelum mint. **Appearance** separately
-selects dark, light, or system mode. Preferences are saved in the existing TOML
-file as `desktop.color_theme` and `desktop.theme`; old configuration files remain
-valid. These palettes style the main window; the native layer-shell recording
-HUD and system window decorations retain their separate styling.
-
-T3 palettes are imported from a pinned, MIT-licensed upstream version; see
-[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). The
-[T3 Code comparison and public-release report](t3code-comparison.md) records
-source references, actual release assets, implementation changes, and remaining
-qualification work. A [release note template](release-template.md) is included.
+Choose light, dark or system mode in **Settings → Appearance**. Caelum maps legacy palette settings to the current theme while preserving the saved light or dark preference. The native recording overlay uses its own styling.
 
 ## Reliability and release workflow
 
@@ -135,7 +124,7 @@ metadata, and corresponding MPL-2.0 crate sources under
 installation on that interpreter until the dependency is updated. Development
 uses `.python-version` (3.14); native packages use their target system Python.
 
-## Vocabulary, offline transcription, and cleanup styles
+## Dictionary and automatic formatting
 
 Dictionary saves up to 4,000 characters of vocabulary. Online transcription sends
 that text to the speech provider as a prompt. Local Whisper uses an initial
@@ -145,11 +134,16 @@ on Home and in History details previews a phrase such as “sea lum” → “Ca
 Caelum applies saved replacements on device after local or online cleanup.
 Existing saved rules keep their local-only scope until you enable **Use replacements
 for online dictation** in Dictionary.
-The **Styles** page offers Off, Light, Thorough, Email, Casual, and Code for
-online dictation, with examples. Enabled styles retain the
-existing conservative validation and fall back to raw text on failure.
 
-With **Light** or **Thorough** online cleanup, say a heading and at least two
+Online refinement uses one editing policy for clear grammar mistakes, paragraphs,
+dictated email structure, casual wording, lists and technical text. A fresh
+online profile uses the Groq cleanup model with the same key as transcription.
+Clear the cleanup model to skip this request. Existing profiles keep their
+provider, model and reasoning effort, including a disabled or omitted cleanup
+model. Old style selections are ignored. If refinement fails validation or times
+out, Caelum delivers the transcription with any explicit formatting commands.
+
+With online refinement enabled, say a heading and at least two
 items, or use clear cues such as “first … second …”. For example, “shopping
 list first rice second onion third oil” pastes as:
 
@@ -164,7 +158,7 @@ Shopping list:
 Unordered items, such as a few issues you found, use `- ` bullets. Ordinary
 sentences stay prose. This formatting needs no separate setting. With cleanup
 off, online transcription does not infer lists. Local dictation uses built-in
-rules for clearly enumerated English lists without a text model or a style setting. You can also say
+rules for clearly enumerated English lists without a text model. You can also say
 “new line”, “new paragraph”, or “bullet point” as separate phrases. For
 example, “Notes. New paragraph. Bullet point. Rice.” produces a blank line
 after “Notes.” followed by `- Rice.`. Commands must stand alone in the
@@ -272,5 +266,4 @@ GTK4/GI and desktop helpers are host prerequisites for the optional native HUD.
 It is not yet part of signed automated promotion. Clean-VM qualification and
 package-size comparisons remain mandatory before release.
 
-See [local model measurements](local-models-benchmark.md) and the
-[release qualification checklist](local-models-release-checklist.md).
+Use the [benchmark procedure](benchmarks.md) for model measurements and the [desktop acceptance checklist](acceptance.md) for release testing.
