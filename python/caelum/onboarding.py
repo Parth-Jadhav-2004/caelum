@@ -42,12 +42,15 @@ def privacy(config):
     return prefix + " Regular dictations" + PRIVACY.split("Regular dictations", 1)[1]
 
 
-def setup_fingerprint(config):
+def setup_fingerprint(config, *, legacy_reduced_motion=None):
+    app = asdict(config.app)
+    if legacy_reduced_motion is not None:
+        app["reduced_motion"] = legacy_reduced_motion
     cleanup = asdict(config.cleanup)
     # A delivery preference does not invalidate provider or microphone checks.
     cleanup.pop("online_replacements")
     return hashlib.sha256(json.dumps({
-        "app": asdict(config.app), "stt": asdict(config.stt), "cleanup": cleanup,
+        "app": app, "stt": asdict(config.stt), "cleanup": cleanup,
     }, sort_keys=True).encode()).hexdigest()
 
 
@@ -57,6 +60,13 @@ class Progress:
     complete: bool = False
     checks: list = field(default_factory=list)
     fingerprint: str = ""
+
+    def matches_settings(self, config):
+        # RC1 and earlier hashed the motion switch along with the settings being checked.
+        return bool(self.fingerprint) and any(
+            self.fingerprint == setup_fingerprint(config, legacy_reduced_motion=value)
+            for value in (None, False, True)
+        )
 
     @classmethod
     def load(cls, config_path):
