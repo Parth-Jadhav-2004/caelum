@@ -97,9 +97,9 @@ click-through layer-shell contract. `python/caelum/hud.py` is intentionally reta
 as a separate GTK4 layer-shell helper; it is the only GTK4 UI. It never becomes a
 competing main window. GNOME and other compositors without layer-shell use portable
 notifications rather than a falsely equivalent overlay. Native Hyprland integration
-requires the existing Lua-capable compositor API. Other Linux desktops use manual paste.
+requires the existing Lua-capable compositor API. Portable Linux uses accessibility insertion where the field supports it, with manual copy available on Home.
 
-Read [migration mapping](migration.md), [architecture](architecture.md),
+Read [architecture](architecture.md),
 [Linux prerequisites](linux.md), and [acceptance checks](acceptance.md).
 Hardware recording, real provider uploads, desktop permissions, tray behavior,
 suspend/lock, and installation on each distribution require host acceptance testing.
@@ -107,18 +107,7 @@ Do not interpret passing mocked tests as production certification.
 
 ## Appearance
 
-Settings → General → Theme → **Color theme** selects T3 Code (the default), T3 Chat,
-Grove, Ocean, Ember, Iris, or the original Caelum mint. **Appearance** separately
-selects dark, light, or system mode. Preferences are saved in the existing TOML
-file as `desktop.color_theme` and `desktop.theme`; old configuration files remain
-valid. These palettes style the main window; the native layer-shell recording
-HUD and system window decorations retain their separate styling.
-
-T3 palettes are imported from a pinned, MIT-licensed upstream version; see
-[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). The
-[T3 Code comparison and public-release report](t3code-comparison.md) records
-source references, actual release assets, implementation changes, and remaining
-qualification work. A [release note template](release-template.md) is included.
+Choose light, dark or system mode in **Settings → Appearance**. Caelum maps legacy palette settings to the current theme while preserving the saved light or dark preference. The native recording overlay uses its own styling.
 
 ## Reliability and release workflow
 
@@ -277,5 +266,4 @@ GTK4/GI and desktop helpers are host prerequisites for the optional native HUD.
 It is not yet part of signed automated promotion. Clean-VM qualification and
 package-size comparisons remain mandatory before release.
 
-See [local model measurements](local-models-benchmark.md) and the
-[release qualification checklist](local-models-release-checklist.md).
+Use the [benchmark procedure](benchmarks.md) for model measurements and the [desktop acceptance checklist](acceptance.md) for release testing.

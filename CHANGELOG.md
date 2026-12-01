@@ -169,7 +169,7 @@ libayatana-appindicator deprecation warning is nonfatal and may still appear.
 The headless WebKit smoke test uses a per-process DMA-BUF renderer workaround.
 Prolonged interactive use, GPU resize behavior, real microphone/provider flows,
 and clean installation on all distribution targets remain qualification tasks;
-see docs/verification.md and docs/acceptance.md for the tested scope.
+see the [archived verification record](https://github.com/Parth-Jadhav-2004/caelum/blob/v0.4.1-rc.1/docs/verification.md) for the tested scope.
 
 ## 0.3.9
 

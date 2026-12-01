@@ -1,0 +1,29 @@
+name: Installer downloads
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * *'
+permissions:
+  contents: read
+jobs:
+  count:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Summarize downloads by release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/download-counts.sh > downloads.json
+          {
+            jq -r '"## Installer downloads\n\nTotal: \(.total) as of \(.as_of)\n\n| Release | Channel | Downloads |\n| --- | --- | ---: |"' downloads.json
+            jq -r '.releases[] | "| \(.tag) | \(.channel) | \(.downloads) |"' downloads.json
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: download-counts
+          path: downloads.json
+          retention-days: 90

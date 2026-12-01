@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 
-def collect(root, destination):
+def collect(root, destination, target="x86_64-unknown-linux-gnu"):
     destination.mkdir(parents=True, exist_ok=True)
     records = []
 
@@ -47,11 +47,11 @@ def collect(root, destination):
             }
         )
 
-    lock = json.loads((root / "package-lock.json").read_text())
+    lock = json.loads((root / "package-lock.json").read_text(encoding="utf-8"))
     for name, package in lock["packages"].items():
         if not name or package.get("dev") or not (root / name).is_dir():
             continue
-        metadata = json.loads((root / name / "package.json").read_text())
+        metadata = json.loads((root / name / "package.json").read_text(encoding="utf-8"))
         add("npm", metadata["name"], metadata["version"], metadata.get("license"), root / name)
     cargo = shutil.which("cargo") or str(Path.home() / ".cargo/bin/cargo")
     metadata = json.loads(
@@ -61,7 +61,7 @@ def collect(root, destination):
                 "metadata",
                 "--locked",
                 "--format-version=1",
-                "--filter-platform=x86_64-unknown-linux-gnu",
+                f"--filter-platform={target}",
                 "--manifest-path",
                 str(root / "src-tauri/Cargo.toml"),
             ],
