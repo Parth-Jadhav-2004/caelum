@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { Status } from "@/lib/ipc";
 export type Page =
-  "dictionary" | "home" | "statistics" | "history" | "settings" | "setup" | "styles";
+  "dictionary" | "home" | "statistics" | "history" | "settings" | "setup";
 interface AppState {
   page: Page;
   settingsGroup: string;

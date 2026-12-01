@@ -36,12 +36,10 @@ concurrency = 2
 [cleanup]
 online_replacements = true # Apply saved rules on device after online dictation too
 replacements = {} # e.g. { "sea lum" = "Caelum" }
-style = "light" # light, thorough, email, casual, code; model="" disables cleanup
-# Free single-key default: raw transcription until refinement is benchmarked.
-# Opt in to Groq refinement with model = "openai/gpt-oss-20b".
+# Online refinement runs automatically. Set model = "" for transcription only.
 base_url = "https://api.groq.com/openai/v1"
 key_env = "GROQ_API_KEY"
-model = ""
+model = "openai/gpt-oss-20b"
 reasoning_effort = "" # omit for custom providers unless supported
 timeout_seconds = 1.8
 

@@ -928,6 +928,21 @@ export function Setup({
                 />
               </div>
             ))}
+            <div className="space-y-2">
+              <Label htmlFor="setup-cleanup-model">Online cleanup model</Label>
+              <Input
+                id="setup-cleanup-model"
+                aria-describedby="setup-cleanup-help"
+                value={config.cleanup.model}
+                onChange={(event) => {
+                  const model = event.target.value;
+                  void action(() => commit({ ...config, cleanup: { ...config.cleanup, model } }));
+                }}
+              />
+              <p id="setup-cleanup-help" className="text-meta text-muted-foreground">
+                Clear this field to skip sending transcripts to {config.cleanup.base_url}.
+              </p>
+            </div>
             <Button variant="ghost" onClick={() => setRemove(true)}>
               Remove saved key
             </Button>

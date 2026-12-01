@@ -17,7 +17,6 @@ import {
   ChartNoAxesColumn,
   Settings as SettingsIcon,
   BookOpen,
-  Wand2,
 } from "lucide-react";
 import { CorrectionSettings } from "@/lib/correction-settings";
 import { useEngine } from "@/hooks/use-engine";
@@ -54,9 +53,6 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { toast } from "sonner";
 import { Dashboard, Statistics } from "@/features/dashboard";
-const Styles = lazy(() =>
-  import("@/features/styles").then((m) => ({ default: m.Styles })),
-);
 const Settings = lazy(() =>
   import("@/features/settings").then((m) => ({ default: m.Settings })),
 );
@@ -70,7 +66,6 @@ const pages = [
   { id: "home", title: "Home", icon: Home },
   { id: "history", title: "History", icon: Clock3 },
   { id: "dictionary", title: "Dictionary", icon: BookOpen },
-  { id: "styles", title: "Styles", icon: Wand2 },
   { id: "statistics", title: "Insights", icon: ChartNoAxesColumn },
   { id: "settings", title: "Settings", icon: SettingsIcon },
 ] as const;
@@ -515,7 +510,6 @@ export default function App() {
                       </CorrectionSettings.Provider>
                     )}
                     {page === "statistics" && <Statistics />}
-                    {page === "styles" && <Styles config={config} change={change} saveState={saveState} />}
                     {page === "dictionary" && (
                       <div className="space-y-8">
                         <h1 tabIndex={-1} className="text-title font-semibold">

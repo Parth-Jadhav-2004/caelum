@@ -483,8 +483,8 @@ export function Settings({
                       }}
                     />
                   </Row>
-                  <Row title="Online refinement" detail="Choose how to format online dictations.">
-                    <Button variant="outline" onClick={() => navigate("styles")}>Open Styles</Button>
+                  <Row title="Online refinement" detail="A cleanup model can correct grammar, format lists and preserve code. Leave its model field empty to turn it off.">
+                    <Button variant="outline" onClick={() => setGroup("Advanced")}>Provider settings</Button>
                   </Row>
                   <Row title="Connection" detail={connection || undefined}>
                     <div className="flex flex-wrap gap-2">

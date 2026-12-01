@@ -35,13 +35,14 @@ async def online_setup():
                 return
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(json.dumps({"data": [{"id": config.stt.model}]}).encode())
+            models = [{"id": provider.model} for provider in (config.stt, config.cleanup)]
+            self.wfile.write(json.dumps({"data": models}).encode())
 
     with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
         "APPDATA": folder, "LOCALAPPDATA": folder, "NO_PROXY": "127.0.0.1",
     }), ThreadingHTTPServer(("127.0.0.1", 0), Models) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        config.stt.base_url = f"http://127.0.0.1:{server.server_port}/v1"
+        config.stt.base_url = config.cleanup.base_url = f"http://127.0.0.1:{server.server_port}/v1"
         save(config, config_path())
         backend = Backend(config_path())
         try:

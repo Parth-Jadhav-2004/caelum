@@ -32,6 +32,7 @@ async def test_all_selected_models_must_validate(monkeypatch):
 
 async def test_transcription_only_validation(monkeypatch):
     config = Config()
+    config.cleanup.model = ""
     models = AsyncMock(return_value=[config.stt.model])
     monkeypatch.setattr("caelum.providers.Providers.models", models)
     await validate_providers(config)

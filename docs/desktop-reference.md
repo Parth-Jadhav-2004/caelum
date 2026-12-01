@@ -135,7 +135,7 @@ metadata, and corresponding MPL-2.0 crate sources under
 installation on that interpreter until the dependency is updated. Development
 uses `.python-version` (3.14); native packages use their target system Python.
 
-## Vocabulary, offline transcription, and cleanup styles
+## Dictionary and automatic formatting
 
 Dictionary saves up to 4,000 characters of vocabulary. Online transcription sends
 that text to the speech provider as a prompt. Local Whisper uses an initial
@@ -145,11 +145,16 @@ on Home and in History details previews a phrase such as “sea lum” → “Ca
 Caelum applies saved replacements on device after local or online cleanup.
 Existing saved rules keep their local-only scope until you enable **Use replacements
 for online dictation** in Dictionary.
-The **Styles** page offers Off, Light, Thorough, Email, Casual, and Code for
-online dictation, with examples. Enabled styles retain the
-existing conservative validation and fall back to raw text on failure.
 
-With **Light** or **Thorough** online cleanup, say a heading and at least two
+Online refinement uses one editing policy for clear grammar mistakes, paragraphs,
+dictated email structure, casual wording, lists and technical text. A fresh
+online profile uses the Groq cleanup model with the same key as transcription.
+Clear the cleanup model to skip this request. Existing profiles keep their
+provider, model and reasoning effort, including a disabled or omitted cleanup
+model. Old style selections are ignored. If refinement fails validation or times
+out, Caelum delivers the transcription with any explicit formatting commands.
+
+With online refinement enabled, say a heading and at least two
 items, or use clear cues such as “first … second …”. For example, “shopping
 list first rice second onion third oil” pastes as:
 
@@ -164,7 +169,7 @@ Shopping list:
 Unordered items, such as a few issues you found, use `- ` bullets. Ordinary
 sentences stay prose. This formatting needs no separate setting. With cleanup
 off, online transcription does not infer lists. Local dictation uses built-in
-rules for clearly enumerated English lists without a text model or a style setting. You can also say
+rules for clearly enumerated English lists without a text model. You can also say
 “new line”, “new paragraph”, or “bullet point” as separate phrases. For
 example, “Notes. New paragraph. Bullet point. Rice.” produces a blank line
 after “Notes.” followed by `- Rice.`. Commands must stand alone in the

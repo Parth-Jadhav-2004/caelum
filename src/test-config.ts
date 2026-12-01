@@ -34,9 +34,8 @@ export const testConfig: Config = {
   cleanup: {
     base_url: "https://api.groq.com/openai/v1",
     key_env: "GROQ_API_KEY",
-    model: "",
+    model: "openai/gpt-oss-20b",
     contributor_consent: "",
-    style: "light",
     online_replacements: true,
     replacements: {},
     reasoning_effort: "",
