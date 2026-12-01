@@ -372,6 +372,34 @@ def test_renderer_requires_one_focused_editable_field(monkeypatch, identities, e
     client.CreatePropertyCondition.assert_called_once_with(30008, True)
 
 
+async def test_focus_event_during_keyboard_lookup_stops_before_the_next_key(
+    bindings, clipboard, control, monkeypatch
+):
+    keyboard = bindings.keyboard
+    field = (42, 7)
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "Chrome_RenderWidgetHostHWND")
+    monkeypatch.setattr(desktop.win32api, "GetAsyncKeyState", lambda _: 0)
+    monkeypatch.setattr(keyboard, "focused_field", lambda **_: field)
+    sent = Mock(return_value=True)
+    monkeypatch.setattr(keyboard, "send_character", sent)
+    bindings.focus_changed(field)
+    target = await bindings.target()
+    await bindings.remember_field(target)
+    await bindings.keyboard_lookup
+
+    def snapshot(**_):
+        if sent.called:
+            # The renderer still reports the original field while the independent
+            # focus observer has already seen the second field.
+            bindings.focus_changed((42, 8))
+        return field
+
+    monkeypatch.setattr(keyboard, "focused_field", snapshot)
+    with pytest.raises(RuntimeError, match="stopped"):
+        await bindings.insert("!X", target, auto_copy=False)
+    sent.assert_called_once_with("!")
+
+
 @pytest.mark.parametrize("failure", ["field", "auto-advance", "window", "modifier", "newline", "tab", "blocked", "partial"])
 async def test_keyboard_stops_or_recovers(bindings, clipboard, control, monkeypatch, failure):
     from caelum import windows_input as keyboard
@@ -416,7 +444,7 @@ def test_legacy_dictionary_saves_unicode_in_utf8(tmp_path, monkeypatch):
     assert load(path).cleanup.replacements == {"cafe": "café", "read me": "README 日本語"}
 
 
-@pytest.mark.parametrize("change", ["none", "field", "clipboard", "owner", "modifier"])
+@pytest.mark.parametrize("change", ["none", "field", "focus-event", "clipboard", "owner", "modifier"])
 async def test_formatted_paste_is_one_gesture_after_focus_and_clipboard_checks(
     bindings, clipboard, control, monkeypatch, change
 ):
@@ -425,9 +453,15 @@ async def test_formatted_paste_is_one_gesture_after_focus_and_clipboard_checks(
     target = await bindings.target()
     monkeypatch.setattr(win32gui, "GetClassName", lambda _: "Chrome_RenderWidgetHostHWND")
     bindings.keyboard_lookup = asyncio.create_task(asyncio.sleep(0, result=((42,), False)))
-    monkeypatch.setattr(bindings.keyboard, "focused_field", Mock(side_effect=[
-        (42,), (99,) if change == "field" else (42,),
-    ]))
+    def focused_field(**_):
+        if clipboard.SetClipboardText.called:
+            if change == "focus-event":
+                bindings.focus_changed((99,))
+            elif change == "field":
+                return (99,)
+        return (42,)
+
+    monkeypatch.setattr(bindings.keyboard, "focused_field", focused_field)
     clipboard.GetClipboardOwner.return_value = 456 if change == "owner" else bindings.core.hud.window
     clipboard.GetClipboardSequenceNumber.side_effect = [17, 18, 19 if change == "clipboard" else 18]
     monkeypatch.setattr(desktop.win32api, "GetAsyncKeyState", lambda _: 0x8000 if change == "modifier" else 0)

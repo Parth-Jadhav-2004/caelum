@@ -61,7 +61,8 @@ async def test_real_browser_and_console_input(tmp_path, app, deliver_correction)
             document.title = "{marker}" + text.replaceAll("\\n", "|");
             if (text.endsWith("!")) document.getElementById("next").focus();
           }};
-          document.getElementById("next").oninput = () => document.title = "{marker}-spill";
+          document.getElementById("next").oninput = (event) =>
+            document.title = "{marker}-spill " + JSON.stringify([first.value ?? first.innerText, event.target.value]);
           requestAnimationFrame(() => document.title = "{marker}");
         </script>""", encoding="utf-8")
     result = tmp_path / "result"
@@ -142,8 +143,21 @@ async def test_real_browser_and_console_input(tmp_path, app, deliver_correction)
                 text += "|- First|- Second"
                 await wait_for(lambda: marker + "q" + text in win32gui.GetWindowText(hwnd))
             target = await capture()
-            with pytest.raises(RuntimeError, match="stopped"):
-                await binding.insert("!X", target, auto_copy=False)
+            try:
+                delivered = await binding.insert("!X", target, auto_copy=False)
+            except RuntimeError as exc:
+                assert "stopped" in str(exc)
+            else:
+                # SendInput queues keystrokes. Read the disposable page's receipt
+                # after Chrome handles them so a spill is distinguishable from a refusal.
+                if delivered:
+                    await wait_for(lambda: "!" in win32gui.GetWindowText(hwnd)
+                                   or marker + "-spill" in win32gui.GetWindowText(hwnd))
+                title = win32gui.GetWindowText(hwnd)
+                pytest.fail(f"Expected typing to stop after !: {delivered=}, "
+                            f"page={title if marker in title else 'unavailable'}, "
+                            f"field={await binding.keyboard_lookup if binding.keyboard_lookup else None}, "
+                            f"focus={binding.press_generation}/{binding.focus_generation}")
             await wait_for(lambda: marker + "q" + text + "!" in win32gui.GetWindowText(hwnd))
         else:
             await wait_for(lambda: result.exists() and result.read_text(encoding="utf-8") == text)

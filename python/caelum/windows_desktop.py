@@ -320,7 +320,9 @@ class Bindings:
             # both Win32 window handles stay unchanged.
             if not console and await asyncio.to_thread(self.keyboard.focused_field, top=target.top) != field:
                 break
-            if (target != focused_target() or any(win32api.GetAsyncKeyState(key) & 0x8000 for key in modifiers)
+            # A focus event can arrive while the UIA worker is returning its snapshot.
+            if (self.focus_generation != self.press_generation or target != focused_target()
+                    or any(win32api.GetAsyncKeyState(key) & 0x8000 for key in modifiers)
                     or not self.keyboard.send_character(character)):
                 break
             sent_any = True
@@ -343,11 +345,13 @@ class Bindings:
                 if not identity or target != focused_target() or self.press_generation != self.focus_generation:
                     return False
                 field, console = identity
-                return console or await asyncio.to_thread(self.keyboard.focused_field, top=target.top) == field
+                if not console and await asyncio.to_thread(self.keyboard.focused_field, top=target.top) != field:
+                    return False
+                return self.press_generation == self.focus_generation and target == focused_target()
 
             if await still_focused():
                 sequence = await self.copy_result(text, self.clipboard_sequence, for_paste=True)
-                if await still_focused() and target == focused_target():
+                if await still_focused():
                     # A competing writer can take ownership immediately after CloseClipboard.
                     with suppress(pywintypes.error):
                         if (win32clipboard.GetClipboardOwner() == self.core.hud.window
