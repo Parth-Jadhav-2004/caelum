@@ -3,7 +3,7 @@
 The React WebView is the only main application UI. Tauri owns the native window,
 single-instance activation, tray, native export dialog and the Python sidecar.
 Frontend code has no filesystem, shell or unrestricted process permissions.
-The [desktop style CSP assessment](desktop-style-csp.md) explains why the WebView still permits inline styles.
+The desktop WebView permits inline styles because toast, select and dialog components inject stylesheets. Keep scripts restricted to packaged assets. Test toast positioning and modal scroll locking on WebKitGTK and WebView2 before tightening the style policy.
 
 React commands use `src/lib/ipc.ts`; Python configuration types are generated
 from dataclasses. The Rust `backend` command forwards versioned, ID-correlated
@@ -33,7 +33,7 @@ compositor reload recovery remain in Python. Portable mode retains optional XDG
 GlobalShortcuts portal registration, manual recording/copy, and notifications.
 `hud.py` alone imports GTK4/GI and provides native layer-shell anchoring, no keyboard
 focus, empty input region, real energy feedback and terminal-state dwell. Helper
-failure cancels capture. See migration.md for the upstream Wayland constraints.
+failure cancels capture. See [Linux desktop integration](linux.md) for compositor and portal requirements.
 
 The desktop tray is implemented in Tauri. Closing hides only if a tray was created
 and a StatusNotifierWatcher is present. If that watcher disappears the main window

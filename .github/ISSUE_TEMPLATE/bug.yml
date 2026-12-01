@@ -10,7 +10,7 @@ body:
       label: Release channel
       options:
         - Stable (Latest)
-        - Testing (release candidate)
+        - Nightly (release candidate)
         - Development artifact
         - Source checkout / unsure
     validations:
@@ -31,7 +31,7 @@ body:
   - type: input
     id: environment
     attributes:
-      label: Distro/version, desktop/compositor, Wayland or X11
+      label: Operating system and version (on Linux, include desktop and Wayland or X11)
     validations:
       required: true
   - type: textarea

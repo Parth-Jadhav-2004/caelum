@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 
-def collect(root, destination):
+def collect(root, destination, target="x86_64-unknown-linux-gnu"):
     destination.mkdir(parents=True, exist_ok=True)
     records = []
 
@@ -61,7 +61,7 @@ def collect(root, destination):
                 "metadata",
                 "--locked",
                 "--format-version=1",
-                "--filter-platform=x86_64-unknown-linux-gnu",
+                f"--filter-platform={target}",
                 "--manifest-path",
                 str(root / "src-tauri/Cargo.toml"),
             ],

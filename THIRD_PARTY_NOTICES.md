@@ -15,13 +15,17 @@ from `@fontsource-variable/inter` 5.3.0 for headings and body text. The OFL
 permits embedding and redistribution with the copyright notice and license;
 both are published alongside the font in [`website/fonts/OFL.txt`](website/fonts/OFL.txt).
 
+## Website type and icons
+
+The website redistributes Newsreader under the [SIL Open Font License](website/fonts/Newsreader-LICENSE.txt) and the GitHub mark from Octicons under its [MIT license](website/media/octicons-LICENSE.txt). Both notices ship beside the respective assets.
+
 ## Optional local speech runtimes and models
 
 Native packages include sherpa-onnx by default. Python extras and the optional
 Whisper component use these runtimes:
 
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx): Apache-2.0.
-- [ONNX Runtime](https://github.com/microsoft/onnxruntime): MIT.
+- [ONNX Runtime](https://onnxruntime.ai/docs/): MIT.
 - [faster-whisper](https://github.com/SYSTRAN/faster-whisper): MIT.
 - [CTranslate2](https://github.com/OpenNMT/CTranslate2): MIT.
 
@@ -65,3 +69,7 @@ is included verbatim in `python/caelum/data/Silero-LICENSE.txt` and the Python w
 user-space wheels into a separate environment. The base app does not redistribute
 those GPU binaries. Their upstream licenses and notices accompany the installed
 wheels; exact versions and wheel digests are in `python/caelum/data/nvidia-cu12.txt`.
+
+## Windows WebView2 loader
+
+The Windows desktop uses the MIT-licensed webview2-rs bindings and Microsoft's WebView2 SDK loader. The installer includes the bindings' upstream licenses and the SDK license and notices in `engine/licenses/third-party/cargo/`. Python dependency notices accompany the bundled wheels in `engine/Lib/site-packages/`.
