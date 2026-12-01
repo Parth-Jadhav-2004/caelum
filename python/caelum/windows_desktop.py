@@ -347,9 +347,12 @@ class Bindings:
 
             if await still_focused():
                 sequence = await self.copy_result(text, self.clipboard_sequence, for_paste=True)
-                if (await still_focused() and target == focused_target()
-                        and win32clipboard.GetClipboardSequenceNumber() == sequence):
-                    return self.keyboard.paste_shortcut()
+                if await still_focused() and target == focused_target():
+                    # A competing writer can take ownership immediately after CloseClipboard.
+                    with suppress(pywintypes.error):
+                        if (win32clipboard.GetClipboardOwner() == self.core.hud.window
+                                and win32clipboard.GetClipboardSequenceNumber() == sequence):
+                            return self.keyboard.paste_shortcut()
                 return False
         if auto_copy:
             await self.copy_result(text, self.clipboard_sequence)
@@ -376,10 +379,11 @@ class Bindings:
                     raise RuntimeError("Clipboard changed or unavailable")
                 win32clipboard.EmptyClipboard()
                 win32clipboard.SetClipboardText(text, win32con.CF_UNICODETEXT)
-                if for_paste:
-                    return win32clipboard.GetClipboardSequenceNumber()
             finally:
                 win32clipboard.CloseClipboard()
+            if for_paste:
+                # Closing the write can publish additional synthesized clipboard formats.
+                return win32clipboard.GetClipboardSequenceNumber()
         except pywintypes.error:
             raise RuntimeError("Clipboard unavailable") from None
 

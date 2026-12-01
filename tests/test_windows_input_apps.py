@@ -15,6 +15,7 @@ if sys.platform != "win32":
     pytest.skip("Windows desktop adapter", allow_module_level=True)
 
 import win32api
+import win32clipboard
 import win32con
 import win32gui
 from caelum.config import App
@@ -131,7 +132,13 @@ async def test_real_browser_and_console_input(tmp_path, app, deliver_correction)
             if app == "edge":
                 target = await capture()
                 bullets = "\n- First\n- Second"
-                assert await binding.insert(bullets, target, auto_copy=False, paste_formatted=True)
+                inserted = await binding.insert(bullets, target, auto_copy=False, paste_formatted=True)
+                assert inserted, {
+                    "captured_field": await binding.keyboard_lookup if binding.keyboard_lookup else None,
+                    "foreground_matches": active_window() == hwnd,
+                    "focus_generations": (binding.press_generation, binding.focus_generation),
+                    "clipboard_changed": binding.clipboard_sequence != win32clipboard.GetClipboardSequenceNumber(),
+                }
                 text += "|- First|- Second"
                 await wait_for(lambda: marker + "q" + text in win32gui.GetWindowText(hwnd))
             target = await capture()

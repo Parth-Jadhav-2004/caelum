@@ -198,6 +198,9 @@ def check_private_clipboard():
                         assert clip.GetClipboardData(win32con.CF_UNICODETEXT) == TEXT
                     finally:
                         clip.CloseClipboard()
+            published = asyncio.run(bindings.copy_result("- One\n- Two", for_paste=True))
+            assert clip.GetClipboardOwner() == window
+            assert published == clip.GetClipboardSequenceNumber()
     finally:
         win32gui.DestroyWindow(window)
 
@@ -413,7 +416,7 @@ def test_legacy_dictionary_saves_unicode_in_utf8(tmp_path, monkeypatch):
     assert load(path).cleanup.replacements == {"cafe": "café", "read me": "README 日本語"}
 
 
-@pytest.mark.parametrize("change", ["none", "field", "clipboard", "modifier"])
+@pytest.mark.parametrize("change", ["none", "field", "clipboard", "owner", "modifier"])
 async def test_formatted_paste_is_one_gesture_after_focus_and_clipboard_checks(
     bindings, clipboard, control, monkeypatch, change
 ):
@@ -425,6 +428,7 @@ async def test_formatted_paste_is_one_gesture_after_focus_and_clipboard_checks(
     monkeypatch.setattr(bindings.keyboard, "focused_field", Mock(side_effect=[
         (42,), (99,) if change == "field" else (42,),
     ]))
+    clipboard.GetClipboardOwner.return_value = 456 if change == "owner" else bindings.core.hud.window
     clipboard.GetClipboardSequenceNumber.side_effect = [17, 18, 19 if change == "clipboard" else 18]
     monkeypatch.setattr(desktop.win32api, "GetAsyncKeyState", lambda _: 0x8000 if change == "modifier" else 0)
     events = []
@@ -437,4 +441,5 @@ async def test_formatted_paste_is_one_gesture_after_focus_and_clipboard_checks(
     words = "- One\n- Two"
     assert await bindings.insert(words, target, auto_copy=False, paste_formatted=True) is (change == "none")
     clipboard.SetClipboardText.assert_called_once_with(words, win32con.CF_UNICODETEXT)
+    clipboard.assert_has_calls([call.CloseClipboard(), call.GetClipboardSequenceNumber()])
     assert events == ([(0x11, 0), (0x56, 0), (0x56, 2), (0x11, 2)] if change == "none" else [])
