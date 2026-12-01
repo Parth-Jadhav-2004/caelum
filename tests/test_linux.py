@@ -34,7 +34,7 @@ async def test_paste_is_addressed_and_terminal_aware(monkeypatch):
     assert command.call_args.args == (
         "hyprctl",
         "dispatch",
-        'hl.dsp.send_key_state({mods="SHIFT",key="Insert",state="up",window="address:0xabc"})',
+        'hl.dsp.send_key_state({mods="CTRL SHIFT",key="V",state="up",window="address:0xabc"})',
     )
 
 
@@ -132,3 +132,27 @@ async def test_toggle_shortcut_starts_on_press_and_ignores_release(monkeypatch):
     assert 'send("stop")' not in code
     assert 'if c.held then return end' in code
     assert 'if c.held then c.held=false;  end' in code
+
+
+async def test_formatted_paste_disabled_with_automatic_copy(monkeypatch):
+    from caelum import linux
+
+    clipboard = AsyncMock()
+    keyboard = AsyncMock()
+    monkeypatch.setattr("caelum.portable.copy_private_result", clipboard)
+    monkeypatch.setattr(linux, "command", keyboard)
+    target = linux.Target("0xabc", 42, 0, "", terminal=True)
+    text = "- First\n- Second"
+    assert not await insert(text, target, auto_copy=True, paste_formatted=False)
+    clipboard.assert_awaited_once_with(text)
+    keyboard.assert_not_awaited()
+
+
+@pytest.mark.parametrize(("text", "allowed"), [
+    ("- One\r\n- Two", True), ("One\tTwo", True), ("One line", False),
+    ("one\n\x1b[201~two", False), ("one\rtwo\n", False), ("\n\t", False),
+])
+def test_formatted_paste_text(text, allowed):
+    from caelum.keyboard_text import formatted_text
+
+    assert formatted_text(text) is allowed

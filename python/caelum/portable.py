@@ -13,7 +13,8 @@ from dbus_next.aio import MessageBus
 from dbus_next.errors import AuthError, DBusError, InvalidAddressError
 
 from .config import resolve_backend
-from .linux import Target, command
+from .launcher import APP_ID
+from .linux import Target, command, terminal_window
 
 PORTAL = "org.freedesktop.portal.Desktop"
 PATH = "/org/freedesktop/portal/desktop"
@@ -75,7 +76,40 @@ class Bindings:
         return await session_locked()
 
     async def target(self, address=None):
-        return Target("", -1, -1, "")
+        target = Target("", -1, -1, "")
+        if os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+            with suppress(OSError, RuntimeError, TimeoutError):
+                window = await command("xdotool", "getwindowfocus")
+                if window.isdecimal():
+                    target.address = window
+                    with suppress(OSError, RuntimeError, TimeoutError):
+                        pid = await command("xdotool", "getwindowpid", window)
+                        target.pid = int(pid) if pid.isdecimal() else -1
+                    app_id = await command("xdotool", "getwindowclassname", window)
+                    target.terminal = terminal_window(app_id)
+                    target.self_window = app_id.lower() in {APP_ID.lower(), "caelum-desktop", "caelum"}
+        return target
+
+    async def paste_formatted(self, text, target):
+        # Address the X11 window captured at shortcut press. XWayland cannot identify a native Wayland target.
+        if not target.address or os.environ.get("WAYLAND_DISPLAY"):
+            return False
+
+        async def still_focused():
+            return (await target.same_paste_field()
+                    and await command("xdotool", "getwindowfocus") == target.address)
+
+        try:
+            if not await still_focused():
+                return False
+            await copy_private_result(text)
+            if not await still_focused():
+                return False
+            chord = "ctrl+shift+v" if target.terminal else "ctrl+v"
+            await command("xdotool", "key", "--window", target.address, chord)
+            return True
+        except (OSError, RuntimeError, TimeoutError):
+            return False
 
     async def call(self, interface, member, signature="", body=None, path=PATH, destination=PORTAL):
         reply = await self.bus.call(
@@ -318,7 +352,7 @@ class HUD:
             "success": "Dictation inserted.",
             "unrefined": "Dictation inserted.",
             "saved": "Dictation saved. Open Caelum and choose Copy text, then paste where you want.",
-            "ready_to_copy": "Transcript ready. Choose Copy transcript in Caelum.",
+            "ready_to_copy": "Text wasn’t inserted. You can view the transcript on Home.",
             "error": "Dictation failed. Retry or cancel in Caelum.",
             "no_speech": "No speech detected.",
             "empty_result": "Cleanup removed all the dictated text.",

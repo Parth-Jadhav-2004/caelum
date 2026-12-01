@@ -8,3 +8,11 @@ def can_type_text(text):
         and not 0xD800 <= ord(ch) <= 0xDFFF and ch not in ("\u2028", "\u2029")
         for ch in text
     )
+
+
+def formatted_text(text):
+    """Only paste printable text with layout. Never forward embedded terminal controls."""
+    if not text.strip() or ("\n" not in text and "\t" not in text):
+        return False
+    printable = text.replace("\r\n", " ").replace("\n", " ").replace("\t", " ")
+    return can_type_text(printable)

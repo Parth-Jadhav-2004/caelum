@@ -159,13 +159,13 @@ async def test_in_app_clipboard_notice_survives_hud_changes(core, history, auto_
     if auto_copy:
         assert "copied to the clipboard" in status["notice"]
     else:
-        assert "Automatic copy is off" in status["notice"] and "Copy transcript" in status["notice"]
+        assert "wasn’t inserted" in status["notice"]
         assert "copied" not in status["notice"]
         core.bindings.copy_result.assert_not_awaited()
         await core.handle("copy")
         core.bindings.copy_result.assert_awaited_once_with("Private spoken words.")
         assert "copied to the clipboard" in (await core.handle("status"))["notice"]
-    assert "Ctrl+V" in status["notice"]
+    assert ("Ctrl+V" in status["notice"]) is auto_copy
     assert "spoken words" not in str(status)
     notify.assert_not_awaited()
 
@@ -749,4 +749,4 @@ async def test_dictionary_preserves_formatting_only_delivery(core):
     core.provider.stt = AsyncMock(return_value=Transcript("new line", []))
     core.bindings.insert = AsyncMock(return_value=True)
     await core.finalize(core.session)
-    core.bindings.insert.assert_awaited_once_with("\n", core.target, auto_copy=False)
+    core.bindings.insert.assert_awaited_once_with("\n", core.target, auto_copy=False, paste_formatted=False)

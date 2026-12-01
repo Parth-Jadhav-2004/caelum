@@ -44,6 +44,7 @@ export const testConfig: Config = {
   desktop: {
     history_enabled: true,
     auto_copy: false,
+    paste_formatted: true,
     update_channel: "stable",
     check_updates: true,
     theme: "dark",

@@ -330,17 +330,32 @@ class Bindings:
             raise RuntimeError("Windows typing stopped before the transcript was complete")
         return False
 
-    async def insert(self, text, target, *, auto_copy=True):
+    async def insert(self, text, target, *, auto_copy=True, paste_formatted=False):
         try:
             if replace_selection(text, target) or await self.type_into_field(text, target):
                 return True
         except pywintypes.error:
             pass  # The control closed, denied access or timed out.
+        if paste_formatted and self.keyboard_lookup is not None:
+            identity = await self.keyboard_lookup
+
+            async def still_focused():
+                if not identity or target != focused_target() or self.press_generation != self.focus_generation:
+                    return False
+                field, console = identity
+                return console or await asyncio.to_thread(self.keyboard.focused_field, top=target.top) == field
+
+            if await still_focused():
+                sequence = await self.copy_result(text, self.clipboard_sequence, for_paste=True)
+                if (await still_focused() and target == focused_target()
+                        and win32clipboard.GetClipboardSequenceNumber() == sequence):
+                    return self.keyboard.paste_shortcut()
+                return False
         if auto_copy:
             await self.copy_result(text, self.clipboard_sequence)
         return False
 
-    async def copy_result(self, text, expected_sequence=None):
+    async def copy_result(self, text, expected_sequence=None, *, for_paste=False):
         # Explicit Retry authorizes copying over the clipboard as it is now.
         if expected_sequence is None:
             expected_sequence = win32clipboard.GetClipboardSequenceNumber()
@@ -361,6 +376,8 @@ class Bindings:
                     raise RuntimeError("Clipboard changed or unavailable")
                 win32clipboard.EmptyClipboard()
                 win32clipboard.SetClipboardText(text, win32con.CF_UNICODETEXT)
+                if for_paste:
+                    return win32clipboard.GetClipboardSequenceNumber()
             finally:
                 win32clipboard.CloseClipboard()
         except pywintypes.error:

@@ -230,3 +230,33 @@ async def test_wayland_dashboard_preserves_transcript_for_copy(monkeypatch, clas
     target = await linux.target_at_press()
     await target.remember_field()
     assert not await linux.insert("Keep this transcript", target, auto_copy=False)
+
+
+@pytest.mark.parametrize("failure", ["none", "field-changed", "password", "window-changed", "no-permission"])
+async def test_hyprland_list_uses_one_paste_into_the_original_field(monkeypatch, failure):
+    from caelum import linux
+
+    field = fi.Field("bus", ":1.4", "/input", "/window")
+    target = linux.Target("0xabc", 42, 0, "", paste_field=field)
+    probe = fi.FieldProbe(paste_field=field)
+    current = {"address": target.address, "pid": target.pid}
+    if failure == "field-changed":
+        probe = fi.FieldProbe(paste_field=fi.Field("bus", ":1.4", "/other", "/window"))
+    elif failure == "password":
+        probe = fi.FieldProbe(blocked=True)
+    elif failure == "window-changed":
+        current["pid"] += 1
+    monkeypatch.setattr(fi, "probe_focused_field", AsyncMock(return_value=probe))
+    monkeypatch.setattr(linux, "hypr_json", AsyncMock(return_value=current))
+    command = AsyncMock(return_value="ok")
+    monkeypatch.setattr(linux, "command", command)
+    words = "- First\n- Second"
+    assert await linux.insert(words, target, auto_copy=False, paste_formatted=failure != "no-permission") is (
+        failure == "none"
+    )
+    if failure == "none":
+        assert command.await_args_list[0].kwargs["data"] == words.encode()
+        assert command.await_count == 3
+        assert all('mods="CTRL",key="V"' in call.args[-1] for call in command.await_args_list[1:])
+    else:
+        command.assert_not_awaited()

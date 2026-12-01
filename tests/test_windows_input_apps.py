@@ -56,8 +56,8 @@ async def test_real_browser_and_console_input(tmp_path, app, deliver_correction)
             if (document.activeElement === first) document.title = "{marker}-focused";
           }};
           first.oninput = () => {{
-            const text = first.value ?? first.textContent;
-            document.title = "{marker}" + text;
+            const text = first.value ?? first.innerText;
+            document.title = "{marker}" + text.replaceAll("\\n", "|");
             if (text.endsWith("!")) document.getElementById("next").focus();
           }};
           document.getElementById("next").oninput = () => document.title = "{marker}-spill";
@@ -128,6 +128,12 @@ async def test_real_browser_and_console_input(tmp_path, app, deliver_correction)
                           await binding.keyboard_lookup if binding.keyboard_lookup else None)
         if browser:
             await wait_for(lambda: marker + "q" + text in win32gui.GetWindowText(hwnd))
+            if app == "edge":
+                target = await capture()
+                bullets = "\n- First\n- Second"
+                assert await binding.insert(bullets, target, auto_copy=False, paste_formatted=True)
+                text += "|- First|- Second"
+                await wait_for(lambda: marker + "q" + text in win32gui.GetWindowText(hwnd))
             target = await capture()
             with pytest.raises(RuntimeError, match="stopped"):
                 await binding.insert("!X", target, auto_copy=False)

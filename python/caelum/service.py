@@ -438,7 +438,7 @@ async def serve(config, config_path=None):
         if not windows:
             print(
                 f"Caelum ready · {config.app.recording_mode} {config.app.hotkey} · Escape cancels"
-                if native else f"Caelum ready · {bindings.description} · manual paste",
+                if native else f"Caelum ready · {bindings.description}",
                 flush=True,
             )
         await stop.wait()

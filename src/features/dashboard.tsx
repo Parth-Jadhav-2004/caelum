@@ -93,6 +93,33 @@ export function DeviceSelect({
     </Select>
   );
 }
+function TranscriptText({ session }: { session: string }) {
+  const transcript = useQuery({
+    queryKey: ["undelivered-transcript", session],
+    queryFn: () => ipc("transcript.latest", { session }),
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  return (
+    <p className="whitespace-pre-wrap select-text">
+      {transcript.isError
+        ? "This transcript is no longer available."
+        : transcript.data?.text ?? "Loading transcript…"}
+    </p>
+  );
+}
+
+function UndeliveredTranscript({ session }: { session: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>View transcript</summary>
+      {open && <TranscriptText session={session} />}
+    </details>
+  );
+}
+
 export function Dashboard({ config }: { config: Config }) {
   const status = useApp((s) => s.status);
   const [busy, setBusy] = useState(false);
@@ -107,12 +134,9 @@ export function Dashboard({ config }: { config: Config }) {
     queryFn: () => ipc("summary", {}),
     refetchInterval: 5000,
   });
-  async function run(actionName: "start" | "stop" | "cancel" | "retry" | "copy") {
+  async function run(actionName: "start" | "stop" | "cancel" | "retry") {
     setBusy(true);
-    await action(
-      () => ipc("control", { action: actionName }),
-      actionName === "copy" ? "Transcript copied" : undefined,
-    );
+    await action(() => ipc("control", { action: actionName }));
     setBusy(false);
   }
   const nativeShortcut = status?.backend === "hyprland" || status?.backend === "windows";
@@ -145,7 +169,7 @@ export function Dashboard({ config }: { config: Config }) {
                 to dictate
               </>
             ) : (
-              "Record, finish, then copy your transcript"
+              "Record, finish, and return to your writing"
             )}
           </h1>
           {!nativeShortcut && (
@@ -234,14 +258,8 @@ export function Dashboard({ config }: { config: Config }) {
           {status?.finished_session && (
             <CorrectionAction key={status.finished_session} source={{ session: status.finished_session }} />
           )}
-          {status?.can_copy && (
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() => void run("copy")}
-            >
-              Copy transcript
-            </Button>
+          {status?.can_copy && status.finished_session && (
+            <UndeliveredTranscript key={status.finished_session} session={status.finished_session} />
           )}
           {status?.pending_audio && !processing && (
             <Button

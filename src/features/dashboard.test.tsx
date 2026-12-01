@@ -45,6 +45,7 @@ beforeEach(() => {
     page: "home",
   });
   vi.mocked(ipc).mockImplementation((async (method: string) => {
+    if (method === "transcript.latest") return { text: "- First\n- Second" };
     if (method === "models.list") return noModels;
     if (method === "devices") return [];
     if (method === "history") return [];
@@ -106,17 +107,19 @@ describe("recording controls", () => {
       screen.getByRole("button", { name: "Discard recording" }),
     ).toBeEnabled();
   });
-  it("offers explicit Copy when the finished transcript is only in memory", async () => {
+  it("offers the undelivered transcript on request without a Copy action", async () => {
     useApp.setState({
       status: {
-        running: true, state: "ready_to_copy", title: "Transcript ready",
-        detail: "Choose Copy transcript.", paused: false, can_copy: true,
+        running: true, state: "ready_to_copy", title: "Text wasn’t inserted",
+        detail: "The original input couldn’t accept the text.", paused: false,
+        can_copy: true, finished_session: "s1",
       },
     });
     mount(<Dashboard config={config} />);
-    expect(ipc).not.toHaveBeenCalledWith("control", { action: "copy" });
-    await userEvent.click(screen.getByRole("button", { name: "Copy transcript" }));
-    expect(ipc).toHaveBeenCalledWith("control", { action: "copy" });
+    expect(screen.queryByRole("button", { name: "Copy transcript" })).not.toBeInTheDocument();
+    expect(ipc).not.toHaveBeenCalledWith("transcript.latest", { session: "s1" });
+    await userEvent.click(screen.getByText("View transcript"));
+    expect(await screen.findByText("- First - Second")).toHaveTextContent("- First - Second");
   });
   it("uses only supplied microphone levels", () => {
     const { container } = render(<Waveform values={[0, 0.5, 1]} />);

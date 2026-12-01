@@ -1,6 +1,6 @@
 # Caelum
 
-Speak into a text field on Linux or Windows. Hold your shortcut, say a sentence, and release to insert it into your editor, browser, or terminal. When a field cannot accept direct input, choose **Copy transcript** on Home.
+Speak into a text field on Linux or Windows. Hold your shortcut, say a sentence, and release to insert it into your editor, browser, or terminal. Formatted lists can paste directly into supported browser and terminal inputs.
 
 [![Stable release](https://img.shields.io/github/v/release/Parth-Jadhav-2004/caelum)](https://github.com/Parth-Jadhav-2004/caelum/releases/latest)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)

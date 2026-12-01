@@ -75,6 +75,7 @@ class Cleanup:
 class Desktop:
     history_enabled: bool = True
     auto_copy: bool = False
+    paste_formatted: bool = True
     check_updates: bool = True
     update_channel: str = "stable"
     theme: str = "dark"

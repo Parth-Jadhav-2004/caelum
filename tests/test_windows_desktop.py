@@ -411,3 +411,30 @@ def test_legacy_dictionary_saves_unicode_in_utf8(tmp_path, monkeypatch):
     save(config, path)
     assert "README 日本語" in path.read_bytes().decode("utf-8")
     assert load(path).cleanup.replacements == {"cafe": "café", "read me": "README 日本語"}
+
+
+@pytest.mark.parametrize("change", ["none", "field", "clipboard", "modifier"])
+async def test_formatted_paste_is_one_gesture_after_focus_and_clipboard_checks(
+    bindings, clipboard, control, monkeypatch, change
+):
+    import asyncio
+
+    target = await bindings.target()
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "Chrome_RenderWidgetHostHWND")
+    bindings.keyboard_lookup = asyncio.create_task(asyncio.sleep(0, result=((42,), False)))
+    monkeypatch.setattr(bindings.keyboard, "focused_field", Mock(side_effect=[
+        (42,), (99,) if change == "field" else (42,),
+    ]))
+    clipboard.GetClipboardSequenceNumber.side_effect = [17, 18, 19 if change == "clipboard" else 18]
+    monkeypatch.setattr(desktop.win32api, "GetAsyncKeyState", lambda _: 0x8000 if change == "modifier" else 0)
+    events = []
+
+    def send(count, inputs, size):
+        events.extend((event.data.key.vk, event.data.key.flags) for event in inputs)
+        return count
+
+    monkeypatch.setattr(ctypes.windll.user32, "SendInput", send)
+    words = "- One\n- Two"
+    assert await bindings.insert(words, target, auto_copy=False, paste_formatted=True) is (change == "none")
+    clipboard.SetClipboardText.assert_called_once_with(words, win32con.CF_UNICODETEXT)
+    assert events == ([(0x11, 0), (0x56, 0), (0x56, 2), (0x11, 2)] if change == "none" else [])

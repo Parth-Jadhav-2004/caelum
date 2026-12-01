@@ -117,7 +117,6 @@ h2 {font-size:clamp(40px,5vw,74px);line-height:1.01}
 .faq-list :is(summary,.faq-trigger) span {position:relative;flex:0 0 34px;height:34px;border:1px solid #a8bbaf;border-radius:50%;transition:background .3s,color .3s}
 .faq-list :is(summary,.faq-trigger) span::before,.faq-list :is(summary,.faq-trigger) span::after {content:"";position:absolute;inset:50% auto auto 50%;width:12px;height:1.5px;background:currentColor;translate:-50% -50%}
 .faq-list :is(summary,.faq-trigger) span::after {rotate:90deg;transition:rotate .45s var(--ease)}
-.faq-list :is(summary,.faq-trigger):hover span {background:var(--mint)}
 .faq-list :is(details[open] summary,[aria-expanded=true]) span {color:white;background:var(--ink);border-color:var(--ink)}
 .faq-list :is(details[open] summary,[aria-expanded=true]) span::after {rotate:0deg}
 .faq-panel {display:grid;grid-template-rows:1fr;opacity:1;transition:grid-template-rows .54s cubic-bezier(.42,0,.22,1),opacity .42s ease}
