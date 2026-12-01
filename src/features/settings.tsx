@@ -11,6 +11,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import { KeyRound, FlaskConical, Check } from "lucide-react";
+import { localRuntimes } from "@/lib/config.generated";
 import { ipc, type Config } from "@/lib/ipc";
 import { formatShortcut, portalShortcutStatus } from "@/lib/shortcut";
 import { action, Heading, Confirm } from "@/components/common";
@@ -150,15 +151,14 @@ export function Settings({
   change,
   saveState,
   commit,
-  initialGroup = "General",
 }: {
   config: Config;
   change: (next: Config) => void;
   saveState: string;
   commit?: (next: Config) => Promise<void>;
-  initialGroup?: string;
 }) {
-  const [group, setLocalGroup] = useState(initialGroup);
+  const group = useApp((s) => s.settingsGroup);
+  const setGroup = useApp((s) => s.openSettings);
   const settingsContent = useRef<HTMLElement>(null);
   const previousGroup = useRef(group);
   useLayoutEffect(() => {
@@ -167,10 +167,6 @@ export function Settings({
     settingsContent.current?.focus({ preventScroll: true });
     settingsContent.current?.scrollIntoView({ block: "nearest" });
   }, [group]);
-  function setGroup(value: string) {
-    setLocalGroup(value);
-    useApp.setState({ settingsGroup: value });
-  }
   const navigate = useApp((s) => s.navigate);
   const running = useApp((s) => s.status?.running);
   const engine = useApp((s) => s.status?.engine);
@@ -711,7 +707,8 @@ export function Settings({
                 />
               }
             >
-              <UpdateSettings config={config} change={change} />
+              <UpdateSettings key={config.desktop.update_channel} config={config} change={change}
+                saving={saveState === "Saving…" || saveState.startsWith("Not saved")} />
             </Suspense>
           )}
           {group === "Advanced" && (
@@ -791,6 +788,15 @@ export function Settings({
     </div>
   );
 }
+function vocabularyHint(engine: string, model: string) {
+  if (engine === "online") return "Online speech sends your vocabulary to the transcription provider as a prompt.";
+  if (!model) return "Choose a local model to see its vocabulary support.";
+  switch (localRuntimes[model]) {
+    case "faster-whisper": return `${model} uses vocabulary as a Whisper initial prompt on this computer.`;
+    case "sherpa-transducer": return `${model} uses Parakeet hotwords on this computer. Punctuation is filtered and unsupported characters can cause a phrase to be skipped.`;
+    default: return `${model} transcribes without vocabulary hints.`;
+  }
+}
 export function Dictionary({
   config,
   change,
@@ -810,7 +816,8 @@ export function Dictionary({
   }
   return (
     <div className="space-y-4">
-      <p className="text-body text-muted-foreground">Names and words you use</p>
+      <p className="text-body text-muted-foreground">{vocabularyHint(config.stt.engine, config.stt.local_model)}</p>
+      {config.stt.fallback !== "none" && <p className="text-meta text-muted-foreground">Fallback · {vocabularyHint(config.stt.fallback, config.stt.local_model)}</p>}
       <form
         className="flex gap-3"
         onSubmit={(e) => {
@@ -850,8 +857,15 @@ export function Dictionary({
       </ul>
       <h2 className="pt-4 text-section font-medium">Replacements</h2>
       <p className="text-meta text-muted-foreground">
-        Applied when you use a local model.
+        Corrections run on this computer after transcription and cleanup. Leave the replacement empty to remove a phrase.
       </p>
+      <Row title="Use replacements for online dictation"
+        detail={config.cleanup.online_replacements
+          ? "All saved replacements apply to online and local results."
+          : "Your replacements currently apply only to local results. Turning this on also applies every saved rule to future online results."}>
+        <Switch aria-label="Use replacements for online dictation" checked={config.cleanup.online_replacements}
+          onCheckedChange={(online_replacements) => change({ ...config, cleanup: { ...config.cleanup, online_replacements } })} />
+      </Row>
       <form
         className="flex flex-wrap gap-3"
         onSubmit={(event) => {

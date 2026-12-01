@@ -49,12 +49,16 @@ def control(request, monkeypatch):
 
 @pytest.mark.parametrize("control", ["Edit", "RICHEDIT50W"], indirect=True)
 @pytest.mark.parametrize("auto_copy", [True, False])
-async def test_direct_insert_replaces_selection_without_opening_clipboard(bindings, clipboard, control, auto_copy):
+async def test_direct_insert_replaces_selection_without_opening_clipboard(
+    bindings, clipboard, control, auto_copy, deliver_correction,
+):
     target = await bindings.target()
     clipboard.GetClipboardSequenceNumber.return_value += 1  # Another app copied while dictating.
     win32gui.SendMessage(control, win32con.EM_SETSEL, 7, -1)
-    assert await bindings.insert(TEXT + "\nNext line", target, auto_copy=auto_copy)
-    assert win32gui.GetWindowText(control) == "before " + TEXT + "\r\nNext line"
+    delivered = await deliver_correction(TEXT + "\nupdate the Redmi", target, bindings,
+                                         auto_copy=auto_copy, engine="local")
+    assert delivered == "inserted"
+    assert win32gui.GetWindowText(control) == "before " + TEXT + "\r\nupdate the README"
     assert win32gui.SendMessage(control, win32con.EM_GETLINECOUNT, 0, 0) == 2
     assert clipboard.mock_calls == [call.GetClipboardSequenceNumber()]
     assert win32gui.SendMessage(control, win32con.EM_CANUNDO, 0, 0)
@@ -225,7 +229,7 @@ async def test_keyboard_delivery_preserves_clipboard(bindings, clipboard, contro
                               GetCurrentPropertyValue=lambda key: key == 30043,
                               GetRuntimeId=lambda: [42, 7])
     monkeypatch.setattr(win32gui, "GetClassName", lambda _: window_class)
-    monkeypatch.setattr(keyboard, "focused_field", lambda: keyboard.field_id(element))
+    monkeypatch.setattr(keyboard, "focused_field", lambda **_: keyboard.field_id(element))
     monkeypatch.setattr(desktop.win32api, "GetAsyncKeyState", lambda _: 0)
     events = []
 
@@ -245,16 +249,137 @@ async def test_keyboard_delivery_preserves_clipboard(bindings, clipboard, contro
     assert clipboard.mock_calls == [call.GetClipboardSequenceNumber()]
 
 
+@pytest.mark.parametrize("text_edit,readonly,password,enabled,accepted", [
+    (True, False, False, True, True), (False, False, False, True, False),
+    (True, True, False, True, False), (True, False, True, True, False),
+    (True, False, False, False, False),
+])
+def test_contenteditable_group_requires_editability(text_edit, readonly, password, enabled, accepted):
+    from caelum.windows_input import field_id
+
+    properties = {30149: text_edit, 30043: readonly, 30046: readonly}
+    group = SimpleNamespace(CurrentClassName="", CurrentControlType=50026, CurrentIsEnabled=enabled,
+                            CurrentIsPassword=password, GetCurrentPropertyValue=properties.get,
+                            GetRuntimeId=lambda: [42, 7])
+    assert field_id(group) == ((42, 7) if accepted else None)
+
+
+@pytest.mark.parametrize("active,readonly,expected", [(True, False, (42, 7)), (False, False, None),
+                                                       (True, True, None), (True, None, None)])
+def test_group_requires_a_writable_active_caret(active, readonly, expected):
+    from caelum import windows_input as keyboard
+
+    caret = Mock(GetAttributeValue=Mock(return_value=readonly))
+    pattern = Mock(GetCaretRange=Mock(return_value=(active, caret)))
+    element = SimpleNamespace(CurrentClassName="", CurrentControlType=50026, CurrentIsEnabled=True,
+                              CurrentIsPassword=False, CurrentHasKeyboardFocus=True,
+                              GetCurrentPropertyValue=lambda key: key == 30119,
+                              GetCurrentPattern=lambda _: Mock(QueryInterface=Mock(return_value=pattern)),
+                              GetRuntimeId=lambda: [42, 7])
+    assert keyboard.field_id(element) == expected
+
+
+@pytest.mark.parametrize("second_id,expected", [((42, 7), (42, 7)), ((42, 8), None)])
+async def test_gecko_caret_can_appear_after_focus_only_in_original_group(monkeypatch, second_id, expected):
+    import asyncio
+
+    from caelum import windows_input as keyboard
+
+    def group(identity):
+        return SimpleNamespace(CurrentIsPassword=False, CurrentIsEnabled=True, CurrentClassName="",
+                               CurrentControlType=50026, GetRuntimeId=lambda: identity)
+
+    client = Mock(GetFocusedElement=Mock(side_effect=[group((42, 7)), group(second_id)]))
+    monkeypatch.setattr(keyboard, "CreateObject", lambda *args, **kwargs: client)
+    monkeypatch.setattr(keyboard, "automation_types", Mock())
+    monkeypatch.setattr(keyboard, "field_id", Mock(side_effect=[None, second_id]))
+    monkeypatch.setattr(win32gui, "GetForegroundWindow", lambda: 17)
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "MozillaWindowClass")
+    assert await asyncio.to_thread(keyboard.focused_field, top=17, wait_for_tree=True) == expected
+
+
+async def test_next_recording_discards_pending_field_lookup(bindings, clipboard, control, monkeypatch):
+    import asyncio
+
+    started = asyncio.Event()
+
+    async def slow_lookup(target, name):
+        started.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "MozillaWindowClass")
+    monkeypatch.setattr(bindings, "identify_field", slow_lookup)
+    await bindings.remember_field(await bindings.target())
+    old_lookup = bindings.keyboard_lookup
+    await asyncio.wait_for(started.wait(), 1)
+    await bindings.target()
+    assert bindings.keyboard_lookup is None
+    with pytest.raises(asyncio.CancelledError):
+        await old_lookup
+
+
+@pytest.mark.parametrize("focus_events,accepted", [
+    ([], True), ([(42, 7)] * 3, True), ([(42, 8)], False),
+    ([(42, 8), (42, 7)], False), ([None], False),
+])
+async def test_slow_lookup_ignores_shortcut_release_and_detects_focus_change(
+    bindings, clipboard, control, monkeypatch, focus_events, accepted
+):
+    from caelum import windows_input as keyboard
+
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "MozillaWindowClass")
+
+    bindings.focus_changed((42, 7))
+
+    def probe(**_):
+        for identity in focus_events:
+            bindings.focus_changed(identity)
+        return (42, 7)
+
+    monkeypatch.setattr(keyboard, "focused_field", probe)
+    await bindings.remember_field(await bindings.target())
+    identity = await bindings.keyboard_lookup
+    assert identity == (((42, 7), False) if accepted else None)
+
+
+@pytest.mark.parametrize("identities,expected", [([(42, 7)], (42, 7)), ([(42, 7), (42, 8)], None),
+                                                ([(42, 7), None], None), ([], None)])
+@pytest.mark.parametrize("renderer_children", [True, False])
+def test_renderer_requires_one_focused_editable_field(monkeypatch, identities, expected, renderer_children):
+    from caelum import windows_input as keyboard
+
+    client = Mock()
+    handles = list(range(1, len(identities) + 1)) if renderer_children else []
+    def enumerate_children(top, callback, data):
+        assert top == 17
+        for handle in handles:
+            callback(handle, data)
+
+    def from_handle(window):
+        ids = identities if window == 17 else [identities[window - 1]]
+        elements = [SimpleNamespace(CurrentIsOffscreen=False, identity=identity) for identity in ids]
+        return Mock(FindAll=Mock(return_value=SimpleNamespace(Length=len(elements), GetElement=elements.__getitem__)))
+
+    client.ElementFromHandle.side_effect = from_handle
+    monkeypatch.setattr(keyboard, "field_id", lambda element: element.identity)
+    monkeypatch.setattr(win32gui, "EnumChildWindows", enumerate_children)
+    monkeypatch.setattr(win32gui, "IsWindowVisible", lambda _: True)
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "Chrome_RenderWidgetHostHWND")
+    assert keyboard.renderer_field(client, 17) == expected
+    client.CreatePropertyCondition.assert_called_once_with(30008, True)
+
+
 @pytest.mark.parametrize("failure", ["field", "auto-advance", "window", "modifier", "newline", "tab", "blocked", "partial"])
 async def test_keyboard_stops_or_recovers(bindings, clipboard, control, monkeypatch, failure):
     from caelum import windows_input as keyboard
 
     monkeypatch.setattr(win32gui, "GetClassName", lambda _: "Chrome_RenderWidgetHostHWND")
-    monkeypatch.setattr(keyboard, "focused_field", lambda: (42, 7))
+    monkeypatch.setattr(keyboard, "focused_field", lambda **_: (42, 7))
     target = await bindings.target()
     await bindings.remember_field(target)
+    await bindings.keyboard_lookup
     if failure == "field":
-        monkeypatch.setattr(keyboard, "focused_field", lambda: (42, 8))
+        monkeypatch.setattr(keyboard, "focused_field", lambda **_: (42, 8))
     if failure == "auto-advance":
         monkeypatch.setattr(keyboard, "focused_field", Mock(side_effect=[(42, 7), (42, 8)]))
     if failure == "window":
@@ -271,3 +396,18 @@ async def test_keyboard_stops_or_recovers(bindings, clipboard, control, monkeypa
         assert not await bindings.insert(text, target, auto_copy=False)
         assert send.call_count == int(failure == "blocked")
     assert clipboard.mock_calls == [call.GetClipboardSequenceNumber()]
+
+
+
+def test_legacy_dictionary_saves_unicode_in_utf8(tmp_path, monkeypatch):
+    from caelum.config import load, save
+
+    path = tmp_path / "settings.toml"
+    path.write_bytes('[cleanup]\nreplacements = { "cafe" = "café" }\n'.encode("cp1252"))
+    monkeypatch.setattr("caelum.config.locale.getencoding", lambda: "cp1252")
+    config = load(path)
+    assert not config.cleanup.online_replacements
+    config.cleanup.replacements["read me"] = "README 日本語"
+    save(config, path)
+    assert "README 日本語" in path.read_bytes().decode("utf-8")
+    assert load(path).cleanup.replacements == {"cafe": "café", "read me": "README 日本語"}

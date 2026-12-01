@@ -28,6 +28,7 @@ STATES = {
     "unrefined",
     "error",
     "no_speech",
+    "empty_result",
     "copied",
     "ready_to_copy",
     "cancelled",
@@ -49,6 +50,7 @@ LABELS = {
     "unrefined": "Inserted",
     "error": "Try again",
     "no_speech": "No speech",
+    "empty_result": "Nothing to insert",
     "copied": "Copied: paste with Ctrl V",
     "ready_to_copy": "Copy in Caelum",
     "cancelled": "Cancelled",
@@ -75,7 +77,7 @@ def presentation(kind):
         "capture": capture,
         "width": 140 if capture else 320 if kind in ("error", "missing_model") else 264 if kind in ("copied", "success_fallback_online", "success_fallback_local") else 184,
         "dwell": {"model_downloading": 2, "model_stalled": 5, "model_ready": 2, "model_failed": 5, "success": 0.6, "unrefined": 0.6, "error": 5,
-                  "no_speech": 0.8, "copied": 2, "ready_to_copy": 2, "cancelled": 0.0, "missing_model": 5,
+                  "no_speech": 0.8, "empty_result": 0.8, "copied": 2, "ready_to_copy": 2, "cancelled": 0.0, "missing_model": 5,
                   "success_fallback_online": 2, "success_fallback_local": 2}.get(kind),
         "actions": ("cancel", "stop") if capture else ("retry", "cancel") if kind in ("error", "missing_model") else (),
     }
@@ -368,7 +370,7 @@ def run(reduced_motion=False, high_contrast=False):
         elif (
             not win.get_visible()
             and previous == message["state"]
-            and previous in ("success", "unrefined", "error", "copied", "no_speech", "cancelled")
+            and previous in ("success", "unrefined", "error", "copied", "no_speech", "empty_result", "cancelled")
         ):
             return
         state.update(message)

@@ -5,7 +5,6 @@ import importlib.metadata
 import json
 import os
 import platform
-import resource
 import statistics
 import time
 import unicodedata
@@ -42,10 +41,32 @@ def percentile(values, percent):
     return values[lo] + (values[min(lo + 1, len(values) - 1)] - values[lo]) * (index - lo)
 
 
-async def benchmark(config, manifest, repeat, output):
+def peak_rss_mb():
+    if os.name == "nt":
+        import win32api
+        import win32process
+
+        counters = win32process.GetProcessMemoryInfo(win32api.GetCurrentProcess())
+        return counters["PeakWorkingSetSize"] / (1024 * 1024)
+    import resource
+
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+
+
+def literal_scores(fixture, text):
+    """Score reference substrings literally, including indentation and case."""
+    folded = text.casefold()
+    return {
+        "exact": sum(term in text for term in fixture.get("expected", [])),
+        "unintended": sum(term.casefold() in folded for term in fixture.get("unexpected", [])),
+    }
+
+
+async def benchmark(config, manifest, repeat, output, single_only=False):
     manifest = Path(manifest)
     fixtures = json.loads(manifest.read_text())
     results = []
+    strategies = ("single",) if single_only else ("single", "chunked")
     provider = Providers(config)
     try:
         for iteration in range(repeat):
@@ -55,8 +76,7 @@ async def benchmark(config, manifest, repeat, output):
                 if len(pcm) > config.app.max_recording_seconds * RATE * 2:
                     raise ValueError("Fixture exceeds configured recording limit")
                 # Alternate order to reduce warm-client ordering bias.
-                strategies = ("single", "chunked") if iteration % 2 == 0 else ("chunked", "single")
-                for strategy in strategies:
+                for strategy in (strategies if iteration % 2 == 0 else reversed(strategies)):
                     provider.reset_metrics()
                     chunker = Chunker(provider, config.stt) if strategy == "chunked" else None
                     released = None
@@ -74,6 +94,7 @@ async def benchmark(config, manifest, repeat, output):
                         raw = (
                             await chunker.finish(pcm) if chunker else (await provider.stt(pcm)).text
                         )
+                        recognized = time.monotonic()
                         text, refined = await provider.cleanup(raw)
                         results.append(
                             {
@@ -81,6 +102,9 @@ async def benchmark(config, manifest, repeat, output):
                                 "iteration": iteration,
                                 "strategy": strategy,
                                 "release_to_ready_ms": (time.monotonic() - released) * 1000,
+                                "recognition_ms": (recognized - released) * 1000,
+                                "raw_literals": literal_scores(fixture, raw),
+                                "final_literals": literal_scores(fixture, text),
                                 "raw_wer": wer(reference, raw),
                                 "final_wer": wer(reference, text),
                                 "error": False,
@@ -88,7 +112,7 @@ async def benchmark(config, manifest, repeat, output):
                                 **provider.metrics,
                             }
                         )
-                    except Exception:
+                    except Exception as error:
                         if chunker:
                             chunker.cancel()
                         results.append(
@@ -97,10 +121,11 @@ async def benchmark(config, manifest, repeat, output):
                                 "iteration": iteration,
                                 "strategy": strategy,
                                 "error": True,
+                                "error_kind": getattr(error, "kind", "unavailable"),
                             }
                         )
         summary = {}
-        for strategy in ("single", "chunked"):
+        for strategy in strategies:
             all_rows = [r for r in results if r["strategy"] == strategy]
             rows = [r for r in all_rows if not r["error"]]
             latencies = [r["release_to_ready_ms"] for r in rows]
@@ -178,6 +203,7 @@ async def local_benchmark(config, manifest, repeat, output, model_id, threads=0)
                     row.update({
                         "release_to_ready_ms": (time.monotonic() - began) * 1000,
                         "decode_ms": engine.decode_ms,
+                        "raw_literals": literal_scores(fixture, transcript.text),
                         "raw_wer": wer(reference, transcript.text) if reference is not None else None,
                         "empty_output": not bool(transcript.text),
                         "error": False,
@@ -217,7 +243,7 @@ async def local_benchmark(config, manifest, repeat, output, model_id, threads=0)
                 ),
                 "mean_wait_ms": statistics.mean(waits) if waits else None,
                 "p95_wait_ms": percentile(waits, 95),
-                "peak_rss_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
+                "peak_rss_mb": peak_rss_mb(),
                 "mean_raw_wer": statistics.mean(wers) if wers else None,
                 "error_rate": sum(row["error"] for row in results) / len(results),
                 "empty_outputs": sum(row.get("empty_output", False) for row in results),

@@ -34,6 +34,7 @@ overlap_seconds = 0.8
 concurrency = 2
 
 [cleanup]
+online_replacements = true # Apply saved rules on device after online dictation too
 replacements = {} # e.g. { "sea lum" = "Caelum" }
 style = "light" # light, thorough, email, casual, code; model="" disables cleanup
 # Free single-key default: raw transcription until refinement is benchmarked.
@@ -48,6 +49,7 @@ timeout_seconds = 1.8
 # Disable to dictate without saving new transcripts. Existing history is kept.
 history_enabled = true
 auto_copy = false
+update_channel = "stable" # Choose "nightly" to include signed release candidates.
 check_updates = true # Official native packages check GitHub on app launch; never auto-download.
 theme = "dark" # system follows desktop appearance; light and dark override it.
 color_theme = "t3-code" # t3-code, t3-chat, grove, ocean, ember, iris, or caelum.

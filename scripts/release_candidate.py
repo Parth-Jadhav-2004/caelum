@@ -12,6 +12,7 @@ import tomllib
 from pathlib import Path
 
 from build_package import ROOT, TARGETS
+from candidate_identity import candidate_fields
 
 
 def digest(path):
@@ -57,6 +58,7 @@ def source_identity():
     if os.environ.get("GITHUB_SHA", sha) != sha:
         raise ValueError("Checkout differs from the candidate workflow commit")
     return {
+        **candidate_fields(),
         "sha": sha,
         "run_id": os.environ.get("GITHUB_RUN_ID", "local"),
         "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
@@ -93,7 +95,7 @@ def assemble(directory):
     names = set(package_names(identity["version"]).values()) | {
         f"build-info-{target}.json" for target in TARGETS
     }
-    names |= desktop_assets(identity["version"])
+    names |= desktop_assets(identity["version"]) | {"build-info-windows-x64.json"}
     if {path.name for path in directory.iterdir()} != names:
         raise ValueError("Candidate requires all seven downloads and native package provenance")
     manifest = {
@@ -128,7 +130,7 @@ def verify(directory, sha, run_id=None, run_attempt=None, now=None):
         raise ValueError("Candidate is expired or dated in the future; build a fresh candidate")
     names = package_names(manifest["version"])
     expected = set(names.values()) | {f"build-info-{target}.json" for target in TARGETS}
-    expected |= desktop_assets(manifest["version"])
+    expected |= desktop_assets(manifest["version"]) | {"build-info-windows-x64.json"}
     if set(manifest["files"]) != expected:
         raise ValueError("Incomplete or unexpected candidate asset set")
     # Only final publication metadata may be present beside the candidate files.
@@ -147,10 +149,17 @@ def verify(directory, sha, run_id=None, run_attempt=None, now=None):
     for name, info in manifest["files"].items():
         if digest(directory / name) != info:
             raise ValueError(f"Candidate checksum mismatch: {name}")
+    windows = json.loads((directory / "build-info-windows-x64.json").read_text())
+    if (windows.get("target") != "windows-x64" or windows.get("source") != sha
+            or any(windows.get(key) != manifest.get(key)
+                   for key in ("version", "build", "nightly_public_key", "rc_number"))):
+        raise ValueError("Mixed Windows candidate provenance")
+    if manifest.get("rc_number") and manifest.get("build") != f"{manifest['run_id']}.{manifest['run_attempt']}":
+        raise ValueError("Candidate build differs from workflow run and attempt")
     for target, name in names.items():
         info = json.loads((directory / f"build-info-{target}.json").read_text())
-        for key in ("sha", "version", "run_id", "run_attempt"):
-            if info[key] != manifest[key]:
+        for key in ("sha", "version", "run_id", "run_attempt", "build", "nightly_public_key", "rc_number"):
+            if info.get(key) != manifest.get(key):
                 raise ValueError("Mixed candidate provenance")
         if (
             info["target"] != target
@@ -173,11 +182,21 @@ def verify(directory, sha, run_id=None, run_attempt=None, now=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("record", "assemble", "verify"))
-    parser.add_argument("directory", type=Path)
+    parser.add_argument("command", choices=("record", "assemble", "verify", "next-rc"))
+    parser.add_argument("directory", type=Path, nargs="?")
     parser.add_argument("target", nargs="?", choices=TARGETS)
     args = parser.parse_args()
-    if args.command == "record":
+    if args.command != "next-rc" and args.directory is None:
+        parser.error("Specify the candidate directory")
+    if args.command == "next-rc":
+        prefix = f"refs/tags/v{version()}-rc."
+        refs = subprocess.check_output(["git", "ls-remote", "--refs", "origin", prefix + "*"],
+                                       cwd=ROOT, text=True)
+        numbers = [int(ref.removeprefix(prefix)) for _, ref in
+                   (line.split() for line in refs.splitlines())
+                   if re.fullmatch(re.escape(prefix) + r"[1-9][0-9]*", ref)]
+        print(max(numbers, default=0) + 1)
+    elif args.command == "record":
         if args.target is None:
             parser.error("record requires a target")
         record(args.directory, args.target)

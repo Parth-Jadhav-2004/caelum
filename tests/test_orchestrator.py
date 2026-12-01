@@ -659,3 +659,94 @@ async def test_status_remains_responsive_while_loading_holds_control_lock(core):
     async with core.control_lock:
         status = await asyncio.wait_for(core.handle("status"), 0.1)
         assert status["state"] == core.state
+
+
+@pytest.mark.parametrize("history_enabled", [False, True])
+async def test_remember_finished_correction_and_next_insertion(core, tmp_path, monkeypatch, history_enabled):
+    import httpx
+    from caelum.config import save
+    from caelum.providers import Providers
+    from caelum.service import reload_settings
+    from caelum.sidecar import Backend
+
+    backend = Backend(tmp_path / "config.toml")
+    core.config.desktop.history_enabled = history_enabled
+    core.config.cleanup.model = ""
+    save(core.config, backend.path)
+    core.bindings.insert = AsyncMock(return_value=True)
+    core.bindings.hotkey = core.config.app.hotkey
+
+    def speech(request):
+        assert request.url.path.endswith("transcriptions")
+        assert b"Caelum" not in request.content
+        return httpx.Response(200, json={"text": "sea lum"})
+
+    loop = asyncio.get_running_loop()
+
+    def daemon(action, *, token=""):
+        operation = (reload_settings(core, core.bindings, core.provider, backend.path)
+                     if action == "reload" else core.handle(action, token))
+        return asyncio.run_coroutine_threadsafe(operation, loop).result(timeout=5)
+
+    monkeypatch.setattr("caelum.sidecar.request", daemon)
+    core.on_completed = lambda session, text, metrics, refined, copied: backend.history.record(
+        session, text, metrics, core.config, refined, copied
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(speech)) as client:
+        core.provider = Providers(core.config, client, credential_resolver=lambda _: "test")
+        core.provider.local_signature = core.provider.signature(core.config)
+
+        await core.finalize(core.session)
+        first = (await backend.dispatch("status", {}))["finished_session"]
+        source = await backend.dispatch("transcript.latest", {"session": first})
+        assert source == {"text": "sea lum"}
+        if history_enabled:
+            assert (await backend.dispatch("history", {}))[0]["final_transcript"] == source["text"]
+        params = {"text": source["text"], "heard": "sea lum", "replacement": "Caelum"}
+        assert await backend.dispatch("dictionary.preview", params) == {"text": "Caelum", "matches": 1}
+        await backend.dispatch("settings.save", {"config": {"cleanup": {"replacements": {"sea lum": "Caelum"}}}})
+
+        await core.handle("cancel")
+        with pytest.raises(ProviderError):
+            await core.handle("transcript.latest", first)
+        core.pcm = bytes(32000)
+        await core.finalize(core.session)
+        core.bindings.insert.assert_awaited_with("Caelum", core.target, auto_copy=False)
+        if history_enabled:
+            assert [r["final_transcript"] for r in backend.history.read()] == ["Caelum", "sea lum"]
+        else:
+            assert not backend.history.path.exists()
+        assert "Caelum" not in str(await core.handle("status")) + str(core.hud.events)
+        with pytest.raises(ProviderError):
+            await core.handle("transcript.latest", first)
+        core.bindings.locked = AsyncMock(return_value=True)
+        with pytest.raises(ProviderError):
+            await core.handle("transcript.latest", core.session)
+
+
+async def test_rule_removing_all_text_skips_delivery_and_history(core):
+    from caelum.providers import Providers, Transcript
+
+    core.config.cleanup.model = ""
+    core.config.cleanup.replacements = {"noise": ""}
+    core.provider = Providers(core.config, client=AsyncMock())
+    core.provider.stt = AsyncMock(return_value=Transcript("noise noise", []))
+    core.bindings.insert = AsyncMock()
+    core.on_completed = Mock()
+    await core.finalize(core.session)
+    assert core.state == "empty_result" and core.pcm is None
+    assert "finished_session" not in await core.handle("status")
+    core.on_completed.assert_not_called()
+    core.bindings.insert.assert_not_called()
+
+
+async def test_dictionary_preserves_formatting_only_delivery(core):
+    from caelum.providers import Providers, Transcript
+
+    core.config.cleanup.model = ""
+    core.config.cleanup.replacements = {"noise": ""}
+    core.provider = Providers(core.config, client=AsyncMock())
+    core.provider.stt = AsyncMock(return_value=Transcript("new line", []))
+    core.bindings.insert = AsyncMock(return_value=True)
+    await core.finalize(core.session)
+    core.bindings.insert.assert_awaited_once_with("\n", core.target, auto_copy=False)

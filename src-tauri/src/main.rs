@@ -448,10 +448,9 @@ fn main() {
                     let app = app.clone();
                     match event.id.as_ref() {
                         "open" => show(&app),
-                        // No engine started, so there is no recording to confirm.
+                        // A failed engine has no settings or recording to flush.
                         "quit" if app.state::<Desktop>().engine.is_err() => app.exit(0),
                         "quit" => {
-                            show(&app);
                             let _ = app.emit("desktop:quit", ());
                         }
                         "settings" => {

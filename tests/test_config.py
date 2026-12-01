@@ -140,3 +140,40 @@ def test_invalid_palette_rejected(tmp_path, value):
     path.write_text(f"[desktop]\ncolor_theme={value}\n")
     with pytest.raises(ValueError):
         load(path)
+
+
+def test_replacement_scope_round_trips_and_requires_opt_in_for_legacy_rules(tmp_path):
+    from caelum.config import save
+
+    path = tmp_path / "settings.toml"
+    assert load(path).cleanup.online_replacements
+    path.write_text('[cleanup]\nreplacements = { "sea lum" = "Caelum" }\n')
+    existing = load(path)
+    assert existing.cleanup.replacements == {"sea lum": "Caelum"}
+    assert not existing.cleanup.online_replacements
+    save(existing, path)
+    assert load(path) == existing
+    existing.cleanup.online_replacements = True
+    save(existing, path)
+    assert load(path).cleanup.online_replacements
+    existing.cleanup.online_replacements = False
+    existing.cleanup.replacements.clear()
+    save(existing, path)
+    assert not load(path).cleanup.online_replacements
+
+
+def test_replacement_scope_preserves_pre_upgrade_setup_progress():
+    import hashlib
+    import json
+    from dataclasses import asdict
+
+    from caelum.config import Config
+    from caelum.onboarding import setup_fingerprint
+
+    config = Config()
+    old = asdict(config)
+    del old["cleanup"]["online_replacements"], old["desktop"]
+    expected = hashlib.sha256(json.dumps(old, sort_keys=True).encode()).hexdigest()
+    assert setup_fingerprint(config) == expected
+    config.cleanup.online_replacements = False
+    assert setup_fingerprint(config) == expected

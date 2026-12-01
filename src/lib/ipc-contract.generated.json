@@ -181,6 +181,9 @@
                   },
                   "timeout_seconds": {
                     "type": "number"
+                  },
+                  "online_replacements": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -191,7 +194,8 @@
                   "model",
                   "contributor_consent",
                   "reasoning_effort",
-                  "timeout_seconds"
+                  "timeout_seconds",
+                  "online_replacements"
                 ],
                 "additionalProperties": false
               },
@@ -206,6 +210,9 @@
                   },
                   "check_updates": {
                     "type": "boolean"
+                  },
+                  "update_channel": {
+                    "type": "string"
                   },
                   "theme": {
                     "type": "string"
@@ -230,6 +237,7 @@
                   "history_enabled",
                   "auto_copy",
                   "check_updates",
+                  "update_channel",
                   "theme",
                   "color_theme",
                   "sidebar_visible",
@@ -339,6 +347,9 @@
           "can_copy": {
             "type": "boolean"
           },
+          "finished_session": {
+            "type": "string"
+          },
           "storage_error": {
             "type": "boolean"
           },
@@ -433,6 +444,70 @@
           "paused"
         ],
         "additionalProperties": true
+      }
+    },
+    "transcript.latest": {
+      "params": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "dictionary.preview": {
+      "params": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "heard": {
+            "type": "string"
+          },
+          "replacement": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "heard",
+          "replacement"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "matches": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "text",
+          "matches"
+        ],
+        "additionalProperties": false
       }
     },
     "history": {
@@ -788,6 +863,9 @@
                   },
                   "timeout_seconds": {
                     "type": "number"
+                  },
+                  "online_replacements": {
+                    "type": "boolean"
                   }
                 },
                 "required": [],
@@ -804,6 +882,9 @@
                   },
                   "check_updates": {
                     "type": "boolean"
+                  },
+                  "update_channel": {
+                    "type": "string"
                   },
                   "theme": {
                     "type": "string"
@@ -1265,6 +1346,9 @@
             "properties": {
               "version": {
                 "type": "string"
+              },
+              "installed": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -1278,41 +1362,14 @@
         ]
       }
     },
-    "updates.testing": {
-      "params": {
-        "type": "object",
-        "properties": {},
-        "required": [],
-        "additionalProperties": false
-      },
-      "result": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "version": {
-                "type": "string"
-              },
-              "installed": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "version",
-              "installed"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "null"
-          }
-        ]
-      }
-    },
     "updates.stage": {
       "params": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "version": {
+            "type": "string"
+          }
+        },
         "required": [],
         "additionalProperties": false
       },
@@ -1323,7 +1380,11 @@
     "updates.apply": {
       "params": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "version": {
+            "type": "string"
+          }
+        },
         "required": [],
         "additionalProperties": false
       },
@@ -1912,6 +1973,9 @@
       },
       "can_copy": {
         "type": "boolean"
+      },
+      "finished_session": {
+        "type": "string"
       },
       "storage_error": {
         "type": "boolean"

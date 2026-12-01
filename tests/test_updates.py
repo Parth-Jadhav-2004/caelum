@@ -45,7 +45,7 @@ def release(tmp_path, monkeypatch):
     monkeypatch.setattr(updates, "compatible", lambda _: True)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
 
-    def signed(value=None):
+    def signed(value=None, signing_key=private):
         raw = json.dumps(manifest if value is None else value).encode()
         source = tmp_path / "sign-input"
         source.write_bytes(raw)
@@ -56,7 +56,7 @@ def release(tmp_path, monkeypatch):
                 "pkeyutl",
                 "-sign",
                 "-inkey",
-                str(private),
+                str(signing_key),
                 "-rawin",
                 "-in",
                 str(source),
@@ -65,7 +65,7 @@ def release(tmp_path, monkeypatch):
             ],
             check=True,
         )
-        return {"version": "0.3.0", "raw": raw, "signature": signature.read_bytes()}
+        return {"version": json.loads(raw)["version"], "raw": raw, "signature": signature.read_bytes()}
 
     return SimpleNamespace(
         private=private,
@@ -562,7 +562,8 @@ def test_restart_stops_daemon_before_installing(release, tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "runtime"))
     calls = []
     monkeypatch.setattr("caelum.desktop_services.request", lambda action: calls.append(action))
-    def install():
+    def install(channel, version):
+        assert channel == "stable" and version is None
         calls.append("install")
         return "installed"
 
@@ -574,7 +575,7 @@ def test_restart_stops_daemon_before_installing(release, tmp_path, monkeypatch):
 def test_no_install_does_not_request_restart(release, tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "runtime"))
     monkeypatch.setattr("caelum.desktop_services.request", lambda _: {})
-    monkeypatch.setattr(updates, "apply_pending", lambda: "no_update")
+    monkeypatch.setattr(updates, "apply_pending", lambda *_: "no_update")
     assert install_queued_update() == "no_update"
 
 
@@ -623,7 +624,7 @@ def test_release_signing_round_trip(release, tmp_path, monkeypatch):
     assert asset == release.asset
     assert manifest["expires"] == release.now + 90 * 86400
     windows_info = {"target": "windows-x64"}
-    with pytest.raises(updates.WindowsPackageUnavailable):
+    with pytest.raises(updates.PackageUnavailable):
         updates.verify_manifest((assets / "update.json").read_bytes(),
                                 (assets / "update.json.sig").read_bytes(), windows_info)
     installer = assets / "caelum-0.3.0-x64-setup.exe"
@@ -639,3 +640,135 @@ def test_release_signing_round_trip(release, tmp_path, monkeypatch):
     (root / "python/caelum/update-public.pem").write_bytes(b"wrong key")
     with pytest.raises(ValueError, match="does not match"):
         signer.sign(assets, release.private)
+
+
+@pytest.fixture
+def nightly(release, tmp_path, monkeypatch):
+    key = tmp_path / "nightly.pem"
+    subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(key)], check=True)
+    release.info["nightly_public_key"] = subprocess.check_output(
+        ["openssl", "pkey", "-in", str(key), "-pubout"], text=True)
+    rc = "0.3.0-rc.10"
+    release.info.update(version="0.3.0-rc.2", build="123.1")
+    rc_manifest = {**release.manifest, "version": rc, "build": "456.1"}
+    signed_rc = release.signed(rc_manifest, key)
+    signed_stable = release.signed({**release.manifest, "build": "456.1"})
+    requests = []
+    latest = {"draft": False, "prerelease": False, "tag_name": "v0.2.0"}
+
+    def respond(request):
+        path = request.url.path
+        requests.append(path)
+        if path.endswith("/latest"):
+            return httpx.Response(200, json=latest)
+        if path.endswith("/releases"):
+            return httpx.Response(200, json=[{
+                "tag_name": f"v{rc}", "prerelease": True, "draft": False,
+                "assets": [{"name": name} for name in ("update.json", "update.json.sig", release.asset["name"])],
+            }])
+        update = signed_rc if f"/download/v{rc}/" in path else signed_stable
+        if path.endswith("update.json.sig"):
+            return httpx.Response(200, content=update["signature"])
+        if path.endswith("update.json"):
+            return httpx.Response(200, content=update["raw"])
+        assert path.endswith(f"/v{rc}/" + release.asset["name"])
+        return httpx.Response(200, content=release.payload)
+
+    serve(monkeypatch, respond)
+    return SimpleNamespace(rc=rc, signed=signed_rc, stable=signed_stable, latest=latest,
+                           requests=requests, key=key, manifest=rc_manifest)
+
+
+def test_nightly_check_stage_and_same_version_native_install(release, nightly, monkeypatch):
+    found = updates.check("nightly")
+    assert found == nightly.signed
+    assert updates.stage(found, "nightly") == nightly.rc
+    assert updates.pending_update("nightly") == {"state": "queued", "version": nightly.rc}
+    pending = updates.cache_dir() / "pending"
+    assert (pending / release.asset["name"]).read_bytes() == release.payload
+    with pytest.raises(ValueError, match="Nightly channel"):
+        updates.apply_pending("stable")
+    with pytest.raises(ValueError, match="queued update changed"):
+        updates.apply_pending("nightly", "0.3.0-rc.2")
+    original = subprocess.run
+    commands = []
+
+    def run(command, **kwargs):
+        if command[0] == "/usr/bin/openssl":
+            return original(command, **kwargs)
+        commands.append(command)
+        release.info.update(version=nightly.rc, build="456.1")
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(ValueError, match="Nightly channel"):
+        updates.install_verified(pending)
+    updates.install_verified(pending, "nightly")
+    assert len(commands) == 1 and "--reinstall" in commands[0]
+    assert updates.pending_update("nightly") == {"state": "installed", "version": nightly.rc}
+    assert updates.check("nightly") is None
+
+
+def test_promoted_release_upgrades_another_rc_and_recognizes_identical_bytes(release, nightly):
+    nightly.latest["tag_name"] = "v0.3.0"
+    assert updates.check("nightly") == nightly.stable
+    assert all("-rc." not in path for path in nightly.requests)
+    nightly.requests.clear()
+    assert updates.check() == nightly.stable
+    assert all("/latest/download/" in path for path in nightly.requests)
+    release.info.update(version=nightly.rc, build="456.1")
+    assert updates.check("nightly") == {"version": "0.3.0", "installed": True}
+    assert updates.check("stable") == {"version": "0.3.0", "installed": True}
+
+
+def test_channel_switch_blocks_cached_rc_and_removes_pending_rc(release, nightly):
+    found = updates.check("nightly")
+    with pytest.raises(ValueError, match="Nightly channel"):
+        updates.stage(found)
+    updates.stage(found, "nightly")
+    assert updates.pending_update("stable") is None
+    assert not (updates.cache_dir() / "pending").exists()
+    assert updates.apply_pending() == "no_update"
+
+
+def test_nightly_key_cannot_authorize_stable_and_tag_must_match(release, nightly):
+    forged = release.signed(release.manifest, nightly.key)
+    with pytest.raises(ValueError, match="verification failed"):
+        updates.stage(forged, "nightly")
+    nightly.signed.update(release.signed({**nightly.manifest, "version": "0.4.0-rc.1"}, nightly.key))
+    with pytest.raises(ValueError, match="differs"):
+        updates.check("nightly")
+
+
+def test_unavailable_target_skips_rc_and_offers_latest_stable(release, nightly):
+    release.info["version"] = "0.1.0"
+    nightly.signed.update(release.signed({**nightly.manifest, "assets": {}}, nightly.key))
+    nightly.stable.update(release.signed({**release.manifest, "version": "0.2.0"}))
+    assert updates.check("nightly") == nightly.stable
+
+
+def test_windows_nightly_handoff_distinguishes_cancelled_and_promoted_builds(release, nightly, monkeypatch):
+    release.info["target"] = "windows-x64"
+    release.asset["name"] = "caelum-0.3.0-x64-setup.exe"
+    windows = {"windows-x64": release.asset}
+    nightly.signed.update(release.signed({**nightly.manifest, "assets": windows}, nightly.key))
+    nightly.stable.update(release.signed({**release.manifest, "build": "456.1", "assets": windows}))
+    found = updates.check("nightly")
+    assert updates.stage(found, "nightly") == nightly.rc
+    popen = subprocess.Popen
+    installers = []
+
+    def launch(command, **kwargs):
+        if command[0] == "/usr/bin/openssl":
+            return popen(command, **kwargs)
+        installers.append(Path(command[0]).name)
+
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    assert updates.apply_pending("nightly", nightly.rc) == "installer_launched"
+    assert installers == [release.asset["name"]]
+    assert updates.pending_update("nightly") == {"state": "queued", "version": nightly.rc}
+    release.info.update(version=nightly.rc, build="456.1")
+    assert updates.pending_update("nightly") == {"state": "installed", "version": nightly.rc}
+    nightly.latest["tag_name"] = "v0.3.0"
+    assert updates.check("nightly") == {"version": "0.3.0", "installed": True}

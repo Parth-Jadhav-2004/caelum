@@ -12,6 +12,7 @@ import httpx
 
 from .audio import RATE, wav_bytes
 from .credentials import get as credential
+from .dictionary import replace_phrases
 from .quality import (
     cleanup_prompt,
     format_spoken_list,
@@ -404,6 +405,13 @@ class Providers:
         language = self.metrics.get("language") or self.config.stt.language
         if self.metrics.get("engine", self.config.stt.engine) == "local":
             return offline_cleanup(raw, cfg.replacements, language), False
+        text, refined = await self._online_cleanup(raw, language, on_refining)
+        if cfg.online_replacements:
+            text, _ = replace_phrases(text, cfg.replacements)
+        return text, refined
+
+    async def _online_cleanup(self, raw, language, on_refining):
+        cfg = self.config.cleanup
         dictated = raw
         raw = spoken_formatting(dictated, language)
         if not cfg.model or not raw.strip() or raw == "- ":
@@ -547,10 +555,5 @@ def offline_cleanup(text, replacements, language=""):
         text = re.sub(r"(?<!\w)(?:um+|uh+)(?!\w)[,.!?;:]?\s*", "", text, flags=re.I)
     text = spoken_formatting(text.strip(), language)
     text = format_spoken_list(text, language)
-    if replacements:
-        keys = sorted(replacements, key=len, reverse=True)
-        pattern = r"(?<!\w)(?:" + "|".join(f"({re.escape(key)})" for key in keys) + r")(?!\w)"
-        # The capture index identifies the dictionary entry even when re.I
-        # equates characters whose casefolds differ (for example İ and i).
-        text = re.sub(pattern, lambda m: replacements[keys[m.lastindex - 1]], text, flags=re.I)
-    return re.sub(r"[ \t]+([,.!?;:])", r"\1", re.sub(r"[ \t]{2,}", " ", text))
+    text = re.sub(r"[ \t]+([,.!?;:])", r"\1", re.sub(r"[ \t]{2,}", " ", text))
+    return replace_phrases(text, replacements)[0]

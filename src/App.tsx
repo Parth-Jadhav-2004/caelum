@@ -9,7 +9,6 @@ import {
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { useShallow } from "zustand/react/shallow";
 import { ThemeProvider } from "@/lib/theme";
 import { MotionConfig } from "motion/react";
 import {
@@ -20,6 +19,7 @@ import {
   BookOpen,
   Wand2,
 } from "lucide-react";
+import { CorrectionSettings } from "@/lib/correction-settings";
 import { useEngine } from "@/hooks/use-engine";
 import { useApp, type Page } from "@/stores/app";
 import { ipc, errorText, IpcError, type Config, type ConfigPatch } from "@/lib/ipc";
@@ -48,13 +48,15 @@ import {
 import { version } from "../package.json";
 import { History } from "@/features/history";
 import { CaelumBrand } from "@/components/brand";
-import { Styles } from "@/features/styles";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { toast } from "sonner";
 import { Dashboard, Statistics } from "@/features/dashboard";
+const Styles = lazy(() =>
+  import("@/features/styles").then((m) => ({ default: m.Styles })),
+);
 const Settings = lazy(() =>
   import("@/features/settings").then((m) => ({ default: m.Settings })),
 );
@@ -155,106 +157,37 @@ function MobileSidebarOpener() {
   ) : null;
 }
 export default function App() {
-  const settingsGroup = useApp((s) => s.settingsGroup);
+  const notice = useApp((s) => s.updateNotice);
+  const openSettings = useApp((s) => s.openSettings);
   const page = useApp((s) => s.page),
     navigate = useApp((s) => s.navigate),
-    status = useApp(
-      useShallow((s) =>
-        s.status
-          ? {
-              state: s.status.state,
-              pending_audio: s.status.pending_audio,
-            }
-          : null,
-      ),
-    ),
     engineError = useApp((s) => s.engineError);
-  const [quitting, setQuitting] = useState(false),
-    [restarting, setRestarting] = useState(false),
+  const [restarting, setRestarting] = useState(false),
     [command, setCommand] = useState(false),
-    [updateAvailable, setUpdateAvailable] = useState(false),
     [config, setConfig] = useState<Config | null>(null),
     [saveState, setSaveState] = useState("Saved automatically");
+  const updateVersion = notice?.channel === config?.desktop.update_channel ? notice?.version : null;
+  const queued = !!notice?.queued;
+  useEffect(() => {
+    if (!updateVersion) return;
+    const id = toast.info(queued ? "Update ready to install" : "New update available", {
+      id: "caelum-update",
+      description: queued
+        ? `Reopen the installer to finish updating to Caelum ${updateVersion}.`
+        : `Caelum ${updateVersion} is available.`,
+      duration: Infinity,
+      action: { label: "Review update", onClick: () => openSettings("System") },
+    });
+    return () => { toast.dismiss(id); };
+  }, [updateVersion, queued, openSettings]);
   const draft = useRef<Config | null>(null);
   const pendingPatch = useRef<ConfigPatch>({});
   const failedPatch = useRef<ConfigPatch>({});
-  const onQuit = useCallback(() => setQuitting(true), []);
-  const bootstrap = useEngine(onQuit),
-    client = useQueryClient(),
-    initialized = useRef(false),
-    timer = useRef<ReturnType<typeof setTimeout> | null>(null),
-    chain = useRef(Promise.resolve());
-  const content = useRef<HTMLDivElement>(null);
-  const configured = config !== null;
-  useLayoutEffect(() => {
-    if (!configured) return;
-    content.current?.scrollTo?.({ top: 0, behavior: "instant" });
-    // Setup focuses its own step heading once its lazy module has loaded.
-    if (page !== "setup")
-      content.current
-        ?.querySelector<HTMLElement>("h1")
-        ?.focus({ preventScroll: true });
-  }, [page, configured]);
-  useEffect(() => {
-    if (!bootstrap.data || initialized.current) return;
-    initialized.current = true;
-    draft.current = bootstrap.data.config;
-    setConfig(bootstrap.data.config);
-    // This is a local version check, even when online update checks are off.
-    if (/Windows/i.test(navigator.userAgent))
-      void ipc("updates.pending", {})
-        .then((pending) => {
-          if (pending?.state === "installed")
-            toast.success(`Update confirmed: Caelum ${pending.version} is running.`);
-          else if (pending?.state === "queued") {
-            setUpdateAvailable(true);
-            toast.info(`Caelum ${pending.version} is not installed yet. Open the installer from Settings to retry.`);
-          }
-        })
-        .catch(() => {});
-    if (!bootstrap.data.setup.complete) navigate("setup");
-    else {
-      void action(() => ipc("service.start", {}));
-      if (bootstrap.data.config.desktop.check_updates)
-        void ipc("updates.check", {})
-          .then((value) => {
-            if (value) {
-              setUpdateAvailable(true);
-              toast.info(`Caelum ${value.version} is available in Settings.`);
-            }
-          })
-          .catch(() => {});
-    }
-  }, [bootstrap.data, navigate]);
-  useEffect(() => {
-    const saved = bootstrap.data?.config.stt;
-    if (!initialized.current || !saved || !draft.current) return;
-    const stt = { ...draft.current.stt };
-    for (const key of ["engine", "local_model", "fallback"] as const) {
-      if (!Object.hasOwn(pendingPatch.current.stt ?? {}, key) &&
-          !Object.hasOwn(failedPatch.current.stt ?? {}, key))
-        stt[key] = saved[key];
-    }
-    if (JSON.stringify(stt) !== JSON.stringify(draft.current.stt)) {
-      draft.current = { ...draft.current, stt };
-      setConfig(draft.current);
-    }
-  }, [bootstrap.data]);
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (
-        (e.ctrlKey || e.metaKey) &&
-        e.key.toLowerCase() === "k" &&
-        !e.repeat &&
-        !e.defaultPrevented
-      ) {
-        e.preventDefault();
-        setCommand((v) => !v);
-      }
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, []);
+  const client = useQueryClient();
+  const initialized = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chain = useRef(Promise.resolve());
+  const quitRequested = useRef(false);
   const commit = useCallback(
     async (next: Config) => {
       if (timer.current) clearTimeout(timer.current);
@@ -291,7 +224,97 @@ export default function App() {
     },
     [client],
   );
+  const flushSettings = useCallback(async () => {
+    if (timer.current && draft.current) await commit(draft.current).catch(() => {});
+    await chain.current.catch(() => {});
+  }, [commit]);
+  const onQuit = useCallback(() => {
+    if (quitRequested.current) return;
+    quitRequested.current = true;
+    void action(async () => {
+      try {
+        await flushSettings();
+        await invoke("quit_app", { discard: true });
+      } finally {
+        quitRequested.current = false;
+      }
+    });
+  }, [flushSettings]);
+  const bootstrap = useEngine(onQuit);
+  const content = useRef<HTMLDivElement>(null);
+  const configured = config !== null;
+  useLayoutEffect(() => {
+    if (!configured) return;
+    content.current?.scrollTo?.({ top: 0, behavior: "instant" });
+    // Setup focuses its own step heading once its lazy module has loaded.
+    if (page !== "setup")
+      content.current
+        ?.querySelector<HTMLElement>("h1")
+        ?.focus({ preventScroll: true });
+  }, [page, configured]);
+  useEffect(() => {
+    if (!bootstrap.data || initialized.current) return;
+    initialized.current = true;
+    draft.current = bootstrap.data.config;
+    setConfig(bootstrap.data.config);
+    const { setup, config } = bootstrap.data;
+    if (!setup.complete) navigate("setup");
+    else void action(() => ipc("service.start", {}));
+
+    const channel = config.desktop.update_channel;
+    async function checkForUpdate() {
+      let queuedVersion: string | undefined;
+      // A queued Windows installer can be retried even with online checks off.
+      if (/Windows/i.test(navigator.userAgent)) {
+        const pending = await ipc("updates.pending", {}).catch(() => null);
+        if (draft.current?.desktop.update_channel !== channel) return;
+        if (pending?.state === "installed")
+          toast.success(`Update confirmed: Caelum ${pending.version} is running.`);
+        if (pending?.state === "queued") {
+          queuedVersion = pending.version;
+          useApp.setState({ updateNotice: { channel, version: pending.version, queued: true } });
+        }
+      }
+      if (!setup.complete || !config.desktop.check_updates) return;
+      const found = await ipc("updates.check", {});
+      const desktop = draft.current?.desktop;
+      if (found && !found.installed && found.version !== queuedVersion &&
+          desktop?.check_updates && desktop.update_channel === channel)
+        useApp.setState({ updateNotice: { channel, version: found.version } });
+    }
+    void checkForUpdate().catch(() => {});
+  }, [bootstrap.data, navigate]);
+  useEffect(() => {
+    const saved = bootstrap.data?.config.stt;
+    if (!initialized.current || !saved || !draft.current) return;
+    const stt = { ...draft.current.stt };
+    for (const key of ["engine", "local_model", "fallback"] as const) {
+      if (!Object.hasOwn(pendingPatch.current.stt ?? {}, key) &&
+          !Object.hasOwn(failedPatch.current.stt ?? {}, key))
+        stt[key] = saved[key];
+    }
+    if (JSON.stringify(stt) !== JSON.stringify(draft.current.stt)) {
+      draft.current = { ...draft.current, stt };
+      setConfig(draft.current);
+    }
+  }, [bootstrap.data]);
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key.toLowerCase() === "k" &&
+        !e.repeat &&
+        !e.defaultPrevented
+      ) {
+        e.preventDefault();
+        setCommand((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
   function change(next: Config) {
+    if (next.desktop.update_channel !== draft.current?.desktop.update_channel) useApp.setState({ updateNotice: null });
     pendingPatch.current = mergePatch(
       pendingPatch.current,
       changedFields(draft.current, next),
@@ -434,7 +457,7 @@ export default function App() {
                       Help
                     </Button>
                     <span className="flex items-center gap-2 text-muted-foreground">
-                      {updateAvailable && (
+                      {updateVersion && (
                         <span
                           className="size-1.5 rounded-full bg-foreground"
                           role="img"
@@ -486,9 +509,12 @@ export default function App() {
                         : "screen-enter mx-auto max-w-5xl px-4 py-8 sm:px-8"
                     }
                   >
-                    {page === "home" && <Dashboard config={config} />}{" "}
+                    {(page === "home" || page === "history") && (
+                      <CorrectionSettings.Provider value={{ config, commit }}>
+                        {page === "home" ? <Dashboard config={config} /> : <History />}
+                      </CorrectionSettings.Provider>
+                    )}
                     {page === "statistics" && <Statistics />}
-                    {page === "history" && <History />}
                     {page === "styles" && <Styles config={config} change={change} saveState={saveState} />}
                     {page === "dictionary" && (
                       <div className="space-y-8">
@@ -500,7 +526,6 @@ export default function App() {
                     )}
                     {page === "settings" && (
                       <Settings
-                        initialGroup={settingsGroup}
                         config={config}
                         change={change}
                         saveState={saveState}
@@ -548,43 +573,13 @@ export default function App() {
             </CommandList>
           </CommandDialog>
           <Confirm
-            open={quitting}
-            title={
-              status?.pending_audio ||
-              [
-                "starting",
-                "listening",
-                "recording",
-                "processing",
-                "refining",
-              ].includes(status?.state ?? "")
-                ? "Quit and discard this recording?"
-                : "Quit Caelum?"
-            }
-            detail="Caelum and its dictation service will stop. Any active or retryable recording is discarded."
-            confirm="Quit Caelum"
-            onCancel={() => setQuitting(false)}
-            onConfirm={async () => {
-              if (timer.current) {
-                clearTimeout(timer.current);
-                await commit(config).catch(() => {});
-              }
-              await chain.current.catch(() => {});
-              await invoke("quit_app", { discard: true });
-            }}
-          />
-          <Confirm
             open={restarting}
             title="Restart Caelum?"
             detail="An active or retryable recording may be discarded, and unsaved settings may be lost. Recording and transcription requests will not be replayed."
             confirm="Restart Caelum"
             onCancel={() => setRestarting(false)}
             onConfirm={async () => {
-              if (timer.current) {
-                clearTimeout(timer.current);
-                await commit(config).catch(() => {});
-              }
-              await chain.current.catch(() => {});
+              await flushSettings();
               await invoke("restart_app", { discard: true });
             }}
           />

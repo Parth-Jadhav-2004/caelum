@@ -6,16 +6,16 @@ Develop on short-lived branches and integrate through pull requests to `dev`. Ke
 
 | Channel | GitHub release | Installation |
 | --- | --- | --- |
-| Testing | Prerelease such as `v0.5.0-rc.1`, then `v0.5.0-rc.2` | Explicit manual download |
+| Nightly (testing) | Prerelease such as `v0.5.0-rc.1`, then `v0.5.0-rc.2` | Signed in-app update for opted-in native packages, or manual download |
 | Stable | Latest, such as `v0.5.0` | Native package or signed stable updater |
 
-Both channels use the same candidate package bytes. Development builds are Actions artifacts. The `testing` and `release` GitHub Environments control publication permissions. The `testing` environment accepts deployments from `dev` and `main`. The `release` environment accepts only `main` and holds the signing secrets and production approval.
+Both channels use the same candidate package bytes. Development builds are Actions artifacts. The `testing` and `release` GitHub Environments control publication permissions. The `testing` environment accepts deployments from `dev` and `main`. The `release` environment accepts only `main` and holds the production signing secrets and approval. Nightly uses its own Ed25519 key. Configure the public repository variable and protected testing secret before building the first channel-aware release. See [updater key provisioning](updates.md#maintainer-bootstrap-required-before-publishing).
 
 ## Build once
 
 1. Set the package version in npm, Python, Rust, Tauri, their lockfiles and the Arch recipe. Add a `## X.Y.Z` section to CHANGELOG.md describing changes since the previous stable. Both release bodies use this section.
 2. A push to dev or main builds a candidate. For a site-only commit, dispatch `gh workflow run release.yml --ref dev` (or `--ref main` for a candidate on stable) if packages are needed. Inspect the seven downloads and smoke evidence. Record the successful run ID, attempt and full source SHA. The candidate is eligible for seven days. Actions retains its artifacts for fourteen.
-3. Choose the next unused RC number for this version, starting at 1. Run IDs from the previous convention do not reserve the new sequence.
+3. Read `rc_number` from the assembled `candidate.json`. At build time the workflow chooses the next number above the existing RC tags for this base version, starting at 1. All native packages embed this number and the build run/attempt. Two unpublished builds can have the same number. Publish one, then build a fresh candidate for the next number. A different build cannot replace an existing RC tag.
 
 ## Publish a selected RC
 
@@ -25,7 +25,7 @@ Dispatch from the branch whose current tree matches the candidate. For example, 
 gh workflow run publish.yml --ref dev -f channel=testing -f candidate_run_id="$RUN" -f rc_number="$RC" -f desktop_qualified=false
 ```
 
-Use `--ref main` for a candidate on `main`. The publisher checks the run, attempt, tree, hashes and locks, then attaches the packages, `SHA256SUMS` and `provenance.zip`. The archive contains `candidate.json` and the five `build-info-*.json` records. Testers can check their download with `sha256sum --check --ignore-missing SHA256SUMS`. Back up settings and history or use a disposable profile. Include the tag, run, attempt, SHA, filename and hash with a bug report.
+Use `--ref main` for a candidate on `main`. The publisher checks the run, attempt, tree, hashes and locks, then signs `update.json` for the exact RC tag and attaches its detached signature, the packages, `SHA256SUMS` and `provenance.zip`. The archive contains `candidate.json`, five Linux build records and the installed Windows runtime’s build identity. The signed manifest lists five Linux package targets and the Windows x64 installer. The AppImage remains a manual download. Testers can check their download with `sha256sum --check --ignore-missing SHA256SUMS`. Back up settings and history or use a disposable profile. Include the tag, run, attempt, SHA, filename and hash with a bug report.
 
 ## Promote the accepted bytes to Stable
 
@@ -39,7 +39,7 @@ After desktop acceptance and all required checks pass, use **Create a merge comm
 gh workflow run publish.yml --ref main -f channel=production -f candidate_run_id="$RUN" -f rc_number="$RC" -f desktop_qualified=true
 ```
 
-The release job downloads the candidate and verifies every public RC asset against it before signing update metadata. Only this job can mark the stable tag Latest. The stable updater reads signed metadata from Latest. Pages regenerates its download inventory from the published stable assets.
+The release job downloads the candidate, reconstructs its RC manifest, verifies the Nightly signature and compares every public RC asset with the tested candidate. It then signs a stable manifest for the same package bytes with the production key. Only this job can mark the stable tag Latest. The stable updater reads signed metadata from Latest. Pages regenerates its download inventory from the published stable assets.
 
 ## Interrupted releases and recovery
 

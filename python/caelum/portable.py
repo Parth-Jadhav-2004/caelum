@@ -321,6 +321,7 @@ class HUD:
             "ready_to_copy": "Transcript ready. Choose Copy transcript in Caelum.",
             "error": "Dictation failed. Retry or cancel in Caelum.",
             "no_speech": "No speech detected.",
+            "empty_result": "Cleanup removed all the dictated text.",
             "hidden": "Recording cancelled.",
         }
         if text := labels.get(phase):

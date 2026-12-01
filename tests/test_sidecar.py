@@ -312,7 +312,7 @@ async def test_slow_update_check_does_not_block_shutdown(tmp_path):
     # Exercise the real JSONL scheduler, rather than calling dispatch serially.
     code = (
         "import time; from caelum import updates; "
-        "updates.check = lambda: time.sleep(2); "
+        "updates.check = lambda channel: time.sleep(2); "
         "from caelum.sidecar import main; main()"
     )
     process = await asyncio.create_subprocess_exec(
@@ -586,3 +586,85 @@ async def test_interactive_practice_uses_release_signal_and_existing_insertion(b
     assert result == {"text": "Real words", "refined": True, "inserted": True}
     inserted.assert_awaited_once_with("Real words", target)
     assert "practice" in backend.setup_checks
+
+
+async def test_update_channel_default_migration_persistence_and_invalid_patch(backend):
+    assert Config().desktop.update_channel == "stable"
+    backend.path.write_text("[desktop]\ncheck_updates = false\n")
+    assert load(backend.path).desktop.update_channel == "stable"
+    await backend.dispatch("settings.save", {"config": {"desktop": {"update_channel": "nightly"}}})
+    config = load(backend.path)
+    assert config.desktop.update_channel == "nightly" and not config.desktop.check_updates
+    with pytest.raises(ValueError, match="Update channel"):
+        await backend.dispatch("settings.save", {"config": {"desktop": {"update_channel": "dev"}}})
+    assert load(backend.path) == config
+
+
+async def test_channel_switch_invalidates_completed_and_inflight_update_checks(backend, monkeypatch):
+    import threading
+
+    from caelum import updates
+    from caelum.ipc_contract import validate_request
+
+    started = asyncio.Event()
+    finish = threading.Event()
+    loop = asyncio.get_running_loop()
+
+    def slow_check(channel):
+        assert channel == "nightly"
+        loop.call_soon_threadsafe(started.set)
+        assert finish.wait(5)
+        return {"version": "0.6.0-rc.2"}
+
+    async def select(channel):
+        await backend.dispatch("settings.save", {"config": {"desktop": {"update_channel": channel}}})
+
+    monkeypatch.setattr(backend, "idle", AsyncMock())
+    await select("nightly")
+    monkeypatch.setattr(updates, "check", lambda channel: {"version": "0.6.0-rc.1"})
+    assert await backend.dispatch("updates.check", {}) == {"version": "0.6.0-rc.1"}
+    with pytest.raises(ValueError, match="changed"):
+        await backend.dispatch("updates.stage", {"version": "0.6.0-rc.2"})
+    await select("stable")
+    with pytest.raises(ValueError, match="Check for updates first"):
+        await backend.dispatch("updates.stage", {})
+    with pytest.raises(ValueError):
+        validate_request("updates.stage", {"version": 3})
+    await select("nightly")
+    monkeypatch.setattr(updates, "check", slow_check)
+    pending = asyncio.create_task(backend.dispatch("updates.check", {}))
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        await select("stable")
+        await select("nightly")
+    finally:
+        finish.set()
+    assert await pending is None
+    with pytest.raises(ValueError, match="Check for updates first"):
+        await backend.dispatch("updates.stage", {})
+
+
+async def test_dictionary_preview_matches_delivery_rules_without_writing(backend):
+    config = load(backend.path)
+    config.cleanup.replacements = {"sea lum studio": "Studio", "Caelum": "cascade"}
+    save(config, backend.path)
+    before = backend.path.read_bytes()
+    result = await backend.dispatch("dictionary.preview", {
+        "text": "SEA LUM studio, sea lum and sea lum_id.",
+        "heard": "sea lum", "replacement": "Caelum",
+    })
+    assert result == {"text": "Studio, Caelum and sea lum_id.", "matches": 1}
+    assert before == backend.path.read_bytes()
+    with pytest.raises(ValueError, match="Dictionary"):
+        await backend.dispatch("dictionary.preview", {"text": "x", "heard": " ", "replacement": "y"})
+
+
+@pytest.mark.parametrize("method,params", [
+    ("dictionary.preview", {"heard": "x", "replacement": 1, "text": "x"}),
+    ("transcript.latest", {"history": True}),
+])
+def test_invalid_correction_requests(method, params):
+    from caelum.ipc_contract import validate_request
+
+    with pytest.raises(ValueError, match="Invalid request"):
+        validate_request(method, params)

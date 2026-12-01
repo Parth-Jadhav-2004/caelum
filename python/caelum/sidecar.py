@@ -50,6 +50,7 @@ class Backend:
         self.mutation_lock = asyncio.Lock()
         self.model_feedback_lock = asyncio.Lock()
         self.update = None
+        self.update_generation = 0
         self.setup_checks = set()
         self.shutdown_complete = False
         self.restore_setup_checks = True
@@ -234,7 +235,7 @@ class Backend:
         title, detail = service_presentation(value if value["running"] else None)
         selected = self.switching_model or self.pending_model or config.stt.local_model
         progress = self.models.states.get(selected, {})
-        if value.get("state") in ("hidden", "success", "unrefined", "saved", "copied", "no_speech"):
+        if value.get("state") in ("hidden", "success", "unrefined", "saved", "copied", "no_speech", "empty_result"):
             if self.switching_model:
                 title, detail = "Loading speech model", get_model(selected)["label"]
             elif progress.get("state") in ("queued", "downloading", "stalled", "verifying", "installing", "failed"):
@@ -369,6 +370,18 @@ class Backend:
                     for name in {config.stt.key_env, config.cleanup.key_env}
                 },
             }
+        if method == "transcript.latest":
+            return await asyncio.to_thread(request, method, token=params["session"])
+        if method == "dictionary.preview":
+            from .config import validate
+            from .dictionary import replace_phrases
+
+            heard = params["heard"]
+            config.cleanup.replacements[heard] = params["replacement"]
+            validate(config)
+            text, matches = replace_phrases(params["text"], config.cleanup.replacements,
+                                            preview_key=heard)
+            return {"text": text, "matches": matches}
         if method == "status":
             return await self.status()
         if method == "models.list":
@@ -474,6 +487,12 @@ class Backend:
             if config.stt != previous.stt:
                 await self.idle()
             warning = await self.save_settings(config, previous)
+            if config.desktop.update_channel != previous.desktop.update_channel:
+                self.update_generation += 1
+                self.update = None
+                from .updates import pending_update
+
+                await asyncio.to_thread(pending_update, config.desktop.update_channel)
             if (config.stt.engine != previous.stt.engine or config.stt.local_model != previous.stt.local_model) and (
                 config.stt.engine == "online" or config.stt.local_model
             ):
@@ -643,19 +662,27 @@ class Backend:
         elif method == "updates.check":
             from .updates import check
 
-            self.update = await asyncio.to_thread(check)
-            return {"version": self.update["version"]} if self.update else None
-        elif method == "updates.testing":
-            from .updates import check_testing
-
-            return await asyncio.to_thread(check_testing)
+            channel = config.desktop.update_channel
+            self.update_generation += 1
+            generation = self.update_generation
+            self.update = None
+            found = await asyncio.to_thread(check, channel)
+            if self.update_generation != generation or load(self.path).desktop.update_channel != channel:
+                return None
+            if found and found.get("installed"):
+                return found
+            self.update = (channel, found) if found else None
+            return {"version": found["version"]} if found else None
         elif method == "updates.stage":
             from .updates import stage
 
             await self.idle()
-            if not self.update:
+            if not self.update or self.update[0] != config.desktop.update_channel:
                 raise ValueError("Check for updates first")
-            return await asyncio.to_thread(stage, self.update)
+            channel, update = self.update
+            if params.get("version", update["version"]) != update["version"]:
+                raise ValueError("The available update changed. Check again before installing.")
+            return await asyncio.to_thread(stage, update, channel)
         elif method == "updates.apply":
             from .desktop_services import install_queued_update
 
@@ -664,8 +691,8 @@ class Backend:
                 from .updates import apply_pending
 
                 await self.stop_idle()
-                return await asyncio.to_thread(apply_pending)
-            return await asyncio.to_thread(install_queued_update)
+                return await asyncio.to_thread(apply_pending, config.desktop.update_channel, params.get("version"))
+            return await asyncio.to_thread(install_queued_update, config.desktop.update_channel, params.get("version"))
         elif method == "updates.discard":
             from .updates import discard_pending
 
@@ -673,7 +700,7 @@ class Backend:
         elif method == "updates.pending":
             from .updates import pending_update
 
-            return await asyncio.to_thread(pending_update)
+            return await asyncio.to_thread(pending_update, config.desktop.update_channel)
         else:
             raise ValueError("Unknown method")
         return {"ok": True}
@@ -723,12 +750,13 @@ async def run(output=None):
                 "status",
                 "history",
                 "summary",
+                "transcript.latest",
+                "dictionary.preview",
                 "devices",
                 "microphone.test",
                 "practice",
                 "sample.cancel",
                 "updates.check",
-                "updates.testing",
                 "models.list",
             }:
                 result = await backend.dispatch(method, params)

@@ -45,7 +45,7 @@ removed with their widgets; four real Hyprland tests remain opt-in.
 - [ ] MPRIS pauses only playing media and resumes safely after completion/cancel.
 - [ ] Lock/suspend cancels capture; no late insertion after unlock.
 - [ ] Closing hides only with a working tray; watcher loss reopens the window;
-  tray open/pause/resume/quit, active-work quit confirmation, second-instance activation.
+  tray open/pause/resume/quit, single-action quit during active work, second-instance activation.
 - [ ] Parent/sidecar/HUD failure stops recording; no orphan capture/hotkey bindings.
 - [ ] App-launcher discovery and next-login autostart with provider credentials.
 - [ ] Install each target-native .deb/.rpm/Arch package in a clean desktop image,
@@ -86,3 +86,11 @@ Use a disposable account on Ubuntu GNOME Wayland, KDE Plasma Wayland, and one X1
 Before recording, agree on the synthetic phrase **“Start Caelum test number forty two and finish here.”** Require both boundary words, the name and number (digits or words), no missing content, and no invented words on silence. Report counts/pass/fail rather than retaining private speech. Repeat on a built-in and USB/Bluetooth mic, unplug/reconnect, switch away from a wrong input and retry. Complete the lifecycle list above, keyboard-only, screen reader and 200% scaling. Hyprland needs its own hold/release, HUD and original-window paste test before showing it in launch media.
 
 For upgrades, seed disposable stable 0.4.2 settings and history, snapshot the VM, exercise signature/hash rejection and a correctly signed staged update through polkit, restart and verify preserved settings/history. Rehearse restoring the snapshot. Use a controlled staging trust setup for rehearsal, never the production signing secret on a test machine, and record which trust path was tested. A manual RC package install is not a signed updater test. Leave main gated if an authorized signed rehearsal is unavailable.
+
+
+For channel-aware packages, seed an existing Stable profile with launch checks off.
+Check manually, opt into Nightly, install two numbered RCs of the same base
+version and verify the running build after each restart. Cancel and retry
+authorization or Windows Setup. Return to Stable with an RC staged and verify
+the RC can no longer be installed. Exercise promotion from both the accepted RC
+and a different RC, and confirm settings, history and the launch-check preference.

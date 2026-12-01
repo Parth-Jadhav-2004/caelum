@@ -345,3 +345,66 @@ async def test_internal_command_breaks_survive_cleanup(config, style, response, 
         assert await Providers(config, client).cleanup(dictated) == (
             response if valid else fallback, valid,
         )
+
+
+@pytest.mark.parametrize("outcome", ["accepted", "disabled", "timeout", "http_error", "rejected", "length"])
+async def test_replacements_follow_refinement_and_stay_out_of_requests(config, outcome):
+    config.stt.vocabulary = "Example"
+    config.cleanup.replacements = {"sea lum": "private_ID", "private_ID": "cascade"}
+    if outcome == "disabled":
+        config.cleanup.model = ""
+
+    def respond(request):
+        assert b"private_ID" not in request.content and b"cascade" not in request.content
+        if request.url.path.endswith("transcriptions"):
+            assert b"Example" in request.content
+            return httpx.Response(200, json={"text": "use sea lum and sea lum"})
+        assert outcome != "disabled"
+        assert b"Example" not in request.content
+        if outcome == "timeout":
+            raise httpx.ReadTimeout("timeout")
+        if outcome == "http_error":
+            return httpx.Response(503)
+        choice = {"message": {"content": "Use SEA LUM and sea lum."}}
+        if outcome == "rejected":
+            choice["message"]["content"] = "Discard the whole message"
+        if outcome == "length":
+            choice["finish_reason"] = "length"
+        return httpx.Response(200, json={"choices": [choice]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        provider = Providers(config, client, credential_resolver=lambda _: "test")
+        raw = (await provider.stt(bytes(320))).text
+        text, refined = await provider.cleanup(raw)
+        assert refined is (outcome == "accepted")
+        assert text == ("Use private_ID and private_ID." if refined else "use private_ID and private_ID")
+
+
+@pytest.mark.parametrize("primary", ["online", "local"])
+@pytest.mark.parametrize("online_rules", [False, True])
+async def test_scope_follows_successful_fallback_engine(config, primary, online_rules):
+    from caelum.providers import Transcript
+
+    config.stt.engine = primary
+    config.stt.fallback = "local" if primary == "online" else "online"
+    config.cleanup.online_replacements = online_rules
+    config.cleanup.replacements = {"sea lum": "Caelum"}
+    config.cleanup.model = ""
+    provider = Providers(config, client=AsyncMock())
+    failure_kind = "offline" if primary == "online" else "missing_model"
+    setattr(provider, f"_{primary}_stt", AsyncMock(side_effect=ProviderError("failed", failure_kind)))
+    setattr(provider, f"_{config.stt.fallback}_stt", AsyncMock(return_value=Transcript("sea lum", [])))
+    raw = (await provider.stt(b"audio")).text
+    assert provider.metrics["fallback"] == config.stt.fallback
+    expected = "Caelum" if online_rules or config.stt.fallback == "local" else "sea lum"
+    assert await provider.cleanup(raw) == (expected, False)
+    provider.client.post.assert_not_called()
+
+
+async def test_rules_apply_after_deterministic_online_list_without_upload(config):
+    config.cleanup.replacements = {"first": "wrong order", "sea lum": "Caelum", "Caelum": "cascade"}
+    provider = Providers(config, client=AsyncMock())
+    raw = "shopping list first sea lum second onion third oil"
+    text, refined = await provider.cleanup(raw)
+    assert refined and text == "Shopping list:\n\n1. Caelum\n2. Onion\n3. Oil"
+    provider.client.post.assert_not_called()
