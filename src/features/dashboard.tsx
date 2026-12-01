@@ -1,6 +1,6 @@
 import { CorrectionAction } from "@/components/correction-action";
 import { History } from "./history";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import {
@@ -136,7 +136,13 @@ export function Dashboard({ config }: { config: Config }) {
             {nativeShortcut ? (
               <>
                 {config.app.recording_mode === "toggle" ? "Press" : "Hold"}{" "}
-                <kbd>{formatShortcut(config.app.hotkey)}</kbd> to dictate
+                {formatShortcut(config.app.hotkey).split(/\s*\+\s*/).map((key, index) => (
+                  <Fragment key={index}>
+                    {index > 0 && <span className="text-muted-foreground"> + </span>}
+                    <kbd className="inline-block min-w-10 rounded-md border-input border-b-[3px] bg-background px-2 py-1 text-center text-title">{key}</kbd>
+                  </Fragment>
+                ))}{" "}
+                to dictate
               </>
             ) : (
               "Record, finish, then copy your transcript"
@@ -173,12 +179,12 @@ export function Dashboard({ config }: { config: Config }) {
         <div
           aria-label="Today’s activity"
           aria-busy={summary.isPending}
-          className="flex min-h-12 flex-wrap gap-8 border-b pb-6 text-meta text-muted-foreground tabular-nums"
+          className="flex min-h-12 flex-wrap items-baseline gap-x-8 gap-y-2 border-b pb-6 text-base text-muted-foreground tabular-nums"
         >
           <span>
-            <strong className="mr-2 text-foreground">
+            <strong className="mr-2 text-title text-foreground">
               {summary.isPending ? (
-                <Skeleton className="inline-block h-4 w-8 align-middle" />
+                <Skeleton className="inline-block h-5 w-8 align-middle" />
               ) : summary.isError ? (
                 "—"
               ) : (
@@ -188,9 +194,9 @@ export function Dashboard({ config }: { config: Config }) {
             Words today
           </span>
           <span>
-            <strong className="mr-2 text-foreground">
+            <strong className="mr-2 text-title text-foreground">
               {summary.isPending ? (
-                <Skeleton className="inline-block h-4 w-8 align-middle" />
+                <Skeleton className="inline-block h-5 w-8 align-middle" />
               ) : summary.isError ? (
                 "—"
               ) : (
@@ -200,9 +206,9 @@ export function Dashboard({ config }: { config: Config }) {
             Words/min
           </span>
           <span>
-            <strong className="mr-2 text-foreground">
+            <strong className="mr-2 text-title text-foreground">
               {summary.isPending ? (
-                <Skeleton className="inline-block h-4 w-8 align-middle" />
+                <Skeleton className="inline-block h-5 w-8 align-middle" />
               ) : summary.isError ? (
                 "—"
               ) : (

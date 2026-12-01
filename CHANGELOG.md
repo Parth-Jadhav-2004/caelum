@@ -4,6 +4,7 @@ Release notes, newest first.
 
 ## 0.5.6
 
+- Home shows each key of the dictation shortcut separately and uses larger text for words today, words per minute and the day streak.
 - Online dictation now refines prose, lists, email and code automatically. The Styles page has been removed. New online profiles use Groq for refinement, and existing profiles keep their configured model or transcription-only setting. Saved Dictionary corrections still apply after refinement according to their configured scope.
 
 ## 0.5.5
