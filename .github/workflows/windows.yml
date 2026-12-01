@@ -51,8 +51,8 @@ jobs:
           $installer = Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe
           $dest = "$env:RUNNER_TEMP\Caelum Install"
           $process = Start-Process $installer.FullName -ArgumentList "/S /D=$dest" -Wait -PassThru
-          if (!(Test-Path "$dest/engine/licenses/third-party/inventory.json")) { throw "Missing dependency notices" }
           if ($process.ExitCode -ne 0) { throw "NSIS install failed: $($process.ExitCode)" }
+          if (!(Test-Path "$dest/engine/licenses/third-party/inventory.json")) { throw "Missing dependency notices" }
           & "$dest\engine\python.exe" scripts/smoke_windows_engine.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:CAELUM_SMOKE_TEST = "1"
