@@ -63,7 +63,7 @@ export function DownloadProgress({ model }: { model: SpeechModel }) {
           aria-valuetext={detail}
           className="h-2 overflow-hidden rounded-full bg-muted"
         >
-          <span className="block h-full w-1/3 bg-muted-foreground motion-safe:animate-pulse" />
+          <span className="block h-full w-1/3 bg-muted-foreground" />
         </div>
       ) : (
         <Progress

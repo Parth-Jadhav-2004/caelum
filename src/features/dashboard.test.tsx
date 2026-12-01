@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { vi, describe, it, expect, beforeEach } from "vitest";
-import { Dashboard, DeviceSelect, Waveform } from "./dashboard";
+import { Dashboard, DeviceSelect } from "./dashboard";
 import { History } from "./history";
 import { Shortcut } from "./settings";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -121,11 +121,11 @@ describe("recording controls", () => {
     await userEvent.click(screen.getByText("View transcript"));
     expect(await screen.findByText("- First - Second")).toHaveTextContent("- First - Second");
   });
-  it("uses only supplied microphone levels", () => {
-    const { container } = render(<Waveform values={[0, 0.5, 1]} />);
-    expect(
-      [...container.querySelectorAll("span")].map((e) => e.style.height),
-    ).toEqual(["4px", "27px", "50px"]);
+  it("shows a steady recording status on Home", () => {
+    useApp.setState({ status: { running: true, state: "recording", title: "Recording", detail: "", paused: false } });
+    mount(<Dashboard config={config} />);
+    expect(screen.getByText("Recording…")).toBeVisible();
+    expect(screen.queryByRole("img", { name: "Microphone input level" })).toBeNull();
   });
   it("shows the last Windows notice when Home opens after retry expired", () => {
     const notice = "Retry window expired. Pending audio discarded; record again.";
