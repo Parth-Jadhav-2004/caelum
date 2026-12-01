@@ -5,6 +5,7 @@ Clipboard-free delivery uses the original editable accessibility object when ava
 
 import asyncio
 import os
+import re
 import uuid
 from contextlib import suppress
 
@@ -85,9 +86,13 @@ class Bindings:
                     with suppress(OSError, RuntimeError, TimeoutError):
                         pid = await command("xdotool", "getwindowpid", window)
                         target.pid = int(pid) if pid.isdecimal() else -1
-                    app_id = await command("xdotool", "getwindowclassname", window)
-                    target.terminal = terminal_window(app_id)
-                    target.self_window = app_id.lower() in {APP_ID.lower(), "caelum-desktop", "caelum"}
+                    # WM_CLASS contains the instance first and the application class second.
+                    prop = await command("xprop", "-id", window, "-notype", "-f", "WM_CLASS", "8s",
+                                         r" = $1\n", "WM_CLASS")
+                    if match := re.fullmatch(r'WM_CLASS = "([\w.-]+)"', prop):
+                        app_id = match[1].lower()
+                        target.terminal = terminal_window(app_id)
+                        target.self_window = app_id in {APP_ID.lower(), "caelum-desktop", "caelum"}
         return target
 
     async def paste_formatted(self, text, target):

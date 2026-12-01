@@ -4,7 +4,7 @@
 
 - **No microphone or silence:** select the input in Settings → General. Check the desktop input meter and mute switch; reconnect USB/Bluetooth and wait for device discovery. Use the local microphone test before trying transcription. `caelum devices` lists the inputs visible to the app.
 - **Shortcut denied or unavailable:** New setups use **Super+Alt+V** on GNOME, KDE and other portal desktops, or **Ctrl+Super** on native Hyprland. If the portal denies the shortcut, choose **Record** on Home, then **Finish recording**. If you change the shortcut, use **Restart Caelum** in Settings to activate the pending binding.
-- **Pasting the result:** If Caelum shows **Copied**, paste in your editor. You can also copy a saved transcript from History. With history and automatic clipboard copying both off, choose **View transcript** on Home before recording again. Check `wl-copy` on Wayland or `xclip` and `xdotool` on X11 if clipboard delivery fails.
+- **Pasting the result:** If Caelum shows **Copied**, paste in your editor. You can also copy a saved transcript from History. With history and automatic clipboard copying both off, choose **View transcript** on Home before recording again. Check `wl-copy` on Wayland or `xclip`, `xdotool` and `xprop` on X11 if clipboard delivery fails.
 - **No tray icon:** some desktops have no tray watcher. Keep the window open while dictating; reopen Caelum from the app launcher.
 - **Blank window:** quit Caelum, then try `WEBKIT_DISABLE_DMABUF_RENDERER=1 caelum-desktop` for this launch only. See the driver notes below.
 - **Local model unavailable:** choose a compatible downloaded model in Settings → Transcription. On x86-64, local inference needs AVX2 and sufficient available RAM. A model download needs network and disk space; local dictation does not require an online fallback.
@@ -15,16 +15,16 @@
 Build inside the target distro; do not reuse an Arch-linked executable on Debian.
 
 - Arch/Omarchy: `base-devel rust nodejs npm uv webkit2gtk-4.1 libappindicator-gtk3
-  librsvg patchelf portaudio libpulse libnotify libsecret wl-clipboard xclip xdotool
+  librsvg patchelf portaudio libpulse libnotify libsecret wl-clipboard xclip xdotool xorg-xprop
   python-gobject python-cairo gtk4 gtk4-layer-shell zstd`.
 - Debian/Ubuntu: `build-essential pkg-config libwebkit2gtk-4.1-dev
   libayatana-appindicator3-dev librsvg2-dev patchelf libportaudio2 pulseaudio-utils
-  libnotify-bin libglib2.0-bin libsecret-tools wl-clipboard xclip xdotool python3-venv`.
+  libnotify-bin libglib2.0-bin libsecret-tools wl-clipboard xclip xdotool x11-utils python3-venv`.
   Optional native HUD: `python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-4.0`
   and gtk4-layer-shell (not shipped by all supported releases).
 - Fedora: `gcc gcc-c++ make pkgconf-pkg-config webkit2gtk4.1-devel
   libappindicator-gtk3-devel librsvg2-devel patchelf portaudio pulseaudio-utils
-  libnotify libsecret python3-gobject python3-cairo gtk4 wl-clipboard xclip xdotool rpm-build`.
+  libnotify libsecret python3-gobject python3-cairo gtk4 wl-clipboard xclip xdotool xprop rpm-build`.
 
 Install Node 24+, current stable Rust, and uv for source builds. Native packages
 install the required runtime libraries automatically. gtk4-layer-shell is optional
