@@ -60,10 +60,15 @@ async def test_hyprland_changed_target_skips_both_insertion_and_clipboard(monkey
     clipboard.assert_not_awaited()
 
 
-async def test_hyprland_falls_back_to_wayland_typing_without_atspi_or_clipboard(monkeypatch):
-    from caelum.linux import Target, insert
+@pytest.mark.parametrize("terminal", [False, True], ids=["editor", "terminal"])
+async def test_hyprland_falls_back_to_wayland_typing_without_atspi_or_clipboard(
+    monkeypatch, terminal, deliver_correction,
+):
+    from types import SimpleNamespace
 
-    target = Target("0xabc", 12, 0, "", terminal=False, field=None)
+    from caelum.linux import Target
+
+    target = Target("0xabc", 12, 0, "", terminal=terminal, field=None)
     monkeypatch.setattr("caelum.linux.hypr_json", AsyncMock(return_value={"address": "0xabc", "pid": 12}))
     monkeypatch.setattr(fi, "probe_focused_field", AsyncMock(return_value=fi.FieldProbe()))
     typed = AsyncMock(return_value=True)
@@ -71,9 +76,10 @@ async def test_hyprland_falls_back_to_wayland_typing_without_atspi_or_clipboard(
     monkeypatch.setattr("caelum.wayland_input.type_text", typed)
     monkeypatch.setattr("caelum.linux.command", clipboard)
 
-    assert await insert("Direct into VS Code", target, auto_copy=False) is True
+    outcome = await deliver_correction("update the Redmi in VS Code", target, SimpleNamespace())
+    assert outcome == "inserted"
     typed.assert_awaited_once()
-    assert typed.call_args.args == ("Direct into VS Code",)
+    assert typed.call_args.args == ("update the README in VS Code",)
     assert await typed.call_args.kwargs["verify_focus"]() is True
     clipboard.assert_not_awaited()
 

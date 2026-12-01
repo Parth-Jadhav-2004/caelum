@@ -18,6 +18,7 @@ import {
   Settings as SettingsIcon,
   BookOpen,
 } from "lucide-react";
+import { CorrectionSettings } from "@/lib/correction-settings";
 import { useEngine } from "@/hooks/use-engine";
 import { useApp, type Page } from "@/stores/app";
 import { ipc, errorText, IpcError, type Config, type ConfigPatch } from "@/lib/ipc";
@@ -151,15 +152,29 @@ function MobileSidebarOpener() {
   ) : null;
 }
 export default function App() {
-  const settingsGroup = useApp((s) => s.settingsGroup);
+  const notice = useApp((s) => s.updateNotice);
+  const openSettings = useApp((s) => s.openSettings);
   const page = useApp((s) => s.page),
     navigate = useApp((s) => s.navigate),
     engineError = useApp((s) => s.engineError);
   const [restarting, setRestarting] = useState(false),
     [command, setCommand] = useState(false),
-    [updateAvailable, setUpdateAvailable] = useState(false),
     [config, setConfig] = useState<Config | null>(null),
     [saveState, setSaveState] = useState("Saved automatically");
+  const updateVersion = notice?.channel === config?.desktop.update_channel ? notice?.version : null;
+  const queued = !!notice?.queued;
+  useEffect(() => {
+    if (!updateVersion) return;
+    const id = toast.info(queued ? "Update ready to install" : "New update available", {
+      id: "caelum-update",
+      description: queued
+        ? `Reopen the installer to finish updating to Caelum ${updateVersion}.`
+        : `Caelum ${updateVersion} is available.`,
+      duration: Infinity,
+      action: { label: "Review update", onClick: () => openSettings("System") },
+    });
+    return () => { toast.dismiss(id); };
+  }, [updateVersion, queued, openSettings]);
   const draft = useRef<Config | null>(null);
   const pendingPatch = useRef<ConfigPatch>({});
   const failedPatch = useRef<ConfigPatch>({});
@@ -237,31 +252,32 @@ export default function App() {
     initialized.current = true;
     draft.current = bootstrap.data.config;
     setConfig(bootstrap.data.config);
-    // This is a local version check, even when online update checks are off.
-    if (/Windows/i.test(navigator.userAgent))
-      void ipc("updates.pending", {})
-        .then((pending) => {
-          if (pending?.state === "installed")
-            toast.success(`Update confirmed: Caelum ${pending.version} is running.`);
-          else if (pending?.state === "queued") {
-            setUpdateAvailable(true);
-            toast.info(`Caelum ${pending.version} is not installed yet. Open the installer from Settings to retry.`);
-          }
-        })
-        .catch(() => {});
-    if (!bootstrap.data.setup.complete) navigate("setup");
-    else {
-      void action(() => ipc("service.start", {}));
-      if (bootstrap.data.config.desktop.check_updates)
-        void ipc("updates.check", {})
-          .then((value) => {
-            if (value) {
-              setUpdateAvailable(true);
-              toast.info(`Caelum ${value.version} is available in Settings.`);
-            }
-          })
-          .catch(() => {});
+    const { setup, config } = bootstrap.data;
+    if (!setup.complete) navigate("setup");
+    else void action(() => ipc("service.start", {}));
+
+    const channel = config.desktop.update_channel;
+    async function checkForUpdate() {
+      let queuedVersion: string | undefined;
+      // A queued Windows installer can be retried even with online checks off.
+      if (/Windows/i.test(navigator.userAgent)) {
+        const pending = await ipc("updates.pending", {}).catch(() => null);
+        if (draft.current?.desktop.update_channel !== channel) return;
+        if (pending?.state === "installed")
+          toast.success(`Update confirmed: Caelum ${pending.version} is running.`);
+        if (pending?.state === "queued") {
+          queuedVersion = pending.version;
+          useApp.setState({ updateNotice: { channel, version: pending.version, queued: true } });
+        }
+      }
+      if (!setup.complete || !config.desktop.check_updates) return;
+      const found = await ipc("updates.check", {});
+      const desktop = draft.current?.desktop;
+      if (found && !found.installed && found.version !== queuedVersion &&
+          desktop?.check_updates && desktop.update_channel === channel)
+        useApp.setState({ updateNotice: { channel, version: found.version } });
     }
+    void checkForUpdate().catch(() => {});
   }, [bootstrap.data, navigate]);
   useEffect(() => {
     const saved = bootstrap.data?.config.stt;
@@ -293,6 +309,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", handler);
   }, []);
   function change(next: Config) {
+    if (next.desktop.update_channel !== draft.current?.desktop.update_channel) useApp.setState({ updateNotice: null });
     pendingPatch.current = mergePatch(
       pendingPatch.current,
       changedFields(draft.current, next),
@@ -435,7 +452,7 @@ export default function App() {
                       Help
                     </Button>
                     <span className="flex items-center gap-2 text-muted-foreground">
-                      {updateAvailable && (
+                      {updateVersion && (
                         <span
                           className="size-1.5 rounded-full bg-foreground"
                           role="img"
@@ -487,9 +504,12 @@ export default function App() {
                         : "screen-enter mx-auto max-w-5xl px-4 py-8 sm:px-8"
                     }
                   >
-                    {page === "home" && <Dashboard config={config} />}{" "}
+                    {(page === "home" || page === "history") && (
+                      <CorrectionSettings.Provider value={{ config, commit }}>
+                        {page === "home" ? <Dashboard config={config} /> : <History />}
+                      </CorrectionSettings.Provider>
+                    )}
                     {page === "statistics" && <Statistics />}
-                    {page === "history" && <History />}
                     {page === "dictionary" && (
                       <div className="space-y-8">
                         <h1 tabIndex={-1} className="text-title font-semibold">
@@ -500,7 +520,6 @@ export default function App() {
                     )}
                     {page === "settings" && (
                       <Settings
-                        initialGroup={settingsGroup}
                         config={config}
                         change={change}
                         saveState={saveState}

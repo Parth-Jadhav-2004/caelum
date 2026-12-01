@@ -41,12 +41,13 @@ const config = {
     base_url: "https://api.groq.com/openai/v1",
     key_env: "GROQ_API_KEY",
   },
-  desktop: { theme: "dark", sidebar_visible: true, check_updates: false },
+  desktop: { theme: "dark", sidebar_visible: true, update_channel: "stable", check_updates: false },
 } as Config;
 beforeEach(() => {
   useApp.setState({
     page: "home",
     settingsGroup: "General",
+    updateNotice: null,
     engineError: null,
     status: {
       running: true,
@@ -66,7 +67,6 @@ beforeEach(() => {
         autostart: false,
       };
     if (method === "status") return useApp.getState().status;
-    if (method === "updates.testing") return null;
     if (method === "history" || method === "devices") return [];
     if (method === "summary") return { daily: {}, activity: {} };
     return { saved: true };
@@ -148,7 +148,8 @@ it.each(["queued", "installed"])("reconciles a %s Windows update without an onli
     if (state === "installed")
       await waitFor(() => expect(confirmed).toHaveBeenCalledWith("Update confirmed: Caelum 0.5.1 is running."));
     else {
-      await waitFor(() => expect(reminder).toHaveBeenCalledWith(expect.stringContaining("0.5.1 is not installed yet")));
+      await waitFor(() => expect(reminder).toHaveBeenCalledWith("Update ready to install",
+        expect.objectContaining({ description: expect.stringContaining("0.5.1") })));
       expect(confirmed).not.toHaveBeenCalled();
     }
     expect(ipc).not.toHaveBeenCalledWith("updates.check", {});
@@ -159,6 +160,59 @@ it.each(["queued", "installed"])("reconciles a %s Windows update without an onli
     reminder.mockRestore();
   }
 });
+it.each([
+  ["stable", "0.6.0"],
+  ["nightly", "0.6.0-rc.10"],
+])("opens the detected %s update from the toast while Settings is already open", async (channel, version) => {
+  const original = vi.mocked(ipc).getMockImplementation()!;
+  let finishCheck!: (result: { version: string }) => void;
+  const check = new Promise<{ version: string }>((resolve) => { finishCheck = resolve; });
+  vi.mocked(ipc).mockImplementation(((method, params) => {
+    if (method === "bootstrap") return Promise.resolve({
+      config: { ...testConfig, desktop: { ...testConfig.desktop, check_updates: true, update_channel: channel } },
+      setup: { complete: true }, credentials: {}, autostart: false,
+    });
+    if (method === "updates.check") return check;
+    if (method === "updates.pending") return Promise.resolve(null);
+    return original(method, params);
+  }) as typeof ipc);
+
+  mount();
+  await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  expect(await screen.findByRole("region", { name: "General" })).toBeVisible();
+  await act(async () => finishCheck({ version }));
+  expect(await screen.findByText("New update available")).toBeVisible();
+  expect(screen.getByText(`Caelum ${version} is available.`)).toBeVisible();
+
+  await userEvent.click(screen.getByRole("button", { name: "Review update" }));
+  const system = await screen.findByRole("region", { name: "System" });
+  expect(await within(system).findByText(`Version ${version} available`)).toBeVisible();
+  await userEvent.click(within(system).getByRole("button", { name: "Update & restart" }));
+  expect(screen.getByRole("alertdialog")).toHaveTextContent(`Install Caelum ${version}?`);
+  expect(vi.mocked(ipc).mock.calls.filter(([method]) => method === "updates.check")).toHaveLength(1);
+  expect(vi.mocked(ipc).mock.calls.some(([method]) => ["updates.stage", "updates.apply"].includes(method))).toBe(false);
+});
+
+it("announces a manual check with launch checks off and clears the offer on channel change", async () => {
+  const original = vi.mocked(ipc).getMockImplementation()!;
+  vi.mocked(ipc).mockImplementation(((method, params) => {
+    if (method === "updates.check") return Promise.resolve({ version: "0.6.0" });
+    if (method === "updates.pending") return Promise.resolve(null);
+    return original(method, params);
+  }) as typeof ipc);
+  mount();
+  await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  await userEvent.click(await screen.findByRole("button", { name: "System" }));
+  const check = await screen.findByRole("button", { name: "Check updates" });
+  expect(ipc).not.toHaveBeenCalledWith("updates.check", {});
+  await userEvent.click(check);
+  expect(await screen.findByRole("button", { name: "Review update" })).toBeVisible();
+  await userEvent.click(screen.getByRole("combobox", { name: "Update channel" }));
+  await userEvent.click(screen.getByRole("option", { name: "Nightly" }));
+  await waitFor(() => expect(screen.queryByText("New update available")).not.toBeInTheDocument());
+  expect(screen.queryByText("Version 0.6.0 available")).not.toBeInTheDocument();
+});
+
 it("collapses the sidebar and persists the preference", async () => {
   mount();
   await screen.findByRole("heading", { name: /Record, finish/ });

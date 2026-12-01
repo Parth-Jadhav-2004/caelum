@@ -63,7 +63,7 @@ export function TranscriptDetails({ entry }: { entry: Dictation }) {
             "Offline cleanup"
           ) : !entry.refined ? (
             <span>
-              <span>Raw</span> · Text cleanup was skipped or unavailable.
+              <span>Unrefined</span> · Online refinement was skipped or unavailable.
             </span>
           ) : (
             "Cleaned up"

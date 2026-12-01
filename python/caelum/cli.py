@@ -211,6 +211,7 @@ def main():
     models.add_argument("id", nargs="?")
     bench = sub.add_parser("benchmark", help="Benchmark a user-provided WAV corpus (online uploads)")
     bench.add_argument("manifest", type=Path)
+    bench.add_argument("--single-only", action="store_true", help="Skip online chunked replay")
     bench.add_argument("--repeat", type=int, default=3)
     bench.add_argument("--output", default="benchmark-results.json")
     bench.add_argument("--engine", choices=["online", "local"], default="online")
@@ -293,7 +294,7 @@ def main():
                     parser.error("Online benchmark requires an online transcription config")
                 from .benchmark import benchmark
 
-                asyncio.run(benchmark(config, args.manifest, args.repeat, args.output))
+                asyncio.run(benchmark(config, args.manifest, args.repeat, args.output, args.single_only))
         elif args.command == "hud-demo":
 
             async def demo():

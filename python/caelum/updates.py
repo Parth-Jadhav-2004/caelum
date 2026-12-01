@@ -11,7 +11,6 @@ import stat
 import subprocess
 import tempfile
 import time
-from datetime import datetime
 from pathlib import Path
 
 REPOSITORY = "Parth-Jadhav-2004/caelum"
@@ -30,17 +29,36 @@ INSTALL_FAILED = "The package manager could not install Caelum. Check your packa
 INSTALL_BUSY = "The package database is locked. Finish other package operations, then retry."
 
 
+STABLE_VERSION = r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+RC_VERSION = STABLE_VERSION + r"-rc\.([1-9][0-9]*)"
+VERSION_PATTERN = STABLE_VERSION + r"(?:-rc\.([1-9][0-9]*))?"
+
+
 def version_tuple(value):
-    if not isinstance(value, str) or not re.fullmatch(
-        r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", value
-    ):
-        raise ValueError("Updates require a stable major.minor.patch version")
-    return tuple(map(int, value.split(".")))
+    match = isinstance(value, str) and re.fullmatch(VERSION_PATTERN, value)
+    if not match:
+        raise ValueError("Invalid stable or release candidate version")
+    major, minor, patch, rc = match.groups()
+    return (int(major), int(minor), int(patch), rc is None, int(rc or 0))
+
+
+def same_build(manifest, info):
+    # A promoted package is byte-identical to its accepted RC. The build ID
+    # also distinguishes reruns of the same commit.
+    return (bool(info.get("build")) and manifest.get("build") == info["build"]
+            and manifest["version"].split("-")[0] == info["version"].split("-")[0])
+
+
+def newer(manifest, info):
+    return (version_tuple(manifest["version"]) > version_tuple(info["version"])
+            and not same_build(manifest, info))
 
 
 def installed():
     try:
         info = json.loads((BASE / "release.json").read_text())
+        if "rc_number" in info:
+            info["version"] += "-rc." + info["rc_number"]
         version_tuple(info["version"])
         if os.name == "nt":
             return info if info.get("target") == "windows-x64" else None
@@ -172,14 +190,28 @@ def signature_candidates(signature):
         raise ValueError("Invalid update signature bundle") from error
 
 
-def verify_manifest(raw, signature, info, *, key=None, now=None):
+def verify_manifest(raw, signature, info, *, key=None, now=None, channel="stable"):
     if len(raw) > 65536 or not 0 < len(signature) <= 4096:
         raise ValueError("Invalid update signature or metadata size")
+    manifest = json.loads(raw)
+    if not isinstance(manifest, dict) or manifest.get("schema") != 1:
+        raise ValueError("Unsupported update manifest")
+    version_tuple(manifest["version"])
+    candidate = "-rc." in manifest["version"]
+    if candidate and channel != "nightly":
+        raise ValueError("Release candidates require the Nightly channel")
     with tempfile.TemporaryDirectory(prefix="caelum-verify-", dir=None if os.name == "nt" else "/tmp") as directory:
         work = Path(directory)
         (work / "manifest").write_bytes(raw)
         signatures = signature_candidates(signature)
-        keys = [read_regular(Path(key), 4096)] if key else trusted_public_keys(BASE, now=now)
+        if candidate:
+            public = info.get("nightly_public_key")
+            if not isinstance(public, str) or not public:
+                raise ValueError("This package has no Nightly verification key")
+            keys = [public.encode()]
+            public_key_id(keys[0])  # Enforce Ed25519 for raw Nightly signatures too.
+        else:
+            keys = [read_regular(Path(key), 4096)] if key else trusted_public_keys(BASE, now=now)
         verified = False
         for public in keys:
             matching = (
@@ -225,18 +257,14 @@ def verify_manifest(raw, signature, info, *, key=None, now=None):
                 break
         if not verified:
             raise ValueError("Update signature verification failed; nothing was installed")
-    manifest = json.loads(raw)
-    if manifest.get("schema") != 1:
-        raise ValueError("Unsupported update manifest")
-    version_tuple(manifest["version"])
     current_time = time.time() if now is None else now
     issued, expires = manifest["issued"], manifest["expires"]
     if not all(type(value) is int for value in (issued, expires)) or not (
         issued - 86400 <= current_time < expires <= issued + 90 * 86400
     ):
         raise ValueError("Update metadata expired or is not yet valid; check your clock")
-    if info["target"] == "windows-x64" and info["target"] not in manifest["assets"]:
-        raise WindowsPackageUnavailable("No Windows installer in this stable release")
+    if info["target"] not in manifest["assets"]:
+        raise PackageUnavailable("No update package for this installation")
     asset = manifest["assets"][info["target"]]
     name = asset["name"]
     if (
@@ -273,8 +301,8 @@ def fetch(client, url, maximum, output=None):
     return b"".join(chunks)
 
 
-class WindowsPackageUnavailable(ValueError):
-    """An authenticated stable release predates Windows packaging."""
+class PackageUnavailable(ValueError):
+    """An authenticated release omits this target."""
 
 
 def require_https(request):
@@ -294,167 +322,119 @@ def network_client(timeout):
     )
 
 
-def check():
-    info = installed()
-    if not info or not compatible(info):
-        raise RuntimeError("Use your package manager for updates to this installation")
+def fetch_update(client, root, info, *, expected=None, published_assets=None):
     import httpx
 
-    try:
-        with network_client(30) as client:
-            root = RELEASES + "/latest/download/"
-            raw = fetch(client, root + "update.json", 65536)
-            signature = fetch(client, root + "update.json.sig", 64)
-            if (BASE / "update-trust.json").exists():
-                try:
-                    signature = fetch(client, root + "update-signatures.json", 4096)
-                except httpx.HTTPStatusError as error:
-                    if error.response.status_code != 404:
-                        raise
-        manifest, _ = verify_manifest(raw, signature, info)
-    except WindowsPackageUnavailable:
-        return None
-    except httpx.HTTPError as error:
-        raise RuntimeError(
-            "Could not check updates. Check your connection and try again."
-        ) from error
-    if version_tuple(manifest["version"]) <= version_tuple(info["version"]):
-        return None
-    return {"version": manifest["version"], "raw": raw, "signature": signature}
+    candidate = expected is not None and "-rc." in expected
+    raw = fetch(client, root + "update.json", 65536)
+    signature = fetch(client, root + "update.json.sig", 64)
+    if not candidate and (BASE / "update-trust.json").exists():
+        try:
+            signature = fetch(client, root + "update-signatures.json", 4096)
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code != 404:
+                raise
+    manifest, asset = verify_manifest(raw, signature, info, channel="nightly" if candidate else "stable")
+    if expected is not None and manifest["version"] != expected:
+        raise ValueError("Signed update version differs from the published release tag")
+    if published_assets is not None and asset["name"] not in published_assets:
+        raise PackageUnavailable("The release does not contain this package")
+    return manifest, {"version": manifest["version"], "raw": raw, "signature": signature}
 
 
-def testing_source(release, version):
-    """Read the source commit date; publication time cannot order installed builds."""
-    source = release.get("target_commitish")
-    with network_client(30) as client:
-        if not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{40}", source):
-            tag = release["tag_name"]
-            if any(isinstance(asset, dict) and asset.get("name") == "provenance.zip"
-                   for asset in release.get("assets", [])):
-                # New releases bind the tag to the source SHA. Resolve it without unpacking a ZIP.
-                ref = json.loads(fetch(
-                    client, f"https://api.github.com/repos/{REPOSITORY}/git/ref/tags/{tag}", 65536,
-                ))
-                if ref["object"]["type"] != "commit":
-                    raise ValueError("Invalid testing source tag")
-                source = ref["object"]["sha"]
-            else:
-                provenance = json.loads(fetch(client, f"{RELEASES}/download/{tag}/candidate.json", 65536))
-                if provenance.get("schema") != 1 or provenance.get("version") != version:
-                    raise ValueError("Invalid testing source provenance")
-                source = provenance["sha"]
-            if not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{40}", source):
-                raise ValueError("Invalid testing source commit")
-        commit = json.loads(fetch(
-            client, f"https://api.github.com/repos/{REPOSITORY}/git/commits/{source}", 65536,
-        ))
-    date = datetime.fromisoformat(commit["committer"]["date"].replace("Z", "+00:00"))
-    if commit.get("sha") != source or date.tzinfo is None:
-        raise ValueError("Invalid testing source commit")
-    return source, date.timestamp()
-
-
-def check_testing():
-    """Discover testing releases for manual installation; never stage unsigned bytes."""
-    info = installed()
-    if not info or not compatible(info):
-        raise RuntimeError("Use your package manager for updates to this installation")
+def nightly_releases(client, info):
+    """List published candidates and Latest independently of release-list ordering."""
     import httpx
 
+    api = f"https://api.github.com/repos/{REPOSITORY}/releases"
+    stable = None
     try:
-        with network_client(30) as client:
-            api = f"https://api.github.com/repos/{REPOSITORY}/releases"
-            # Frequent development builds can push stable/testing out of page one.
-            # Read latest stable separately; never infer it from a truncated list.
-            try:
-                latest = json.loads(fetch(client, api + "/latest", 128 * 1024))
-            except httpx.HTTPStatusError as error:
-                if error.response.status_code != 404:
-                    raise
-                latest = None
-            if latest is not None and (
-                not isinstance(latest, dict) or latest.get("draft") is not False
+        latest = json.loads(fetch(client, api + "/latest", 256 * 1024))
+        if (not isinstance(latest, dict) or latest.get("draft") is not False
                 or latest.get("prerelease") is not False
                 or not isinstance(latest.get("tag_name"), str)
-                or not re.fullmatch(r"v\d+\.\d+\.\d+", latest["tag_name"])
-            ):
-                raise ValueError("Invalid latest stable release")
-            releases = []
-            truncated = False
-            for page in range(1, 6):
-                batch = json.loads(fetch(
-                    client, api + f"?per_page=20&page={page}", 512 * 1024,
-                ))
-                if not isinstance(batch, list) or len(batch) > 20:
-                    raise ValueError("Invalid release list")
-                releases.extend(batch)
-                if len(batch) < 20:
-                    break
+                or not re.fullmatch("v" + STABLE_VERSION, latest["tag_name"])):
+            raise ValueError("Invalid latest stable release")
+        stable = latest["tag_name"][1:]
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code != 404:
+            raise
+    candidates = {}
+    truncated = False
+    for page in range(1, 6):
+        batch = json.loads(fetch(client, api + f"?per_page=20&page={page}", 1024 * 1024))
+        if not isinstance(batch, list) or len(batch) > 20:
+            raise ValueError("Invalid release list")
+        for release in batch:
+            if not isinstance(release, dict):
+                raise ValueError("Invalid release list entry")
+            tag = release.get("tag_name")
+            if release.get("draft") is not False or not isinstance(tag, str):
+                continue
+            if release.get("prerelease") is False and re.fullmatch("v" + STABLE_VERSION, tag):
+                if stable is None or version_tuple(tag[1:]) > version_tuple(stable):
+                    stable = tag[1:]
+                continue
+            if release.get("prerelease") is not True or not re.fullmatch("v" + RC_VERSION, tag):
+                continue
+            names = {asset.get("name") for asset in release.get("assets", [])}
+            if {"update.json", "update.json.sig"} <= names:
+                candidates[tag[1:]] = names
+        if len(batch) < 20:
+            break
+    else:
+        truncated = True
+    for version in sorted(candidates, key=version_tuple, reverse=True):
+        if stable and version_tuple(version) <= version_tuple(stable):
+            break
+        if version_tuple(version) > version_tuple(info["version"]):
+            yield version, candidates[version]
+    if stable and version_tuple(stable) > version_tuple(info["version"]):
+        yield stable, None
+    if truncated:
+        raise ValueError("Nightly check reached the release history limit. Try again later.")
+
+
+def check(channel="stable"):
+    info = installed()
+    if not info or not compatible(info):
+        raise RuntimeError("Use your package manager for updates to this installation")
+    import httpx
+
+    try:
+        with network_client(30) as client:
+            if channel == "nightly":
+                releases = nightly_releases(client, info)
+            elif channel == "stable":
+                releases = [(None, None)]
             else:
-                truncated = True
-        stable = (0, 0, 0)
-        if latest:
-            stable = version_tuple(latest["tag_name"][1:])
-        candidates = []
-        for release in releases:
-            if not isinstance(release, dict) or release.get("draft") is not False:
-                continue
-            tag = release.get("tag_name", "")
-            if not isinstance(tag, str):
-                continue
-            if release.get("prerelease") is False and re.fullmatch(r"v\d+\.\d+\.\d+", tag):
-                stable = max(stable, version_tuple(tag[1:]))
-            elif release.get("prerelease") is True:
-                match = re.fullmatch(r"v(\d+\.\d+\.\d+)-rc\.([1-9]\d*)", tag)
-                if match:
-                    # Per-version RC numbering restarted at 1 after the run-ID series.
-                    numbered = any(isinstance(asset, dict) and asset.get("name") == "provenance.zip"
-                                   for asset in release.get("assets", []))
-                    candidates.append((version_tuple(match[1]), numbered, int(match[2]), release))
-        for version, _, _, release in sorted(candidates, key=lambda item: item[:3], reverse=True):
-            if version < version_tuple(info["version"]) or version <= stable:
-                continue
-            source = release.get("target_commitish")
-            same_build = bool(info.get("source") and info["source"] == source)
-            base_version = ".".join(map(str, version))
-            installed_date = info.get("source_date")
-            if (
-                not same_build and base_version == info["version"]
-                and type(installed_date) is int and installed_date > 0
-            ):
-                source, source_date = testing_source(release, base_version)
-                same_build = bool(info.get("source") and info["source"] == source)
-                if not same_build and source_date <= installed_date:
+                raise ValueError("Unknown update channel")
+            for version, assets in releases:
+                root = RELEASES + (f"/download/v{version}/" if version else "/latest/download/")
+                try:
+                    manifest, update = fetch_update(
+                        client, root, info, expected=version, published_assets=assets,
+                    )
+                except PackageUnavailable:
                     continue
-            target = info["target"]
-            name = (
-                f"caelum-{base_version}-windows-x64.exe" if target == "windows-x64"
-                else f"caelum-{base_version}-1-x86_64.pkg.tar.zst" if target == "arch"
-                else f"caelum-{base_version}-1.fedora43.x86_64.rpm" if target == "fedora-43"
-                else f"caelum_{base_version}-1_{target}_amd64.deb"
-            )
-            names = {name}
-            if target == "windows-x64":
-                names.add(f"caelum-{base_version}-x64-setup.exe")
-            if not any(
-                isinstance(asset, dict) and asset.get("name") in names
-                for asset in release.get("assets", [])
-            ):
-                continue
-            return {"version": release["tag_name"][1:], "installed": same_build}
-        if truncated:
-            raise ValueError("Release history exceeds bounded testing discovery; view GitHub releases")
-    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as error:
-        raise RuntimeError("Could not check testing releases. Try again.") from error
+                if newer(manifest, info):
+                    return update
+                if (same_build(manifest, info)
+                        and "-rc." in info["version"] and "-rc." not in manifest["version"]):
+                    return {"version": manifest["version"], "installed": True}
+                # This build or a newer release is already installed.
+                return None
+    except httpx.HTTPError as error:
+        raise RuntimeError("Could not check updates. Check your connection and try again.") from error
     return None
 
 
-def stage(update):
+def stage(update, channel="stable"):
     info = installed()
     if not info or not compatible(info):
         raise RuntimeError("This installation must be updated using its package manager")
-    manifest, asset = verify_manifest(update["raw"], update["signature"], info)
-    if version_tuple(manifest["version"]) <= version_tuple(info["version"]):
+    manifest, asset = verify_manifest(update["raw"], update["signature"], info, channel=channel)
+    if not newer(manifest, info):
         raise ValueError("Refusing an older or already installed update")
     import httpx
 
@@ -462,7 +442,7 @@ def stage(update):
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     pending = root / "pending"
     if pending.exists():
-        raise RuntimeError("An update is already queued; restart Caelum to install it")
+        raise RuntimeError("An update is already queued. Retry or discard it in Settings.")
     with tempfile.TemporaryDirectory(prefix="download-", dir=root) as directory:
         work = Path(directory)
         try:
@@ -512,15 +492,17 @@ def read_regular(path, maximum):
         return data
 
 
-def install_verified(pending):
+def install_verified(pending, channel="stable", version=None):
     """Privileged entry point: trust installed code/key, never caller-supplied commands."""
     info = installed()
     if os.geteuid() != 0 or not info or not compatible(info):
         raise RuntimeError("Updates require the official matching native package")
     raw = read_regular(pending / "update.json", 65536)
     signature = read_regular(pending / "update.json.sig", 4096)
-    manifest, asset = verify_manifest(raw, signature, info)
-    if version_tuple(manifest["version"]) <= version_tuple(info["version"]):
+    manifest, asset = verify_manifest(raw, signature, info, channel=channel)
+    if version is not None and manifest["version"] != version:
+        raise ValueError("The queued update changed. Check again before installing.")
+    if not newer(manifest, info):
         raise ValueError("Refusing to downgrade or reinstall Caelum")
     with tempfile.TemporaryDirectory(prefix="caelum-install-", dir="/tmp") as directory:
         package = Path(directory) / asset["name"]
@@ -537,9 +519,10 @@ def install_verified(pending):
                 remaining -= len(chunk)
         verify_package(package, asset)
         suffix = TARGETS[info["target"]][2]
+        same_version = manifest["version"].split("-")[0] == info["version"].split("-")[0]
         command = {
-            ".deb": ["/usr/bin/apt-get", "install", "-y", "--", str(package)],
-            ".rpm": ["/usr/bin/dnf", "install", "-y", "--", str(package)],
+            ".deb": ["/usr/bin/apt-get", "install", *(["--reinstall"] if same_version else []), "-y", "--", str(package)],
+            ".rpm": ["/usr/bin/dnf", "reinstall" if same_version else "install", "-y", "--", str(package)],
             ".pkg.tar.zst": ["/usr/bin/pacman", "-U", "--noconfirm", "--", str(package)],
         }[suffix]
         try:
@@ -552,39 +535,44 @@ def install_verified(pending):
             raise RuntimeError(
                 INSTALL_BUSY if "unable to lock database" in output else INSTALL_FAILED
             ) from error
+        if manifest.get("build") and not same_build(manifest, installed() or {}):
+            raise RuntimeError("The package manager did not install the confirmed Caelum build.")
 
 
-def pending_update():
+def pending_update(channel="stable"):
     """Keep downloads removable; only clear authenticated obsolete updates."""
     info = installed()
     pending = cache_dir() / "pending"
     if not pending.is_dir():
         return None
-    if not info:
+    if not info or not compatible(info):
         return {"state": "unverified", "version": None}
     try:
         manifest, asset = verify_manifest(
             read_regular(pending / "update.json", 65536),
-            read_regular(pending / "update.json.sig", 4096), info,
+            read_regular(pending / "update.json.sig", 4096), info, channel="nightly",
         )
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         # Pending status also controls Discard. Invalid/expired metadata must
         # remain discoverable; apply_pending still performs full verification.
         return {"state": "unverified", "version": None}
-    if version_tuple(manifest["version"]) <= version_tuple(info["version"]):
+    excluded = channel != "nightly" and "-rc." in manifest["version"]
+    if excluded or not newer(manifest, info):
+        confirmed = manifest["version"] if same_build(manifest, info) else info["version"]
+        status = None if excluded else {"state": "installed", "version": confirmed}
         if info["target"] == "windows-x64":
             # NSIS can reopen Caelum while the executable is still locked.
             # Preserve the manifest so the next inspection can retry cleanup.
             try:
                 (pending / asset["name"]).unlink(missing_ok=True)
             except PermissionError:
-                return {"state": "installed", "version": info["version"]}
+                return status
         discard_pending()
-        return {"state": "installed", "version": info["version"]}
+        return status
     return {"state": "queued", "version": manifest["version"]}
 
 
-def apply_pending():
+def apply_pending(channel="stable", version=None):
     info = installed()
     pending = cache_dir() / "pending"
     if not info or not pending.is_dir():
@@ -594,9 +582,11 @@ def apply_pending():
     manifest, asset = verify_manifest(
         read_regular(pending / "update.json", 65536),
         read_regular(pending / "update.json.sig", 4096),
-        info,
+        info, channel=channel,
     )
-    if version_tuple(manifest["version"]) <= version_tuple(info["version"]):
+    if version is not None and manifest["version"] != version:
+        raise ValueError("The queued update changed. Check again before installing.")
+    if not newer(manifest, info):
         discard_pending()
         return "no_update"
     verify_package(pending / asset["name"], asset)
@@ -614,7 +604,7 @@ def apply_pending():
         # lets pacman progress break the connection during its own transaction.
         subprocess.run(
             ["/usr/bin/pkexec", "/usr/bin/python3", "-I",
-             str(BASE / "updates.py"), str(pending)],
+             str(BASE / "updates.py"), str(pending), channel, manifest["version"]],
             check=True, stdin=subprocess.DEVNULL, capture_output=True, text=True,
         )
     except subprocess.CalledProcessError as error:
@@ -637,9 +627,9 @@ if __name__ == "__main__":
     import sys
 
     try:
-        if len(sys.argv) != 2:
+        if len(sys.argv) != 4 or sys.argv[2] not in ("stable", "nightly"):
             raise ValueError("Expected a staged update directory")
-        install_verified(Path(sys.argv[1]).resolve(strict=True))
+        install_verified(Path(sys.argv[1]).resolve(strict=True), sys.argv[2], sys.argv[3])
     except RuntimeError as error:
         sys.exit(str(error))
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):

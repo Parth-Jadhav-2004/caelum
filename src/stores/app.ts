@@ -5,6 +5,7 @@ export type Page =
 interface AppState {
   page: Page;
   settingsGroup: string;
+  updateNotice: { channel: string; version: string; queued?: true } | null;
   openSettings: (group: string) => void;
   status: Status | null;
   engineError: string | null;
@@ -15,6 +16,7 @@ interface AppState {
 export const useApp = create<AppState>((set) => ({
   page: "home",
   settingsGroup: "General",
+  updateNotice: null,
   openSettings: (settingsGroup) => set({ page: "settings", settingsGroup }),
   status: null,
   engineError: null,

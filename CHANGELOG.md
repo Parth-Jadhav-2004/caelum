@@ -2,15 +2,18 @@
 
 Release notes, newest first.
 
-## Unreleased
+## 0.5.6
 
-- Online refinement automatically handles prose, lists, email and code. The Styles page has been removed. Fresh online profiles use Groq for refinement. Existing profiles keep their configured model or transcription-only setting.
-
-- Choosing **Quit Caelum** exits in one step, including during recording.
-- Local dictation and online refinement now recognize conversational bullet lists introduced with “bullet points,” including “first one,” “second,” and “the third is.” Transcript previews preserve the list’s line breaks.
+- Online dictation now refines prose, lists, email and code automatically. The Styles page has been removed. New online profiles use Groq for refinement, and existing profiles keep their configured model or transcription-only setting. Saved Dictionary corrections still apply after refinement according to their configured scope.
 
 ## 0.5.5
 
+- When Caelum finds a new Stable or Nightly update, choose **Review update** in the notification to open its installation controls.
+- In **Settings → System**, choose **Nightly** to receive signed release candidates through the app on supported Linux and Windows packages. **Stable** remains the default. Caelum recognizes the accepted RC when it becomes Stable and offers the promoted package to users on earlier candidates.
+- Choose **Remember this correction** after a dictation on Home or in History details. Preview how a phrase such as “sea lum” will change to “Caelum” in future dictations. Home also works when history saving is off.
+- Dictionary replacements can now apply on device after online transcription and refinement. Existing saved rules keep their local-only scope until you enable **Use replacements for online dictation**. Dictionary also shows how your selected engine and fallback use vocabulary hints.
+- Choosing **Quit Caelum** exits in one step, including during recording.
+- Local dictation and Light and Thorough cleanup now recognize conversational bullet lists introduced with “bullet points,” including “first one,” “second,” and “the third is.” Transcript previews preserve the list’s line breaks.
 - Windows recognizes rich-text editors and locates the focused field inside Chromium-based browser windows. Identifying a browser field or Windows Terminal prompt runs in the background so the recording shortcut stays responsive.
 - Windows now types single-line dictation into focused browser text fields, editors and terminal prompts while preserving the clipboard. Native Edit and RichEdit fields continue to support multiline insertion.
 - Keyboard delivery stops if focus changes. Transcripts containing tabs or line breaks remain available to copy when using the keyboard fallback.

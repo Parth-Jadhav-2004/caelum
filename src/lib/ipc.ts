@@ -19,6 +19,7 @@ export interface Status {
   paused: boolean;
   pending_audio?: boolean;
   can_copy?: boolean;
+  finished_session?: string;
   storage_error?: boolean;
   notice?: string;
   backend?: string;
@@ -144,6 +145,11 @@ interface Methods {
   "models.use": [{ id: string; when_ready?: boolean }, { saved: boolean }];
   bootstrap: [Record<string, never>, Bootstrap];
   status: [Record<string, never>, Status];
+  "transcript.latest": [{ session: string }, { text: string }];
+  "dictionary.preview": [
+    { text: string; heard: string; replacement: string },
+    { text: string; matches: number },
+  ];
   history: [{ query?: string }, Dictation[]];
   summary: [Record<string, never>, Summary];
   devices: [Record<string, never>, Device[]];
@@ -181,14 +187,10 @@ interface Methods {
   "setup.stage": [{ stage: number }, Ack];
   "setup.skip": [Record<string, never>, Ack];
   launcher: [{ autostart?: boolean; enabled?: boolean }, string];
-  "updates.check": [Record<string, never>, { version: string } | null];
-  "updates.testing": [
-    Record<string, never>,
-    { version: string; installed: boolean } | null,
-  ];
-  "updates.stage": [Record<string, never>, string];
+  "updates.check": [Record<string, never>, { version: string; installed?: boolean } | null];
+  "updates.stage": [{ version?: string }, string];
   "updates.apply": [
-    Record<string, never>,
+    { version?: string },
     "installed" | "installer_launched" | "no_update",
   ];
   "updates.discard": [Record<string, never>, Ack];

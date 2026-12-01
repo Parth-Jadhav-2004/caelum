@@ -8,6 +8,8 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+from candidate_identity import candidate_fields
+
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / "src-tauri/windows-runtime"
 
@@ -41,7 +43,8 @@ def main():
             "--no-deps", "--link-mode", "copy", next(work.glob("caelum*.whl")))
     run(engine, "-I", "-c", "import sherpa_onnx, faster_whisper, sounddevice, caelum.windows_desktop; "
         "from caelum.windows_input import automation_types; automation_types()")
-    info = {"version": tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"],
+    info = {**candidate_fields(),
+            "version": tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"],
             "target": "windows-x64", "source": subprocess.check_output(
                 ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()}
     (site / "caelum/release.json").write_text(json.dumps(info), encoding="utf-8")

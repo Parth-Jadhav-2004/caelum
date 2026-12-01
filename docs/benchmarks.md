@@ -4,7 +4,7 @@
 
 Regression tests use deterministic fake providers. Native integration tests verify overlay protocol settings, compact geometry, focus preservation, reversible bindings, actual microphone cancellation without upload, and visible paste into a disposable GTK entry.
 
-Live Groq/OpenAI accuracy and release-to-visible-output latency have **not been measured**: credentials were absent during implementation and the private credential request timed out. No ≤3 second p95 claim is made, and the default remains `single`. The benchmark runner is ready for a consented corpus once credentials are available.
+The Dictionary benchmark measured live Groq recognition and refinement and local Parakeet and Whisper recognition on synthetic clips, with vocabulary on and off. It also scored exact spelling, unwanted substitutions and code layout. Timing ended when text was ready. Release-to-visible-output latency and live OpenAI accuracy remain unmeasured. [Dictionary results and reproduction steps](dictionary-plan.md#1-recognition-and-refinement-baseline)
 
 The native HUD test observed roughly 20–22 ms from a warm IPC event to a correctly sized mapped surface in local runs. This excludes native hotkey delivery, microphone initialization, actual first-pixel observation, and cold process startup. It does not establish the specification's complete key-down-to-first-visible-frame criterion.
 

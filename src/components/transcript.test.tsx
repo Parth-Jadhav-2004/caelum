@@ -42,7 +42,7 @@ it("preserves list line breaks in the preview and expanded transcript", async ()
   expect(transcript).toHaveClass("whitespace-pre-wrap");
   expect(transcript).not.toHaveClass("line-clamp-2");
   expect(screen.getByText("6 words")).toBeInTheDocument();
-  expect(screen.getByText("Raw")).toBeInTheDocument();
+  expect(screen.getByText("Unrefined")).toBeInTheDocument();
   await userEvent.keyboard("{Enter}");
   expect(screen.queryByText("6 words")).not.toBeInTheDocument();
 });
@@ -73,7 +73,7 @@ it("exposes selectable transcript words as text, independently of the details bu
     screen.getByRole("button", { name: "Show dictation details" }),
   ).not.toHaveTextContent("Words a screen reader can read");
 });
-it("keeps the Raw explanation visible with its metadata", async () => {
+it("keeps the refinement explanation visible with its metadata", async () => {
   render(
     <TooltipProvider>
       <TranscriptList
@@ -95,7 +95,7 @@ it("keeps the Raw explanation visible with its metadata", async () => {
     screen.getByRole("button", { name: "Show dictation details" }),
   );
   expect(
-    screen.getByText(/Text cleanup was skipped or unavailable/),
+    screen.getByText(/Online refinement was skipped or unavailable/),
   ).toBeVisible();
   expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 });

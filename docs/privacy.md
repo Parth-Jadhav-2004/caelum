@@ -12,6 +12,8 @@ Export is an explicit action with a sensitivity warning. Exported JSONL contains
 
 On this computer, a downloaded model transcribes speech locally without credentials. Provisioning downloads model files; local practice never uploads. Normal local dictation only tries an online provider if you explicitly enable online fallback. Online transcription sends captured speech and custom vocabulary (the request prompt) to your configured provider, Groq by default; online cleanup is enabled on fresh profiles and its configured provider receives the canonical transcript and conservative system prompt when refinement needs a model call. Clear the cleanup model to disable this transfer. Background chunking uploads before release when explicitly enabled. Credentials use the desktop Secret Service keyring through secret-tool. If unavailable, setup reports a mode-600 JSON private-file fallback under the Caelum config directory; this fallback is not encrypted. Saved keys override legacy environment keys. Deletion clears managed storage and prevents legacy environment values from returning, but does not edit external shell/environment files. Keys are never part of HUD IPC. OpenAI cleanup requests explicitly use `store=false`; provider retention and abuse-monitoring policies remain independent of local history. Review [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data) and your Groq account policies.
 
+**Remember this correction** requests a finished transcript from the unlocked recording service or uses a selected History entry. Home status events carry only the finished session ID. The editor previews matches locally and saves the confirmed phrase and spelling to settings, including when history is off. Speech and refinement requests exclude saved replacement rules. Vocabulary entries are separate and can be sent to the speech provider.
+
 **Copy transcripts to clipboard automatically** is off by default in Settings → Privacy & data (`desktop.auto_copy = false`). Explicit saved preferences are preserved. With it off, Caelum attempts direct insertion into the original focused window or text field without touching the clipboard. On Linux it uses the desktop accessibility interface when exposed and, on native Hyprland, Wayland virtual keyboard input while verifying the original window stays focused; on Windows it uses native edit controls or sends single-line Unicode keyboard input to the original browser field, editor or terminal prompt. If the target is unavailable or focus changes, choose **Copy transcript** on Home. The clipboard is untouched unless you explicitly copy. With history off, the finished text remains in service memory only until another recording, lock, pause, or quit.
 
 **Desktop clipboard managers, including Omarchy's clipboard manager, may retain copied text independently of Caelum.** Caelum does not disable or clear the user's clipboard manager.
@@ -38,12 +40,11 @@ practice text. Reopening Online setup can revalidate provider access; local prac
 ## Update checks
 
 Official updater-enabled native packages contact GitHub when the desktop window
-opens to fetch signed release metadata. GitHub and its download CDN can observe
+opens to fetch signed release metadata for the saved channel. Nightly also requests public release listings from the GitHub API. GitHub and its download CDN can observe
 your IP address and requested release/asset paths. Update requests do not include
 provider credentials, recordings, transcripts, history, device identifiers, or
 analytics events. Disable automatic checking in Settings → System to
 prevent launch-time checks; manual checks remain available. Package downloads
 require approval and are stored in the user's private data directory until
-installation or explicit discard. Installation requests administrator privileges
-through the desktop's polkit agent. The background service never performs update
+installation or discard. Switching to Stable removes a verified pending RC. Linux installation requests administrator privileges through the desktop’s polkit agent. Windows opens the verified installer. The background service never performs update
 network requests. See [updater security and lifecycle](updates.md).

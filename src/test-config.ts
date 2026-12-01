@@ -36,6 +36,7 @@ export const testConfig: Config = {
     key_env: "GROQ_API_KEY",
     model: "openai/gpt-oss-20b",
     contributor_consent: "",
+    online_replacements: true,
     replacements: {},
     reasoning_effort: "",
     timeout_seconds: 1.8,
@@ -43,6 +44,7 @@ export const testConfig: Config = {
   desktop: {
     history_enabled: true,
     auto_copy: false,
+    update_channel: "stable",
     check_updates: true,
     theme: "dark",
     color_theme: "t3-code",

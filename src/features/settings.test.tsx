@@ -2,9 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { act, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Settings } from "./settings";
+import { Dictionary, Settings } from "./settings";
 import { ipc } from "@/lib/ipc";
 import { testModels } from "@/test-models";
 import { testConfig } from "@/test-config";
@@ -14,6 +14,8 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/ipc", () => ({ ipc: vi.fn(), errorText: String }));
+
+beforeEach(() => useApp.setState({ settingsGroup: "General", updateNotice: null }));
 
 function mount(storage: string | { description: string; storage: string }) {
   vi.mocked(ipc).mockImplementation((async (method: string) => {
@@ -61,6 +63,7 @@ describe("credential storage warning", () => {
 });
 
 it("keeps model browsing passive and restores the confirmed transfer when returning to Transcription", async () => {
+  useApp.setState({ settingsGroup: "Transcription" });
   const list = structuredClone(testModels);
   const model = list.models[1];
   model.visible = false;
@@ -85,7 +88,6 @@ it("keeps model browsing passive and restores the confirmed transfer when return
           config={config}
           change={vi.fn()}
           commit={commit}
-          initialGroup="Transcription"
           saveState="Saved"
         />
       </TooltipProvider>
@@ -172,6 +174,7 @@ it("offers exactly seven settings groups and keeps advanced fields separate", as
   expect(screen.getAllByLabelText("Provider URL")).toHaveLength(2);
 });
 it("adds and removes vocabulary through the existing settings contract", async () => {
+  useApp.setState({ settingsGroup: "Dictionary" });
   const change = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -183,7 +186,6 @@ it("adds and removes vocabulary through the existing settings contract", async (
           }}
           change={change}
           saveState="Saved"
-          initialGroup="Dictionary"
         />
       </TooltipProvider>
     </QueryClientProvider>,
@@ -206,6 +208,7 @@ it("adds and removes vocabulary through the existing settings contract", async (
   );
 });
 it("saves Forever without changing the existing day limit", async () => {
+  useApp.setState({ settingsGroup: "Privacy & data" });
   const change = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -214,7 +217,6 @@ it("saves Forever without changing the existing day limit", async () => {
           config={testConfig}
           change={change}
           saveState="Saved"
-          initialGroup="Privacy & data"
         />
       </TooltipProvider>
     </QueryClientProvider>,
@@ -234,6 +236,7 @@ it("saves Forever without changing the existing day limit", async () => {
 });
 
 it("resets connection feedback when the checked provider changes", async () => {
+  useApp.setState({ settingsGroup: "Transcription" });
   vi.mocked(ipc).mockImplementation((async (method: string) =>
     method === "bootstrap"
       ? { credentials: {} }
@@ -248,7 +251,6 @@ it("resets connection feedback when the checked provider changes", async () => {
           config={config}
           change={vi.fn()}
           saveState="Saved"
-          initialGroup="Transcription"
         />
       </TooltipProvider>
     </QueryClientProvider>
@@ -291,6 +293,7 @@ it.each([
 );
 
 it("keeps update checks independent of an in-flight connection check", async () => {
+  useApp.setState({ settingsGroup: "Transcription" });
   vi.mocked(ipc).mockImplementation((async (method: string) =>
     method === "bootstrap"
       ? { credentials: {} }
@@ -306,7 +309,6 @@ it("keeps update checks independent of an in-flight connection check", async () 
           config={testConfig}
           change={vi.fn()}
           saveState="Saved"
-          initialGroup="Transcription"
         />
       </TooltipProvider>
     </QueryClientProvider>,
@@ -333,56 +335,32 @@ it("shows help on screen and focuses the selected group without repeated heading
   ).not.toBeInTheDocument();
 });
 
-it("finds same-version testing builds without offering unsigned automatic installation", async () => {
-  mount({ description: "Saved", storage: "keyring" });
-  const original = vi.mocked(ipc).getMockImplementation()!;
-  vi.mocked(ipc).mockImplementation(((method, params) =>
-    method === "updates.check"
-      ? Promise.resolve(null)
-      : method === "updates.testing"
-        ? Promise.resolve({ version: "0.4.1-rc.2", installed: false })
-        : original(method, params)) as typeof ipc);
-  await userEvent.click(screen.getByRole("button", { name: "System" }));
-  await userEvent.click(
-    await screen.findByRole("button", { name: "Check updates" }),
+it("offers a signed Nightly release for confirmation inside Settings", async () => {
+  useApp.setState({ settingsGroup: "System" });
+  const change = vi.fn();
+  vi.mocked(ipc).mockImplementation((async (method: string) =>
+    method === "updates.check" ? { version: "0.6.0-rc.10" } : null) as typeof ipc);
+  const client = new QueryClient();
+  const view = (channel: string) => (
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <Settings config={{ ...testConfig, desktop: { ...testConfig.desktop, update_channel: channel } }}
+          change={change} saveState="Saved" />
+      </TooltipProvider>
+    </QueryClientProvider>
   );
-  expect(
-    await screen.findByRole("button", { name: "Download testing build" }),
-  ).toBeEnabled();
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "0.4.1-rc.2 is available for manual installation",
-  );
-  expect(
-    screen.queryByRole("button", { name: "Update & restart" }),
-  ).not.toBeInTheDocument();
-  expect(ipc).not.toHaveBeenCalledWith("updates.stage", {});
-  await userEvent.click(
-    screen.getByRole("button", { name: "Download testing build" }),
-  );
-  expect(invoke).toHaveBeenCalledWith("open_releases", {
-    version: "0.4.1-rc.2",
-  });
-});
-
-it("reports a failed testing check while keeping a signed stable update available", async () => {
-  mount({ description: "Saved", storage: "keyring" });
-  const original = vi.mocked(ipc).getMockImplementation()!;
-  vi.mocked(ipc).mockImplementation(((method, params) =>
-    method === "updates.check"
-      ? Promise.resolve({ version: "0.4.2" })
-      : method === "updates.testing"
-        ? Promise.reject(new Error("Rate limited"))
-        : original(method, params)) as typeof ipc);
-  await userEvent.click(screen.getByRole("button", { name: "System" }));
-  await userEvent.click(
-    await screen.findByRole("button", { name: "Check updates" }),
-  );
-  expect(
-    await screen.findByRole("button", { name: "Update & restart" }),
-  ).toBeEnabled();
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "Testing releases could not be checked",
-  );
+  const app = render(view("stable"));
+  await userEvent.click(await screen.findByRole("combobox", { name: "Update channel" }));
+  await userEvent.click(screen.getByRole("option", { name: "Nightly" }));
+  expect(change).toHaveBeenCalledWith({ ...testConfig, desktop: { ...testConfig.desktop, update_channel: "nightly" } });
+  app.rerender(view("nightly"));
+  await userEvent.click(await screen.findByRole("button", { name: "Check updates" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Update & restart" }));
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("Install Caelum 0.6.0-rc.10?");
+  expect(vi.mocked(ipc).mock.calls.some(([method]) => method === "updates.stage")).toBe(false);
+  app.rerender(view("stable"));
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Check updates" })).toBeVisible();
 });
 
 it.each(["installed", "no_update"])(
@@ -486,6 +464,7 @@ it("retains a queued update after failure and shows its installation error", asy
 
 
 it("preserves cloud preferences while editing offline transcription settings", async () => {
+  useApp.setState({ settingsGroup: "Transcription" });
   const change = vi.fn();
   vi.mocked(ipc).mockImplementation((async (method: string) => method === "models.list" ? testModels : {}) as typeof ipc);
   const config = {
@@ -496,7 +475,7 @@ it("preserves cloud preferences while editing offline transcription settings", a
   render(
     <QueryClientProvider client={new QueryClient()}>
       <TooltipProvider>
-        <Settings config={config} change={change} saveState="Saved" initialGroup="Transcription" />
+        <Settings config={config} change={change} saveState="Saved" />
       </TooltipProvider>
     </QueryClientProvider>,
   );
@@ -510,15 +489,61 @@ it("preserves cloud preferences while editing offline transcription settings", a
 });
 
 it("opens the cleanup provider settings from online transcription", async () => {
+  useApp.setState({ settingsGroup: "Transcription" });
   const change = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
       <TooltipProvider>
-        <Settings config={testConfig} change={change} saveState="Saved" initialGroup="Transcription" />
+        <Settings config={testConfig} change={change} saveState="Saved" />
       </TooltipProvider>
     </QueryClientProvider>,
   );
   await userEvent.click(screen.getByRole("button", { name: "Provider settings" }));
   expect(screen.getByRole("heading", { name: "Online text cleanup" })).toBeVisible();
   expect(change).not.toHaveBeenCalled();
+});
+
+it("asks again if a different release is available at confirmation", async () => {
+  mount({ description: "Saved", storage: "keyring" });
+  let version = "0.6.0-rc.10";
+  const original = vi.mocked(ipc).getMockImplementation()!;
+  vi.mocked(ipc).mockImplementation(((method, params) =>
+    method === "updates.check" ? Promise.resolve({ version })
+      : method === "updates.pending" ? Promise.resolve(null)
+      : original(method, params)) as typeof ipc);
+  await userEvent.click(screen.getByRole("button", { name: "System" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Check updates" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Update & restart" }));
+  version = "0.6.0";
+  await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Update & restart" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("status")).toHaveTextContent("Version 0.6.0 is available.");
+  expect(ipc).not.toHaveBeenCalledWith("updates.stage", { version: "0.6.0" });
+});
+
+it.each([
+  ["distil-large-v3.5", "Whisper initial prompt"],
+  ["parakeet-110m", "unsupported characters"],
+  ["canary-180m", "without vocabulary hints"],
+  ["cohere-transcribe", "without vocabulary hints"],
+  ["moonshine-base", "without vocabulary hints"],
+])("shows the hint support for %s and its configured fallback", (model, hint) => {
+  render(<Dictionary config={{ ...testConfig, stt: {
+    ...testConfig.stt, engine: "local", local_model: model, fallback: "online",
+  } }} change={vi.fn()} />);
+  expect(screen.getByText(new RegExp(hint))).toBeVisible();
+  expect(screen.getByText(/Fallback · Online speech sends your vocabulary/)).toBeVisible();
+});
+
+it("explains and explicitly enables the expanded scope of existing rules", async () => {
+  const change = vi.fn();
+  const config = { ...testConfig, cleanup: { ...testConfig.cleanup,
+    online_replacements: false, replacements: { "sea lum": "Caelum" },
+  } };
+  render(<Dictionary config={config} change={change} />);
+  const scope = screen.getByRole("switch", { name: "Use replacements for online dictation" });
+  expect(scope).not.toBeChecked();
+  expect(screen.getByText(/also applies every saved rule/)).toBeVisible();
+  await userEvent.click(scope);
+  expect(change).toHaveBeenCalledWith({ ...config, cleanup: { ...config.cleanup, online_replacements: true } });
 });

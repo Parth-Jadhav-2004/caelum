@@ -52,8 +52,8 @@ npx --no-install tauri dev
 The [Windows desktop Actions workflow](https://github.com/Parth-Jadhav-2004/caelum/actions/workflows/windows.yml)
 builds an installer, installs it to a path with spaces, exercises the installed
 Python engine and checks WebView2 frontend startup. Successful runs upload
-`Caelum-Windows-x64` for development testing. The public stable installer and
-its checksums are published together in GitHub Releases.
+`Caelum-Windows-x64` for development testing. Published Stable and Nightly installers have a signed update manifest and checksums.
+Choose the channel in **Settings → System**.
 
 For in-app updates, Caelum verifies the release manifest signature and the
 installer's SHA-256 hash. The `.exe` itself is not Authenticode-signed, so
@@ -74,6 +74,7 @@ installer** to retry the staged download.
   the target changes, or the app blocks keyboard input, use **Copy transcript** on Home.
   With automatic clipboard copying enabled, wait for **Copied** and press **Ctrl+V**.
   If Windows reports a partial insertion, check what appeared before pasting the full transcript.
+- Save the Dictionary rule “update the Redmi” → “update the README”. Dictate “update the Redmi” and “Redmi phone” in each target. Expect “update the README” and “Redmi phone”. If direct insertion is unavailable, **Copy transcript** should give the same corrected text. Browser and console integration tests use synthetic recognition and check the received characters in Edge, Chrome and a Windows console. Native Edit and RichEdit tests check selection replacement and clipboard preservation.
 - Cancel with Escape, lock during capture, change input devices and test
   retry after a network interruption. Check tray hide/show and quit.
 - Check light, dark and high-contrast appearances, the history calendar,
