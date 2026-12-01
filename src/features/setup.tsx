@@ -432,7 +432,7 @@ export function Setup({
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-body text-muted-foreground">
-                    Record your voice, finish, then copy the transcript.
+                    Use your dictation shortcut in the field where you want to write.
                   </p>
                   <p className="text-meta text-muted-foreground">
                     {mode === "local"

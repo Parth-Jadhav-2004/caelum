@@ -256,7 +256,7 @@ def service_presentation(status):
             "Transcription was sent to the original application.",
         ),
         "copied": ("Copied", "Paste manually in the intended application."),
-        "ready_to_copy": ("Transcript ready", "Choose Copy transcript to paste it into your app."),
+        "ready_to_copy": ("Text wasn’t inserted", "The original input couldn’t accept the text. You can view the transcript on Home."),
         "saved": ("Saved", "Use Copy text below, then paste into your chosen app."),
         "empty_result": ("Nothing to insert", "Cleanup removed all the dictated text."),
         "no_speech": ("No speech detected", "Nothing inserted. Try recording again."),

@@ -320,7 +320,9 @@ class Bindings:
             # both Win32 window handles stay unchanged.
             if not console and await asyncio.to_thread(self.keyboard.focused_field, top=target.top) != field:
                 break
-            if (target != focused_target() or any(win32api.GetAsyncKeyState(key) & 0x8000 for key in modifiers)
+            # A focus event can arrive while the UIA worker is returning its snapshot.
+            if (self.focus_generation != self.press_generation or target != focused_target()
+                    or any(win32api.GetAsyncKeyState(key) & 0x8000 for key in modifiers)
                     or not self.keyboard.send_character(character)):
                 break
             sent_any = True
@@ -330,17 +332,37 @@ class Bindings:
             raise RuntimeError("Windows typing stopped before the transcript was complete")
         return False
 
-    async def insert(self, text, target, *, auto_copy=True):
+    async def insert(self, text, target, *, auto_copy=True, paste_formatted=False):
         try:
             if replace_selection(text, target) or await self.type_into_field(text, target):
                 return True
         except pywintypes.error:
             pass  # The control closed, denied access or timed out.
+        if paste_formatted and self.keyboard_lookup is not None:
+            identity = await self.keyboard_lookup
+
+            async def still_focused():
+                if not identity or target != focused_target() or self.press_generation != self.focus_generation:
+                    return False
+                field, console = identity
+                if not console and await asyncio.to_thread(self.keyboard.focused_field, top=target.top) != field:
+                    return False
+                return self.press_generation == self.focus_generation and target == focused_target()
+
+            if await still_focused():
+                sequence = await self.copy_result(text, self.clipboard_sequence, for_paste=True)
+                if await still_focused():
+                    # A competing writer can take ownership immediately after CloseClipboard.
+                    with suppress(pywintypes.error):
+                        if (win32clipboard.GetClipboardOwner() == self.core.hud.window
+                                and win32clipboard.GetClipboardSequenceNumber() == sequence):
+                            return self.keyboard.paste_shortcut()
+                return False
         if auto_copy:
             await self.copy_result(text, self.clipboard_sequence)
         return False
 
-    async def copy_result(self, text, expected_sequence=None):
+    async def copy_result(self, text, expected_sequence=None, *, for_paste=False):
         # Explicit Retry authorizes copying over the clipboard as it is now.
         if expected_sequence is None:
             expected_sequence = win32clipboard.GetClipboardSequenceNumber()
@@ -363,6 +385,9 @@ class Bindings:
                 win32clipboard.SetClipboardText(text, win32con.CF_UNICODETEXT)
             finally:
                 win32clipboard.CloseClipboard()
+            if for_paste:
+                # Closing the write can publish additional synthesized clipboard formats.
+                return win32clipboard.GetClipboardSequenceNumber()
         except pywintypes.error:
             raise RuntimeError("Clipboard unavailable") from None
 

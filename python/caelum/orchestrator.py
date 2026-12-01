@@ -8,6 +8,7 @@ import uuid
 from contextlib import suppress
 
 from .audio import RATE, Capture
+from .keyboard_text import can_type_text, formatted_text
 from .linux import (
     Target,
     insert,
@@ -195,7 +196,7 @@ class Orchestrator:
                 field_lookup = None
                 if remember_field := getattr(self.bindings, "remember_field", None):
                     field_lookup = asyncio.create_task(remember_field(self.target))
-                elif not self.config.desktop.auto_copy and isinstance(self.target, Target):
+                elif isinstance(self.target, Target):
                     field_lookup = asyncio.create_task(self.target.remember_field(
                         portable=getattr(self.bindings, "save_only", False)
                     ))
@@ -262,7 +263,7 @@ class Orchestrator:
                 try:
                     await getattr(self.bindings, "copy_result", copy_private_result)(self.latest_text)
                 except (RuntimeError, OSError, TimeoutError):
-                    raise ProviderError("Clipboard unavailable. Try Copy transcript again.", "clipboard") from None
+                    raise ProviderError("Clipboard unavailable. Try copying again.", "clipboard") from None
                 if self.in_app_notifications:
                     await self.notify(WINDOWS_COPIED_NOTICE)
 
@@ -354,12 +355,15 @@ class Orchestrator:
     async def deliver(self, transcript):
         text, _ = transcript
         auto_copy = self.config.desktop.auto_copy
+        paste = self.config.desktop.paste_formatted and formatted_text(text)
         if getattr(self.bindings, "save_only", False):
-            if not auto_copy:
-                from .field_input import insert_field
+            from .field_input import insert_field
 
-                if await insert_field(text, getattr(self.target, "field", None)):
-                    return "inserted"
+            if await insert_field(text, getattr(self.target, "field", None)):
+                return "inserted"
+            if paste and await self.bindings.paste_formatted(text, self.target):
+                return "inserted"
+            if not auto_copy:
                 return "ready_to_copy"
             if self.config.desktop.history_enabled:
                 return "saved"
@@ -371,7 +375,10 @@ class Orchestrator:
             if self.pending_copy is not None:
                 await self.bindings.copy_result(text)
                 return "copied"
-            if await getattr(self.bindings, "insert", insert)(text, self.target, auto_copy=auto_copy):
+            options = {"auto_copy": auto_copy}
+            if not can_type_text(text):
+                options["paste_formatted"] = paste
+            if await getattr(self.bindings, "insert", insert)(text, self.target, **options):
                 return "inserted"
         except (RuntimeError, OSError, TimeoutError):
             if not auto_copy:
@@ -447,8 +454,7 @@ class Orchestrator:
                     )
                 elif delivery == "ready_to_copy" and self.in_app_notifications:
                     await self.notify(
-                        "Automatic copy is off. Choose Copy transcript in Caelum, "
-                        "then switch to the intended app and press Ctrl+V."
+                        "Text wasn’t inserted. You can view the transcript on Home."
                     )
         except asyncio.CancelledError:
             raise

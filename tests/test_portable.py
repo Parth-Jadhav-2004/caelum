@@ -374,3 +374,44 @@ async def test_history_off_clipboard_uses_stdin(monkeypatch, wayland):
     assert "Private text" not in str(args)
     assert kwargs["data"] == b"Private text"
     assert kwargs["capture_output"] is False
+
+
+@pytest.mark.parametrize("focus", [["99", "99"], ["99", "100"], ["100"]])
+async def test_x11_paste_rechecks_original_target(monkeypatch, focus):
+    from caelum import portable
+
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    original = SimpleNamespace(address="99", terminal=True, same_paste_field=AsyncMock(return_value=True))
+    calls = AsyncMock(side_effect=[*focus, "ok"])
+    copy = AsyncMock()
+    monkeypatch.setattr(portable, "command", calls)
+    monkeypatch.setattr(portable, "copy_private_result", copy)
+    text = "- One\n- Two"
+    assert await Bindings("Ctrl+Alt+V").paste_formatted(text, original) is (focus == ["99", "99"])
+    if focus[0] == "99":
+        copy.assert_awaited_once_with(text)
+    else:
+        copy.assert_not_awaited()
+    if focus[-1] == "99":
+        calls.assert_awaited_with("xdotool", "key", "--window", "99", "ctrl+shift+v")
+    else:
+        assert all("key" not in call.args for call in calls.await_args_list)
+
+
+@pytest.mark.parametrize(("prop", "terminal", "self_window"), [
+    ('WM_CLASS = "com.mitchellh.ghostty"', True, False),
+    ('WM_CLASS = "io.caelum.Dictation"', False, True),
+    ('WM_CLASS = "Chromium"', False, False),
+    ("WM_CLASS:  not found.", False, False),
+])
+async def test_x11_identifies_window_class_with_bookworm_tools(monkeypatch, prop, terminal, self_window):
+    monkeypatch.setenv("DISPLAY", ":1")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    commands = {
+        ("xdotool", "getwindowfocus"): "99",
+        ("xdotool", "getwindowpid", "99"): "123",
+        ("xprop", "-id", "99", "-notype", "-f", "WM_CLASS", "8s", r" = $1\n", "WM_CLASS"): prop,
+    }
+    monkeypatch.setattr("caelum.portable.command", AsyncMock(side_effect=lambda *args: commands[args]))
+    target = await Bindings("Ctrl+Alt+V").target()
+    assert (target.address, target.pid, target.terminal, target.self_window) == ("99", 123, terminal, self_window)

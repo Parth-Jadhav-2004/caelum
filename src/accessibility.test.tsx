@@ -58,7 +58,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 it.each<[Page, string]>([
-  ["home", "Record, finish, then copy your transcript"],
+  ["home", "Record, finish, and return to your writing"],
   ["statistics", "Insights"],
   ["history", "History"],
   ["settings", "Settings"],

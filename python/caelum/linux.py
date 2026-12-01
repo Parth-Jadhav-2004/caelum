@@ -71,15 +71,36 @@ class Target:
     field: "Field | None" = None
     blocked_field: bool = False
     self_window: bool = False
+    paste_field: "Field | None" = None
 
     async def remember_field(self, *, portable=False):
         from .field_input import probe_focused_field
 
+        if self.self_window:
+            return
         if portable or (self.address and self.pid > 0):
-            probe = await probe_focused_field(None if portable else self.pid)
+            probe = await probe_focused_field(self.pid if self.pid > 0 else None)
             self.terminal = self.terminal or probe.terminal
             self.field = None if self.terminal else probe.field
+            self.paste_field = probe.paste_field
             self.blocked_field = probe.blocked
+
+    async def same_paste_field(self):
+        from .field_input import probe_focused_field
+
+        if self.self_window or self.blocked_field:
+            return False
+        probe = await probe_focused_field(self.pid if self.pid > 0 else None)
+        if probe.blocked or (probe.field, probe.paste_field) != (self.field, self.paste_field):
+            return False
+        return bool(self.field or self.paste_field or self.terminal)
+
+
+def terminal_window(app_id):
+    name = app_id.lower().split(".")[-1]
+    return name in {"terminal", "ghostty", "kitty", "alacritty", "foot", "footclient",
+                        "wezterm", "wezterm-gui", "konsole", "ptyxis", "gnome-terminal-server",
+                        "xterm", "uxterm", "xfce4-terminal", "tilix"}
 
 
 async def target_at_press(address=None):
@@ -92,7 +113,8 @@ async def target_at_press(address=None):
     monitor_id = window.get("monitor", next((m["id"] for m in monitors if m.get("focused")), -1))
     output = next((m["name"] for m in monitors if m["id"] == monitor_id), "")
     tags = window.get("tags", [])
-    terminal = any(t.rstrip("*") == "terminal" for t in tags)
+    terminal = terminal_window(window.get("initialClass") or window.get("class", ""))
+    terminal = terminal or any(t.rstrip("*") == "terminal" for t in tags)
     pid = window.get("pid", -1)
     dashboard_ids = (APP_ID, "caelum-desktop")
     self_window = (
@@ -129,8 +151,27 @@ async def notify(message, actions=False):
         pass
 
 
-async def insert(text, target, *, auto_copy=True):
-    if not auto_copy:
+async def insert(text, target, *, auto_copy=True, paste_formatted=None):
+    if paste_formatted:
+        from .field_input import insert_field
+
+        if not await same_window(target) or not await target.same_paste_field():
+            if auto_copy:
+                from .portable import copy_private_result
+
+                await copy_private_result(text)
+            return False
+        if target.field and await insert_field(text, target.field):
+            return True
+    elif paste_formatted is False and auto_copy:
+        from .field_input import insert_field
+        from .portable import copy_private_result
+
+        if target.field and await same_window(target) and await insert_field(text, target.field):
+            return True
+        await copy_private_result(text)
+        return False
+    elif not auto_copy:
         from .field_input import insert_field, probe_focused_field
         from .wayland_input import type_text
 
@@ -142,13 +183,15 @@ async def insert(text, target, *, auto_copy=True):
             return False
         # The window may still be active while a different widget now has focus.
         current = await probe_focused_field(target.pid)
-        if current.blocked or current.field is not None:
+        if current.blocked or current.field is not None or current.paste_field != getattr(target, "paste_field", None):
             return False
         return await type_text(
             text,
             verify_focus=lambda: same_window(target),
         )
     await command("wl-copy", "--type", "text/plain;charset=utf-8", data=text.encode(), capture_output=False)
+    if paste_formatted and not await target.same_paste_field():
+        return False
     current = await hypr_json("activewindow")
     if (
         not target.address
@@ -159,7 +202,7 @@ async def insert(text, target, *, auto_copy=True):
     if not re.fullmatch(r"0x[0-9a-fA-F]+", target.address):
         return False
     # Addressed dispatch prevents a focus race from pasting into a different app.
-    mods, key = ("SHIFT", "Insert") if target.terminal else ("CTRL", "V")
+    mods, key = ("CTRL SHIFT" if target.terminal else "CTRL"), "V"
 
     def key_state(state):
         return (

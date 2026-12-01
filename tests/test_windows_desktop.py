@@ -198,6 +198,9 @@ def check_private_clipboard():
                         assert clip.GetClipboardData(win32con.CF_UNICODETEXT) == TEXT
                     finally:
                         clip.CloseClipboard()
+            published = asyncio.run(bindings.copy_result("- One\n- Two", for_paste=True))
+            assert clip.GetClipboardOwner() == window
+            assert published == clip.GetClipboardSequenceNumber()
     finally:
         win32gui.DestroyWindow(window)
 
@@ -369,6 +372,34 @@ def test_renderer_requires_one_focused_editable_field(monkeypatch, identities, e
     client.CreatePropertyCondition.assert_called_once_with(30008, True)
 
 
+async def test_focus_event_during_keyboard_lookup_stops_before_the_next_key(
+    bindings, clipboard, control, monkeypatch
+):
+    keyboard = bindings.keyboard
+    field = (42, 7)
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "Chrome_RenderWidgetHostHWND")
+    monkeypatch.setattr(desktop.win32api, "GetAsyncKeyState", lambda _: 0)
+    monkeypatch.setattr(keyboard, "focused_field", lambda **_: field)
+    sent = Mock(return_value=True)
+    monkeypatch.setattr(keyboard, "send_character", sent)
+    bindings.focus_changed(field)
+    target = await bindings.target()
+    await bindings.remember_field(target)
+    await bindings.keyboard_lookup
+
+    def snapshot(**_):
+        if sent.called:
+            # The renderer still reports the original field while the independent
+            # focus observer has already seen the second field.
+            bindings.focus_changed((42, 8))
+        return field
+
+    monkeypatch.setattr(keyboard, "focused_field", snapshot)
+    with pytest.raises(RuntimeError, match="stopped"):
+        await bindings.insert("!X", target, auto_copy=False)
+    sent.assert_called_once_with("!")
+
+
 @pytest.mark.parametrize("failure", ["field", "auto-advance", "window", "modifier", "newline", "tab", "blocked", "partial"])
 async def test_keyboard_stops_or_recovers(bindings, clipboard, control, monkeypatch, failure):
     from caelum import windows_input as keyboard
@@ -411,3 +442,38 @@ def test_legacy_dictionary_saves_unicode_in_utf8(tmp_path, monkeypatch):
     save(config, path)
     assert "README 日本語" in path.read_bytes().decode("utf-8")
     assert load(path).cleanup.replacements == {"cafe": "café", "read me": "README 日本語"}
+
+
+@pytest.mark.parametrize("change", ["none", "field", "focus-event", "clipboard", "owner", "modifier"])
+async def test_formatted_paste_is_one_gesture_after_focus_and_clipboard_checks(
+    bindings, clipboard, control, monkeypatch, change
+):
+    import asyncio
+
+    target = await bindings.target()
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "Chrome_RenderWidgetHostHWND")
+    bindings.keyboard_lookup = asyncio.create_task(asyncio.sleep(0, result=((42,), False)))
+    def focused_field(**_):
+        if clipboard.SetClipboardText.called:
+            if change == "focus-event":
+                bindings.focus_changed((99,))
+            elif change == "field":
+                return (99,)
+        return (42,)
+
+    monkeypatch.setattr(bindings.keyboard, "focused_field", focused_field)
+    clipboard.GetClipboardOwner.return_value = 456 if change == "owner" else bindings.core.hud.window
+    clipboard.GetClipboardSequenceNumber.side_effect = [17, 18, 19 if change == "clipboard" else 18]
+    monkeypatch.setattr(desktop.win32api, "GetAsyncKeyState", lambda _: 0x8000 if change == "modifier" else 0)
+    events = []
+
+    def send(count, inputs, size):
+        events.extend((event.data.key.vk, event.data.key.flags) for event in inputs)
+        return count
+
+    monkeypatch.setattr(ctypes.windll.user32, "SendInput", send)
+    words = "- One\n- Two"
+    assert await bindings.insert(words, target, auto_copy=False, paste_formatted=True) is (change == "none")
+    clipboard.SetClipboardText.assert_called_once_with(words, win32con.CF_UNICODETEXT)
+    clipboard.assert_has_calls([call.CloseClipboard(), call.GetClipboardSequenceNumber()])
+    assert events == ([(0x11, 0), (0x56, 0), (0x56, 2), (0x11, 2)] if change == "none" else [])

@@ -70,11 +70,8 @@ installer** to retry the staged download.
   The sentence should appear at the caret and the clipboard should keep its previous contents.
   Repeat at a Windows Terminal prompt and confirm the sentence appears without executing.
   In Notepad, select some text and check that dictation replaces the selection.
-- The keyboard fallback accepts single-line text. If your transcript contains a tab or line break,
-  the target changes, or the app blocks keyboard input, use **Copy transcript** on Home.
-  With automatic clipboard copying enabled, wait for **Copied** and press **Ctrl+V**.
-  If Windows reports a partial insertion, check what appeared before pasting the full transcript.
-- Save the Dictionary rule “update the Redmi” → “update the README”. Dictate “update the Redmi” and “Redmi phone” in each target. Expect “update the README” and “Redmi phone”. If direct insertion is unavailable, **Copy transcript** should give the same corrected text. Browser and console integration tests use synthetic recognition and check the received characters in Edge, Chrome and a Windows console. Native Edit and RichEdit tests check selection replacement and clipboard preservation.
+- Dictate a list into a browser editor or Windows Terminal. With **Paste formatted dictation** enabled, the original focused target receives Ctrl+V and the clipboard holds the complete list. Confirm the target preserves the line breaks. With both clipboard settings off, supported native controls still receive multiline text directly. If the target changes, inspect the result on Home using **View transcript**.
+- Save the Dictionary rule “update the Redmi” → “update the README”. Dictate “update the Redmi” and “Redmi phone” in each target. Expect “update the README” and “Redmi phone”. If direct insertion is unavailable, **View transcript** should show the same corrected text. Browser and console integration tests use synthetic recognition and check the received characters in Edge, Chrome and a Windows console. Native Edit and RichEdit tests check selection replacement and clipboard preservation.
 - Cancel with Escape, lock during capture, change input devices and test
   retry after a network interruption. Check tray hide/show and quit.
 - Check light, dark and high-contrast appearances, the history calendar,

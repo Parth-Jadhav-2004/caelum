@@ -191,3 +191,22 @@ def send_character(character):
     if sent and sent != len(events):
         raise RuntimeError("Windows accepted only part of a character")
     return sent == len(events)
+
+
+def paste_shortcut():
+    # A single paste gesture lets the target handle newlines as pasted text.
+    # Keep a physically held modifier from changing the meaning of the gesture.
+    if any(win32api.GetAsyncKeyState(key) & 0x8000 for key in (0x10, 0x11, 0x12, 0x5B, 0x5C)):
+        return False
+    events = (Input * 4)()
+    for event, (vk, flags) in zip(events, ((0x11, 0), (0x56, 0), (0x56, 2), (0x11, 2)), strict=True):
+        event.type = 1
+        event.data.key.vk = vk
+        event.data.key.flags = flags
+    sent = ctypes.windll.user32.SendInput(len(events), events, ctypes.sizeof(Input))
+    if 0 < sent < len(events):
+        # Release only the synthetic keys that Windows accepted as down.
+        if sent == 2:
+            win32api.keybd_event(0x56, 0, 2, 0)
+        win32api.keybd_event(0x11, 0, 2, 0)
+    return sent == len(events)

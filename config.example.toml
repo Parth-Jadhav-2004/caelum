@@ -47,6 +47,8 @@ timeout_seconds = 1.8
 # Disable to dictate without saving new transcripts. Existing history is kept.
 history_enabled = true
 auto_copy = false
+# Use the clipboard for a paste gesture when the original field needs formatted text.
+paste_formatted = true
 update_channel = "stable" # Choose "nightly" to include signed release candidates.
 check_updates = true # Official native packages check GitHub on app launch; never auto-download.
 theme = "dark" # system follows desktop appearance; light and dark override it.

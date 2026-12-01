@@ -2,6 +2,11 @@
 
 Release notes, newest first.
 
+## Unreleased
+
+- Formatted dictation can paste into the original browser or terminal input on native Hyprland, X11 and Windows. Turn off **Paste formatted dictation** in Privacy & data to disable this clipboard use.
+- Home shows each key of the dictation shortcut separately and uses larger text for words today, words per minute and the day streak.
+
 ## 0.5.6
 
 - Online dictation now refines prose, lists, email and code automatically. The Styles page has been removed. New online profiles use Groq for refinement, and existing profiles keep their configured model or transcription-only setting. Saved Dictionary corrections still apply after refinement according to their configured scope.

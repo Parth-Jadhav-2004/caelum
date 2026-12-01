@@ -552,8 +552,18 @@ export function Settings({
                 Text only, stored on this device
               </p>
               <Row
+                title="Paste formatted dictation"
+                detail="Allow Caelum to use your clipboard to insert bullet lists and line breaks into the focused app. The transcript replaces your clipboard contents and clipboard managers may keep it."
+              >
+                <Switch
+                  aria-label="Paste formatted dictation"
+                  checked={config.desktop.paste_formatted}
+                  onCheckedChange={(v) => set("desktop", "paste_formatted", v)}
+                />
+              </Row>
+              <Row
                 title="Copy transcripts to clipboard automatically"
-                detail="Off by default. Dictation still inserts into supported focused text fields without changing your clipboard. If insertion isn’t available, choose Copy transcript on Home."
+                detail="Allow clipboard delivery even for single-line dictation."
               >
                 <Switch
                   aria-label="Copy transcripts to clipboard automatically"

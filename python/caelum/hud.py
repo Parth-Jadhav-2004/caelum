@@ -52,7 +52,7 @@ LABELS = {
     "no_speech": "No speech",
     "empty_result": "Nothing to insert",
     "copied": "Copied: paste with Ctrl V",
-    "ready_to_copy": "Copy in Caelum",
+    "ready_to_copy": "Not inserted",
     "cancelled": "Cancelled",
 }
 ERRORS = {

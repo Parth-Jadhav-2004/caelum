@@ -204,6 +204,9 @@
                   "auto_copy": {
                     "type": "boolean"
                   },
+                  "paste_formatted": {
+                    "type": "boolean"
+                  },
                   "check_updates": {
                     "type": "boolean"
                   },
@@ -232,6 +235,7 @@
                 "required": [
                   "history_enabled",
                   "auto_copy",
+                  "paste_formatted",
                   "check_updates",
                   "update_channel",
                   "theme",
@@ -871,6 +875,9 @@
                     "type": "boolean"
                   },
                   "auto_copy": {
+                    "type": "boolean"
+                  },
+                  "paste_formatted": {
                     "type": "boolean"
                   },
                   "check_updates": {
