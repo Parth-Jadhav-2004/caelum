@@ -17,6 +17,15 @@ win32gui = desktop.win32gui
 TEXT = "Dictation \u0928\U0001f680"
 
 
+@pytest.mark.parametrize(("window_class", "terminal"), [
+    ("CASCADIA_HOSTING_WINDOW_CLASS", True),
+    ("ConsoleWindowClass", True),
+    ("Chrome_WidgetWin_1", False),
+])
+def test_terminal_window_classes(window_class, terminal):
+    assert desktop.terminal_window_class(window_class) is terminal
+
+
 @pytest.fixture
 def clipboard(monkeypatch):
     # Even a failing regression test must leave the developer's clipboard alone.
@@ -477,3 +486,26 @@ async def test_formatted_paste_is_one_gesture_after_focus_and_clipboard_checks(
     clipboard.SetClipboardText.assert_called_once_with(words, win32con.CF_UNICODETEXT)
     clipboard.assert_has_calls([call.CloseClipboard(), call.GetClipboardSequenceNumber()])
     assert events == ([(0x11, 0), (0x56, 0), (0x56, 2), (0x11, 2)] if change == "none" else [])
+
+
+async def test_formatted_terminal_paste_flattens_submission_separators(
+    bindings, clipboard, control, monkeypatch
+):
+    import asyncio
+
+    target = await bindings.target()
+    target.terminal = True
+    monkeypatch.setattr(desktop, "focused_target", lambda: target)
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "Chrome_RenderWidgetHostHWND")
+    bindings.keyboard_lookup = asyncio.create_task(asyncio.sleep(0, result=((42,), True)))
+    clipboard.GetClipboardOwner.return_value = bindings.core.hud.window
+    clipboard.GetClipboardSequenceNumber.side_effect = [17, 18, 18]
+    paste = Mock(return_value=True)
+    monkeypatch.setattr(bindings.keyboard, "paste_shortcut", paste)
+    text = "One\r\nTwo\tThree\u2028Four\x85Five"
+
+    assert await bindings.insert(text, target, auto_copy=False, paste_formatted=True)
+    clipboard.SetClipboardText.assert_called_once_with(
+        "One Two Three Four Five", win32con.CF_UNICODETEXT
+    )
+    paste.assert_called_once_with()

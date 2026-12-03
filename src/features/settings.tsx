@@ -553,7 +553,7 @@ export function Settings({
               </p>
               <Row
                 title="Paste formatted dictation"
-                detail="Allow Caelum to use your clipboard to insert bullet lists and line breaks into the focused app. The transcript replaces your clipboard contents and clipboard managers may keep it."
+                detail="Allow Caelum to use your clipboard to insert formatted text into supported apps. Terminal pastes flatten line breaks and tabs to prevent submission. The transcript replaces your clipboard contents and clipboard managers may keep it."
               >
                 <Switch
                   aria-label="Paste formatted dictation"
