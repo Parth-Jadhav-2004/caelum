@@ -629,10 +629,20 @@ def test_release_signing_round_trip(release, tmp_path, monkeypatch):
                                 (assets / "update.json.sig").read_bytes(), windows_info)
     installer = assets / "caelum-0.3.0-x64-setup.exe"
     installer.write_bytes(b"windows installer fixture")
+    appimage = assets / "caelum-0.3.0-x86_64.AppImage"
+    appimage.write_bytes(b"appimage fixture")
     signer.sign(assets, release.private, now=release.now)
-    _, windows_asset = updates.verify_manifest((assets / "update.json").read_bytes(),
-                                               (assets / "update.json.sig").read_bytes(), windows_info)
+    manifest, windows_asset = updates.verify_manifest(
+        (assets / "update.json").read_bytes(),
+        (assets / "update.json.sig").read_bytes(),
+        windows_info,
+    )
     assert windows_asset["name"] == installer.name
+    assert manifest["assets"]["appimage-x86_64"] == {
+        "name": appimage.name,
+        "size": len(appimage.read_bytes()),
+        "sha256": hashlib.sha256(appimage.read_bytes()).hexdigest(),
+    }
     updates.verify_package(installer, windows_asset)
     installer.write_bytes(b"modified")
     with pytest.raises(ValueError, match="corrupt"):

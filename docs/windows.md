@@ -2,9 +2,9 @@
 
 ## Install the stable release
 
-1. Open the [latest stable release on GitHub](https://github.com/Parth-Jadhav-2004/caelum/releases/latest).
-   From its Assets section, download the Windows x64 installer
-   (`caelum-<version>-x64-setup.exe`) and `SHA256SUMS` from the same release.
+1. Open the [Caelum download page](https://parth-jadhav-2004.github.io/caelum/#download),
+   choose Windows x64, and download the installer (`caelum-<version>-x64-setup.exe`).
+   The page derives its **Signed SHA-256** value from Ed25519-authenticated release metadata.
 2. In the download folder, run `Get-FileHash` in PowerShell. This example uses
    the 0.5.0 filename. Use the filename you downloaded.
 
@@ -12,8 +12,8 @@
    Get-FileHash -Algorithm SHA256 .\caelum-0.5.0-x64-setup.exe
    ```
 
-3. Compare the hash with the entry for that exact filename in `SHA256SUMS`.
-   Letter case can differ. Run the installer only if the hashes match. The
+3. Compare the hash with **Signed SHA-256** on the download page. Letter case
+   can differ. Run the installer only if the hashes match. The
    installer is unsigned, so Windows SmartScreen may show an unknown-publisher
    warning.
 

@@ -25,7 +25,7 @@ Dispatch from the branch whose current tree matches the candidate. For example, 
 gh workflow run publish.yml --ref dev -f channel=testing -f candidate_run_id="$RUN" -f rc_number="$RC" -f desktop_qualified=false
 ```
 
-Use `--ref main` for a candidate on `main`. The publisher checks the run, attempt, tree, hashes and locks, then signs `update.json` for the exact RC tag and attaches its detached signature, the packages, `SHA256SUMS` and `provenance.zip`. The archive contains `candidate.json`, five Linux build records and the installed Windows runtime’s build identity. The signed manifest lists five Linux package targets and the Windows x64 installer. The AppImage remains a manual download. Testers can check their download with `sha256sum --check --ignore-missing SHA256SUMS`. Back up settings and history or use a disposable profile. Include the tag, run, attempt, SHA, filename and hash with a bug report.
+Use `--ref main` for a candidate on `main`. The publisher checks the run, attempt, tree, hashes and locks, then signs `update.json` for the exact RC tag and attaches its detached signature, the packages, `SHA256SUMS` and `provenance.zip`. The archive contains `candidate.json`, five Linux build records and the installed Windows runtime’s build identity. The signed manifest authenticates five Linux package targets, the Windows x64 installer, and the manual AppImage. Treat `SHA256SUMS` as a transfer check, not an independent trust root; manual acceptance must compare package hashes with the reviewed signed manifest. Back up settings and history or use a disposable profile. Include the tag, run, attempt, SHA, filename and hash with a bug report.
 
 ## Promote the accepted bytes to Stable
 

@@ -28,6 +28,9 @@ def update_verifier():
 def write_manifest(directory, release_version, build, now):
     version = release_version.split("-")[0]
     names = package_names(version)
+    appimage = f"caelum-{version}-x86_64.AppImage"
+    if (directory / appimage).exists():
+        names["appimage-x86_64"] = appimage
     windows = f"caelum-{version}-x64-setup.exe"
     if (directory / windows).exists():
         names["windows-x64"] = windows

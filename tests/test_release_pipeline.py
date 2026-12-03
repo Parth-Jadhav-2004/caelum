@@ -226,8 +226,16 @@ def test_testing_to_production_signs_the_same_packages_without_rebuilding(releas
     for name in testing.assets.keys() - {"SHA256SUMS", "update.json", "update.json.sig"}:
         assert testing.assets[name] == production.assets[name]
     assert "update.json.sig" in production.assets
-    assert json.loads(testing.assets["update.json"])["version"] == identity["version"] + "-rc.1"
-    assert json.loads(production.assets["update.json"])["version"] == identity["version"]
+    testing_manifest = json.loads(testing.assets["update.json"])
+    production_manifest = json.loads(production.assets["update.json"])
+    assert testing_manifest["version"] == identity["version"] + "-rc.1"
+    assert production_manifest["version"] == identity["version"]
+    appimage = f"caelum-{identity['version']}-x86_64.AppImage"
+    for signed in (testing_manifest, production_manifest):
+        assert signed["assets"]["appimage-x86_64"] == {
+            "name": appimage,
+            **candidate.digest(assets / appimage),
+        }
     assert len(testing.assets["update.json.sig"]) == 64
 
 
@@ -523,6 +531,11 @@ def test_nightly_manifest_authenticates_every_native_target(release_candidate):
         updates.verify_package(assets / asset["name"], asset)
         with pytest.raises(ValueError, match="Nightly channel"):
             updates.verify_manifest(raw, sig, info)
+    appimage = f"caelum-{identity['version']}-x86_64.AppImage"
+    assert manifest["assets"]["appimage-x86_64"] == {
+        "name": appimage,
+        **candidate.digest(assets / appimage),
+    }
 
 
 def test_package_embeds_only_public_nightly_key_and_run_identity(release_candidate, monkeypatch):
