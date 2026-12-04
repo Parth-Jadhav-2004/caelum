@@ -58,7 +58,7 @@ export function populateDownloads(release, matches, unsupported) {
       ordered.forEach((p, index) => {
         const link = document.createElement("a");
         if (index && preferred.has(ordered[index - 1].id) && !preferred.has(p.id)) link.classList.add("after-preferred");
-        link.href = p.url;
+        link.href = `?download=${encodeURIComponent(p.id)}#download`;
         link.textContent = p.name;
         const format = document.createElement("small");
         format.textContent = formats[p.manager];

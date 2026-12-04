@@ -13,6 +13,7 @@ from pathlib import Path
 
 from build_package import ROOT, TARGETS
 from candidate_identity import candidate_fields
+from rustup_bootstrap import identity as rustup_bootstrap_identity
 
 
 def digest(path):
@@ -63,6 +64,7 @@ def source_identity():
         "run_id": os.environ.get("GITHUB_RUN_ID", "local"),
         "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
         "version": version(),
+        "rustup_bootstrap": rustup_bootstrap_identity(),
     }
 
 
@@ -119,6 +121,8 @@ def verify(directory, sha, run_id=None, run_attempt=None, now=None):
         or not re.fullmatch(r"[a-f0-9]{40}", sha)
     ):
         raise ValueError("Candidate source identity mismatch")
+    if manifest.get("rustup_bootstrap") != rustup_bootstrap_identity():
+        raise ValueError("Candidate Rust bootstrap identity mismatch")
     if manifest["version"] != version():
         raise ValueError("Candidate version differs from checkout")
     if run_id is not None and manifest["run_id"] != str(run_id):
@@ -158,7 +162,16 @@ def verify(directory, sha, run_id=None, run_attempt=None, now=None):
         raise ValueError("Candidate build differs from workflow run and attempt")
     for target, name in names.items():
         info = json.loads((directory / f"build-info-{target}.json").read_text())
-        for key in ("sha", "version", "run_id", "run_attempt", "build", "nightly_public_key", "rc_number"):
+        for key in (
+            "sha",
+            "version",
+            "run_id",
+            "run_attempt",
+            "build",
+            "nightly_public_key",
+            "rc_number",
+            "rustup_bootstrap",
+        ):
             if info.get(key) != manifest.get(key):
                 raise ValueError("Mixed candidate provenance")
         if (
