@@ -349,15 +349,16 @@ class Backend:
             self.setup_checks.clear()
             return {"backup_path": str(backup)}
         config = load(self.path)
-        if self.restore_setup_checks:
+        if self.restore_setup_checks or method == "bootstrap":
             progress = Progress.load(self.path)
-            if progress.fingerprint == setup_fingerprint(config):
-                self.setup_checks.update(progress.checks)
-            self.restore_setup_checks = False
+            settings_match = progress.matches_settings(config)
+            if self.restore_setup_checks:
+                if settings_match:
+                    self.setup_checks.update(progress.checks)
+                self.restore_setup_checks = False
         if method == "bootstrap":
             from .launcher import entry_path
-            progress = Progress.load(self.path)
-            stage = progress.stage if progress.fingerprint in ("", setup_fingerprint(config)) else 0
+            stage = progress.stage if not progress.fingerprint or settings_match else 0
 
             return {
                 "version": VERSION,

@@ -2,6 +2,7 @@
 
 import ast
 import asyncio
+import hashlib
 import json
 import os
 import sys
@@ -41,6 +42,39 @@ def backend(tmp_path):
     path = tmp_path / "settings.toml"
     save(Config(), path)
     return Backend(path)
+
+
+@pytest.mark.parametrize("reduced_motion", [True, False])
+@pytest.mark.parametrize("changed", [None, "microphone", "provider"])
+async def test_bootstrap_resumes_legacy_setup_only_for_matching_settings(backend, monkeypatch, reduced_motion, changed):
+    monkeypatch.setattr("caelum.credentials.describe", lambda _: {})
+    config = load(backend.path)
+    # Reproduce the fingerprint written by the released version.
+    payload = asdict(config)
+    del payload["desktop"], payload["cleanup"]["online_replacements"]
+    payload["app"]["reduced_motion"] = reduced_motion
+    fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    checks = ["microphone", "provider", "shortcut"]
+    Progress(3, False, checks, fingerprint).save(backend.path)
+    if changed == "microphone":
+        config.app.microphone = "Another microphone"
+    elif changed == "provider":
+        config.stt.model = "another-model"
+    save(config, backend.path)
+    legacy = backend.path.read_text(encoding="utf-8").replace(
+        "[app]\n", f"[app]\nreduced_motion = {str(reduced_motion).lower()}\n"
+    )
+    backend.path.write_text(legacy, encoding="utf-8")
+
+    bootstrap = await backend.dispatch("bootstrap", {})
+    assert bootstrap["setup"] == {"stage": 0 if changed else 3, "complete": False}
+    assert backend.setup_checks == (set() if changed else set(checks))
+    if not changed:
+        await backend.dispatch("setup.stage", {"stage": 4})
+        resumed = Backend(backend.path)
+        assert (await resumed.dispatch("bootstrap", {}))["setup"]["stage"] == 4
+        assert resumed.setup_checks == set(checks)
+        assert Progress.load(backend.path).fingerprint != fingerprint
 
 
 async def test_configuration_round_trip_preserves_hidden_values(backend):
