@@ -5,7 +5,7 @@ Release notes, newest first.
 ## 0.5.7
 
 - The recording pill responds to microphone input. Desktop screens and controls update immediately, and the app no longer has a Reduce motion switch.
-- Formatted dictation can paste into the original browser or terminal input on native Hyprland, X11 and Windows. Turn off **Paste formatted dictation** in Privacy & data to disable this clipboard use.
+- Formatted dictation can paste into the original browser or terminal input on native Hyprland, X11 and Windows. Recognized terminals receive a single line. Turn off **Paste formatted dictation** in Privacy & data to disable this clipboard use.
 - Home shows each key of the dictation shortcut separately and uses larger text for words today, words per minute and the day streak.
 - Home offers **View transcript** when the original field cannot accept dictation.
 - Windows rechecks focus before typing into browser editors. Linux packages include the tools to recognize X11 terminals, including on Debian 12.
