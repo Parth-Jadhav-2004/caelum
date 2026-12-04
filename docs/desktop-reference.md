@@ -83,7 +83,7 @@ python3 scripts/build_package.py arch
 
 Outputs go to `dist/`: `.deb`, `.rpm`, or `.pkg.tar.zst`. Install using `apt install
 ./…deb`, `dnf install ./…rpm`, or `pacman -U …pkg.tar.zst`. The Arch PKGBUILD
-in `packaging/arch` invokes the same builder; it checks out the matching release Git tag. GitHub Actions builds, installs, and smoke-tests each target
+in `packaging/arch` invokes the same builder; it checks out the full reviewed release commit rather than a mutable Git tag. GitHub Actions builds, installs, and smoke-tests each target
 package before publishing signed update metadata. Release signing still requires
 the existing Ed25519 signing secret; no signing key is included in this repository.
 

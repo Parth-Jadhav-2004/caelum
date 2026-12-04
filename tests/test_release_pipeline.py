@@ -4,6 +4,7 @@ import hashlib
 import importlib
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,15 @@ signer = importlib.import_module("sign_release")
 preview = importlib.import_module("publish_prerelease")
 resolver = importlib.import_module("resolve_candidate")
 rustup_bootstrap = importlib.import_module("rustup_bootstrap")
+
+
+def test_arch_recipe_pins_reviewed_commit():
+    recipe = (Path(__file__).resolve().parents[1] / "packaging/arch/PKGBUILD").read_text()
+    commit = re.search(r"^_commit=([0-9a-f]{40})$", recipe, re.MULTILINE)
+
+    assert commit
+    assert 'source=("git+$url.git#commit=$_commit")' in recipe
+    assert "#tag=" not in recipe
 
 
 @pytest.fixture
