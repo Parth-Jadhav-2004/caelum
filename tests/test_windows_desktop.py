@@ -17,6 +17,15 @@ win32gui = desktop.win32gui
 TEXT = "Dictation \u0928\U0001f680"
 
 
+@pytest.mark.parametrize(("window_class", "terminal"), [
+    ("CASCADIA_HOSTING_WINDOW_CLASS", True),
+    ("ConsoleWindowClass", True),
+    ("Chrome_WidgetWin_1", False),
+])
+def test_terminal_window_classes(window_class, terminal):
+    assert desktop.terminal_window_class(window_class) is terminal
+
+
 @pytest.fixture
 def clipboard(monkeypatch):
     # Even a failing regression test must leave the developer's clipboard alone.
@@ -477,3 +486,38 @@ async def test_formatted_paste_is_one_gesture_after_focus_and_clipboard_checks(
     clipboard.SetClipboardText.assert_called_once_with(words, win32con.CF_UNICODETEXT)
     clipboard.assert_has_calls([call.CloseClipboard(), call.GetClipboardSequenceNumber()])
     assert events == ([(0x11, 0), (0x56, 0), (0x56, 2), (0x11, 2)] if change == "none" else [])
+
+
+@pytest.mark.parametrize(("top_class", "child_class"), [
+    ("ConsoleWindowClass", None),
+    ("CASCADIA_HOSTING_WINDOW_CLASS", "Windows.UI.Input.InputSite.WindowClass"),
+    ("ApplicationFrameWindow", "CASCADIA_HOSTING_WINDOW_CLASS"),
+])
+async def test_formatted_terminal_paste_flattens_submission_separators(
+    bindings, clipboard, monkeypatch, top_class, child_class
+):
+    monkeypatch.setattr(win32gui, "GetForegroundWindow", lambda: 17)
+    monkeypatch.setattr(desktop.win32process, "GetWindowThreadProcessId", lambda _: (31, 42))
+    monkeypatch.setattr(win32gui, "GetClassName", {17: top_class, 18: child_class}.__getitem__)
+
+    def read_focus(thread, pointer):
+        ctypes.cast(pointer, ctypes.POINTER(desktop.GuiThreadInfo)).contents.focus = (
+            18 if child_class else None
+        )
+        return 1
+
+    monkeypatch.setattr(ctypes.windll.user32, "GetGUIThreadInfo", read_focus)
+    monkeypatch.setattr(bindings.keyboard, "focused_field", lambda **_: (42, 7))
+    target = await bindings.target()
+    await bindings.remember_field(target)
+    clipboard.GetClipboardOwner.return_value = bindings.core.hud.window
+    clipboard.GetClipboardSequenceNumber.side_effect = [17, 18, 18]
+    paste = Mock(return_value=True)
+    monkeypatch.setattr(bindings.keyboard, "paste_shortcut", paste)
+    text = "One\r\nTwo\tThree\u2028Four\x85Five"
+
+    assert await bindings.insert(text, target, auto_copy=False, paste_formatted=True)
+    clipboard.SetClipboardText.assert_called_once_with(
+        "One Two Three Four Five", win32con.CF_UNICODETEXT
+    )
+    paste.assert_called_once_with()

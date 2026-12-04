@@ -2,9 +2,9 @@
 
 ## Install the stable release
 
-1. Open the [latest stable release on GitHub](https://github.com/Parth-Jadhav-2004/caelum/releases/latest).
-   From its Assets section, download the Windows x64 installer
-   (`caelum-<version>-x64-setup.exe`) and `SHA256SUMS` from the same release.
+1. Open the [Caelum download page](https://parth-jadhav-2004.github.io/caelum/#download),
+   choose Windows x64, and download the installer (`caelum-<version>-x64-setup.exe`).
+   The page derives its **Signed SHA-256** value from Ed25519-authenticated release metadata.
 2. In the download folder, run `Get-FileHash` in PowerShell. This example uses
    the 0.5.0 filename. Use the filename you downloaded.
 
@@ -12,8 +12,8 @@
    Get-FileHash -Algorithm SHA256 .\caelum-0.5.0-x64-setup.exe
    ```
 
-3. Compare the hash with the entry for that exact filename in `SHA256SUMS`.
-   Letter case can differ. Run the installer only if the hashes match. The
+3. Compare the hash with **Signed SHA-256** on the download page. Letter case
+   can differ. Run the installer only if the hashes match. The
    installer is unsigned, so Windows SmartScreen may show an unknown-publisher
    warning.
 
@@ -70,7 +70,7 @@ installer** to retry the staged download.
   The sentence should appear at the caret and the clipboard should keep its previous contents.
   Repeat at a Windows Terminal prompt and confirm the sentence appears without executing.
   In Notepad, select some text and check that dictation replaces the selection.
-- Dictate a list into a browser editor or Windows Terminal. With **Paste formatted dictation** enabled, the original focused target receives Ctrl+V and the clipboard holds the complete list. Confirm the target preserves the line breaks. With both clipboard settings off, supported native controls still receive multiline text directly. If the target changes, inspect the result on Home using **View transcript**.
+- Dictate a list into a browser editor or Windows Terminal. With **Paste formatted dictation** enabled, confirm the browser preserves the list's line breaks and Windows Terminal receives the same words on one non-submitting line. With both clipboard settings off, supported native controls still receive multiline text directly. If the target changes, inspect the result on Home using **View transcript**.
 - Save the Dictionary rule “update the Redmi” → “update the README”. Dictate “update the Redmi” and “Redmi phone” in each target. Expect “update the README” and “Redmi phone”. If direct insertion is unavailable, **View transcript** should show the same corrected text. Browser and console integration tests use synthetic recognition and check the received characters in Edge, Chrome and a Windows console. Native Edit and RichEdit tests check selection replacement and clipboard preservation.
 - Cancel with Escape, lock during capture, change input devices and test
   retry after a network interruption. Check tray hide/show and quit.

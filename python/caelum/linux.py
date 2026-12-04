@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .keyboard_text import terminal_paste_text
 from .launcher import APP_ID
 
 if TYPE_CHECKING:
@@ -189,6 +190,15 @@ async def insert(text, target, *, auto_copy=True, paste_formatted=None):
             text,
             verify_focus=lambda: same_window(target),
         )
+    if target.terminal:
+        safe_text = terminal_paste_text(text)
+        if safe_text is None:
+            if auto_copy:
+                from .portable import copy_private_result
+
+                await copy_private_result(text)
+            return False
+        text = safe_text
     await command("wl-copy", "--type", "text/plain;charset=utf-8", data=text.encode(), capture_output=False)
     if paste_formatted and not await target.same_paste_field():
         return False

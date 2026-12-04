@@ -14,6 +14,7 @@ from dbus_next.aio import MessageBus
 from dbus_next.errors import AuthError, DBusError, InvalidAddressError
 
 from .config import resolve_backend
+from .keyboard_text import terminal_paste_text
 from .launcher import APP_ID
 from .linux import Target, command, terminal_window
 
@@ -107,7 +108,10 @@ class Bindings:
         try:
             if not await still_focused():
                 return False
-            await copy_private_result(text)
+            paste_text = terminal_paste_text(text) if target.terminal else text
+            if paste_text is None:
+                return False
+            await copy_private_result(paste_text)
             if not await still_focused():
                 return False
             chord = "ctrl+shift+v" if target.terminal else "ctrl+v"

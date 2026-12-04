@@ -5,6 +5,10 @@ import { validateRelease } from "./release.js";
 const distroSelect = document.querySelector("#distro");
 const releaseLink = document.querySelector("#release-link");
 const installCommand = document.querySelector("#install-command");
+const packageChecksum = document.querySelector("#package-checksum");
+const packageHash = document.querySelector("#package-hash");
+const checksumLink = document.querySelector("#checksum-link");
+const checksumNote = document.querySelector("#checksum-note");
 const distroInfo = document.querySelector("#distro-info");
 const installInstructions = document.querySelector("#install-instructions");
 let release;
@@ -12,20 +16,30 @@ function applyDistro(value) {
   const distribution = release?.packages.find((item) => item.id === value);
   document.querySelector("#copy-status").textContent = "";
   if (!distribution) {
-    releaseLink.href =
-      release?.releaseUrl ||
-      "https://github.com/Parth-Jadhav-2004/caelum/releases/latest";
-    releaseLink.textContent = "View stable releases ↗";
+    releaseLink.removeAttribute("href");
+    releaseLink.setAttribute("aria-disabled", "true");
+    releaseLink.textContent = "Choose a verified package above";
     distroInfo.textContent = "Choose a package to see its download and installation details.";
     installInstructions.hidden = true;
     installCommand.textContent = "";
+    packageChecksum.hidden = true;
+    packageHash.textContent = "";
+    checksumLink.hidden = true;
+    checksumLink.removeAttribute("href");
+    checksumNote.hidden = true;
     return;
   }
   distroInfo.textContent = `${distribution.name} · x86-64 · ${(distribution.size / 1_000_000).toFixed(1)} MB`;
   releaseLink.href = distribution.url;
+  releaseLink.removeAttribute("aria-disabled");
   releaseLink.textContent = `Download ${release.version} for ${distribution.name} ↓`;
   installCommand.textContent = distribution.command;
   installInstructions.hidden = !distribution.command;
+  packageHash.textContent = distribution.sha256;
+  packageChecksum.hidden = false;
+  checksumLink.href = release.checksumsUrl;
+  checksumLink.hidden = false;
+  checksumNote.hidden = false;
 }
 async function loadRelease() {
   try {
@@ -35,7 +49,6 @@ async function loadRelease() {
     document.querySelectorAll("[data-release-label]").forEach((item) => {
       item.textContent = `Caelum ${release.version} · Stable release`;
     });
-    document.querySelector("#checksum-link").href = release.checksumsUrl;
     distroSelect.replaceChildren(new Option("Choose a published package", ""));
     const groups = new Map();
     for (const item of release.packages) {
@@ -60,7 +73,7 @@ async function loadRelease() {
     distroSelect.disabled = true;
     applyDistro("");
     distroInfo.textContent =
-      "Package information is unavailable. Open the stable release for downloads and SHA256SUMS.";
+      "Downloads remain unavailable until signed package information can be verified.";
   }
 }
 distroSelect.addEventListener("change", () => applyDistro(distroSelect.value));

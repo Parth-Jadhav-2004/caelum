@@ -17,7 +17,7 @@ import win32process
 
 from .desktop_services import SettingsBusy
 from .hud import ERRORS, LABELS, presentation
-from .keyboard_text import can_type_text
+from .keyboard_text import can_type_text, terminal_paste_text
 
 endpoint = None
 registered = None
@@ -115,6 +115,10 @@ class GuiThreadInfo(ctypes.Structure):
                 ("rect", wintypes.RECT)]
 
 
+def terminal_window_class(name):
+    return name.casefold() in {"cascadia_hosting_window_class", "consolewindowclass"}
+
+
 def focused_target():
     top = win32gui.GetForegroundWindow()
     info = GuiThreadInfo()
@@ -126,12 +130,24 @@ def focused_target():
     child = info.focus if thread and ctypes.windll.user32.GetGUIThreadInfo(
         thread, ctypes.byref(info)
     ) else None
-    # Classic console hosts can own keyboard input without a child focus HWND.
-    if top and not child:
+    window_class = ""
+    if top:
         with suppress(pywintypes.error):
-            if win32gui.GetClassName(top) == "ConsoleWindowClass":
-                child = top
-    return SimpleNamespace(top=top, address=child, pid=pid, output="")
+            window_class = win32gui.GetClassName(top)
+    # Classic console hosts can own keyboard input without a child focus HWND.
+    if top and not child and window_class.casefold() == "consolewindowclass":
+        child = top
+    terminal = terminal_window_class(window_class)
+    if not terminal and child and child != top:
+        with suppress(pywintypes.error):
+            terminal = terminal_window_class(win32gui.GetClassName(child))
+    return SimpleNamespace(
+        top=top,
+        address=child,
+        pid=pid,
+        output="",
+        terminal=terminal,
+    )
 
 
 def selection_start(window):
@@ -350,7 +366,17 @@ class Bindings:
                 return self.press_generation == self.focus_generation and target == focused_target()
 
             if await still_focused():
-                sequence = await self.copy_result(text, self.clipboard_sequence, for_paste=True)
+                _, console = identity
+                paste_text = terminal_paste_text(text) if (
+                    console or getattr(target, "terminal", False)
+                ) else text
+                if paste_text is None:
+                    if auto_copy:
+                        await self.copy_result(text, self.clipboard_sequence)
+                    return False
+                sequence = await self.copy_result(
+                    paste_text, self.clipboard_sequence, for_paste=True
+                )
                 if await still_focused():
                     # A competing writer can take ownership immediately after CloseClipboard.
                     with suppress(pywintypes.error):

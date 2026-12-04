@@ -21,20 +21,24 @@ async def test_focus_change_copies_without_paste(monkeypatch):
     assert command.call_args.args[0] == "wl-copy"
 
 
-async def test_paste_is_addressed_and_terminal_aware(monkeypatch):
+@pytest.mark.parametrize(("terminal", "expected", "mods"), [
+    (True, b"Shopping list:  1. Rice 2. Onion 3. Oil", "CTRL SHIFT"),
+    (False, b"Shopping list:\n\n1. Rice\n2. Onion\n3. Oil", "CTRL"),
+])
+async def test_paste_is_addressed_and_terminal_safe(monkeypatch, terminal, expected, mods):
     command = AsyncMock(return_value="ok")
     monkeypatch.setattr("caelum.linux.command", command)
     monkeypatch.setattr(
         "caelum.linux.hypr_json", AsyncMock(return_value={"address": "0xabc", "pid": 1})
     )
     text = "Shopping list:\n\n1. Rice\n2. Onion\n3. Oil"
-    assert await insert(text, SimpleNamespace(address="0xabc", pid=1, terminal=True))
+    assert await insert(text, SimpleNamespace(address="0xabc", pid=1, terminal=terminal))
     assert command.await_args_list[0].args == ("wl-copy", "--type", "text/plain;charset=utf-8")
-    assert command.await_args_list[0].kwargs["data"] == b"Shopping list:\n\n1. Rice\n2. Onion\n3. Oil"
+    assert command.await_args_list[0].kwargs["data"] == expected
     assert command.call_args.args == (
         "hyprctl",
         "dispatch",
-        'hl.dsp.send_key_state({mods="CTRL SHIFT",key="V",state="up",window="address:0xabc"})',
+        f'hl.dsp.send_key_state({{mods="{mods}",key="V",state="up",window="address:0xabc"}})',
     )
 
 
@@ -156,3 +160,18 @@ def test_formatted_paste_text(text, allowed):
     from caelum.keyboard_text import formatted_text
 
     assert formatted_text(text) is allowed
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("One\r\nTwo\rThree\nFour\tFive", "One Two Three Four Five"),
+    (
+        "One\vTwo\fThree\x1cFour\x1dFive\x1eSix\x85Seven\u2028Eight\u2029Nine",
+        "One Two Three Four Five Six Seven Eight Nine",
+    ),
+    ("One line", "One line"),
+    ("One\x1b[201~Two", None),
+])
+def test_terminal_paste_text_flattens_separators_and_rejects_controls(text, expected):
+    from caelum.keyboard_text import terminal_paste_text
+
+    assert terminal_paste_text(text) == expected
