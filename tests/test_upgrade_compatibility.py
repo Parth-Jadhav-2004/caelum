@@ -53,7 +53,7 @@ def test_failed_upgrade_settings_write_keeps_old_file(tmp_path, monkeypatch, rel
     settings = load(path)
     settings.desktop.color_theme = "iris"
 
-    def interrupted(*args):
+    def interrupted(*args, **kwargs):
         raise OSError("simulated power loss before atomic rename")
 
     monkeypatch.setattr("caelum.config.os.replace", interrupted)

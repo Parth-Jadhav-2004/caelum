@@ -4,14 +4,11 @@ import base64
 import json
 import os
 import re
-import stat
 import subprocess
-import tempfile
 from contextlib import nullcontext
-from pathlib import Path
 from threading import Lock
 
-from .config import config_path
+from .config import _atomic_write_private, _read_private_file, config_path
 
 _WINDOWS = os.name == "nt"
 # Reads may upgrade legacy records; serialize these with sidecar worker writes.
@@ -58,17 +55,14 @@ def _path():
 
 def _read():
     path = _path()
-    if not path.exists():
-        return {}
-    if (
-        path.is_symlink()
-        or os.name != "nt" and (
-            path.stat().st_uid != os.getuid() or stat.S_IMODE(path.stat().st_mode) != 0o600
-        )
-    ):
-        raise RuntimeError("Credential file must be owned by you with mode 600")
     try:
-        data = json.loads(path.read_text())
+        raw = _read_private_file(path, "Credential")
+    except FileNotFoundError:
+        return {}
+    except PermissionError as error:
+        raise RuntimeError(str(error)) from None
+    try:
+        data = json.loads(raw)
         if not isinstance(data, dict) or any(
             not isinstance(record, dict)
             or record.get("storage") not in ("file", "dpapi", "keyring", "deleted")
@@ -101,17 +95,7 @@ def _write(data):
         for record in data.values():
             if record["storage"] == "file":
                 record.update(storage="dpapi", value=_protect(record["value"]))
-    path = _path()
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".credentials-")
-    try:
-        with os.fdopen(fd, "w") as stream:
-            json.dump(data, stream)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+    _atomic_write_private(_path(), json.dumps(data).encode("utf-8"), "Credential")
 
 
 def _secret(action, name, value=None):
