@@ -2,7 +2,8 @@ import json
 import locale
 import os
 import re
-import tempfile
+import secrets
+import stat
 import tomllib
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
@@ -121,11 +122,200 @@ class InvalidConfig(ValueError):
         self.path = path
 
 
+def _open_config_directory(path, *, create=False):
+    """Open the owner-only config directory without following its final component."""
+    directory = Path(path).parent
+    if os.name == "nt":
+        if create:
+            directory.mkdir(parents=True, exist_ok=True)
+        if directory.is_symlink():
+            raise PermissionError("Caelum configuration directory must not be a symlink")
+        return None
+    if create:
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        descriptor = os.open(
+            directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        )
+    except FileNotFoundError:
+        if create:
+            raise
+        return None
+    except OSError as error:
+        raise PermissionError(
+            "Caelum configuration directory must be owned by you with mode 700"
+        ) from error
+    try:
+        details = os.fstat(descriptor)
+        if not stat.S_ISDIR(details.st_mode) or details.st_uid != os.getuid():
+            raise PermissionError(
+                "Caelum configuration directory must be owned by you with mode 700"
+            )
+        if stat.S_IMODE(details.st_mode) != 0o700:
+            # Older releases created this owner-controlled directory through the
+            # ambient umask. Tighten it before inspecting any entries within it.
+            os.fchmod(descriptor, 0o700)
+            if stat.S_IMODE(os.fstat(descriptor).st_mode) != 0o700:
+                raise PermissionError(
+                    "Caelum configuration directory must be owned by you with mode 700"
+                )
+        return descriptor
+    except Exception:
+        os.close(descriptor)
+        raise
+
+
+def _open_private_file(directory, name, label, *, repair_read_only=False):
+    try:
+        descriptor = os.open(
+            name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory
+        )
+    except FileNotFoundError:
+        raise
+    except OSError as error:
+        raise PermissionError(f"{label} file must be owned by you with mode 600") from error
+    try:
+        details = os.fstat(descriptor)
+        mode = stat.S_IMODE(details.st_mode)
+        if not stat.S_ISREG(details.st_mode) or details.st_uid != os.getuid():
+            raise PermissionError(f"{label} file must be owned by you with mode 600")
+        if mode != 0o600:
+            if not repair_read_only or mode & 0o022:
+                raise PermissionError(f"{label} file must be owned by you with mode 600")
+            # Config and onboarding files are not secrets. Owner-controlled legacy
+            # files that were only over-readable can be tightened without trusting
+            # content another UID could have changed.
+            os.fchmod(descriptor, 0o600)
+            if stat.S_IMODE(os.fstat(descriptor).st_mode) != 0o600:
+                raise PermissionError(f"{label} file must be owned by you with mode 600")
+        return descriptor
+    except Exception:
+        os.close(descriptor)
+        raise
+
+
+def _read_private_file(path, label, *, repair_read_only=False):
+    path = Path(path)
+    directory = _open_config_directory(path)
+    if os.name == "nt":
+        if path.is_symlink():
+            raise PermissionError(f"{label} file must not be a symlink")
+        return path.read_bytes()
+    if directory is None:
+        raise FileNotFoundError(path)
+    try:
+        descriptor = _open_private_file(
+            directory, path.name, label, repair_read_only=repair_read_only
+        )
+        with os.fdopen(descriptor, "rb") as source:
+            return source.read()
+    finally:
+        os.close(directory)
+
+
+def _atomic_write_private(path, data, label, *, repair_read_only=False):
+    path = Path(path)
+    directory = _open_config_directory(path, create=True)
+    prefix = {
+        "Configuration": ".caelum-",
+        "Credential": ".credentials-",
+        "Onboarding": ".setup-",
+    }[label]
+    if os.name == "nt":
+        import tempfile
+
+        descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=prefix)
+        try:
+            with os.fdopen(descriptor, "wb") as output:
+                output.write(data)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, path)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+        return
+    temporary = None
+    try:
+        try:
+            existing = _open_private_file(
+                directory, path.name, label, repair_read_only=repair_read_only
+            )
+        except FileNotFoundError:
+            pass
+        else:
+            os.close(existing)
+        for _ in range(100):
+            candidate = f"{prefix}{secrets.token_hex(8)}"
+            try:
+                descriptor = os.open(
+                    candidate,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                    0o600,
+                    dir_fd=directory,
+                )
+            except FileExistsError:
+                continue
+            temporary = candidate
+            break
+        else:
+            raise FileExistsError(f"Could not create a temporary {label.lower()} file")
+        with os.fdopen(descriptor, "wb") as output:
+            output.write(data)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, path.name, src_dir_fd=directory, dst_dir_fd=directory)
+        temporary = None
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary, dir_fd=directory)
+            except FileNotFoundError:
+                pass
+        os.close(directory)
+
+
+def initialize(path, data):
+    """Create a new private config file without replacing an existing entry."""
+    path = Path(path)
+    directory = _open_config_directory(path, create=True)
+    if os.name == "nt":
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_BINARY
+        descriptor = os.open(path, flags, 0o600)
+    else:
+        try:
+            descriptor = os.open(
+                path.name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                0o600,
+                dir_fd=directory,
+            )
+        except Exception:
+            os.close(directory)
+            raise
+    try:
+        with os.fdopen(descriptor, "wb") as output:
+            output.write(data)
+            output.flush()
+            os.fsync(output.fileno())
+    except BaseException:
+        try:
+            if directory is None:
+                path.unlink()
+            else:
+                os.unlink(path.name, dir_fd=directory)
+        except FileNotFoundError:
+            pass
+        raise
+    finally:
+        if directory is not None:
+            os.close(directory)
+
+
 def load(path=None):
     path = Path(path) if path else config_path()
     try:
         try:
-            data = path.read_bytes()
+            data = _read_private_file(path, "Configuration", repair_read_only=True)
         except FileNotFoundError:
             return Config()
         try:
@@ -267,7 +457,6 @@ def validate(config):
 
 def save(config, path=None):
     path = Path(path) if path else config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
     lines = []
     for section, values in asdict(config).items():
         lines.append(f"[{section}]")
@@ -278,36 +467,36 @@ def save(config, path=None):
                            if isinstance(value, dict) else json.dumps(value, ensure_ascii=False))
                 lines.append(f"{key} = {encoded}")
         lines.append("")
-    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=".caelum-")
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
-            output.write("\n".join(lines))
-            output.flush()
-            os.fsync(output.fileno())
-        load(temporary)
-        os.replace(temporary, path)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+    text = "\n".join(lines)
+    _parse(text)
+    _atomic_write_private(
+        path, text.encode("utf-8"), "Configuration", repair_read_only=True
+    )
 
 
 def backup_invalid_config(path):
     """Keep an owner-only, byte-for-byte backup; refuse a missing or repaired file."""
-    data = path.read_bytes()
+    path = Path(path)
+    data = _read_private_file(path, "Configuration", repair_read_only=True)
     try:
         load(path)
     except InvalidConfig:
         pass
     else:
         raise ValueError("Settings are already valid. Retry the connection.")
-    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".bak")
+    for _ in range(100):
+        backup = path.with_name(f"{path.name}.{secrets.token_hex(8)}.bak")
+        try:
+            initialize(backup, data)
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise FileExistsError("Could not create a settings backup")
     try:
-        with os.fdopen(fd, "wb") as backup:
-            backup.write(data)
-            backup.flush()
-            os.fsync(backup.fileno())
-        if path.read_bytes() != data:
+        if _read_private_file(path, "Configuration", repair_read_only=True) != data:
             raise ValueError("Settings changed during backup. Retry the connection.")
     except Exception:
-        Path(name).unlink(missing_ok=True)
+        backup.unlink(missing_ok=True)
         raise
-    return Path(name)
+    return backup

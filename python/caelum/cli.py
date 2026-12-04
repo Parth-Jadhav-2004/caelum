@@ -238,13 +238,13 @@ def main():
             parser.error("models stt/cleanup does not accept an id")
         config = load(args.config)
         if args.command == "init":
+            from .config import initialize
+
             path = args.config or config_path()
-            path.parent.mkdir(parents=True, exist_ok=True)
             example = Path(__file__).with_name("config.example.toml")
             if not example.exists():
                 example = Path(__file__).resolve().parents[2] / "config.example.toml"
-            with path.open("x") as file:
-                file.write(example.read_text())
+            initialize(path, example.read_bytes())
             print(path)
         elif args.command == "devices":
             from .desktop_services import microphones

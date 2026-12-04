@@ -1,5 +1,7 @@
 import asyncio
 import inspect
+import json
+import math
 import random
 import re
 import time
@@ -20,6 +22,24 @@ from .quality import (
     validate_cleanup,
 )
 
+MODEL_RESPONSE_BYTES = 1_048_576
+STT_RESPONSE_BYTES = 4_194_304
+CLEANUP_RESPONSE_BYTES = 1_048_576
+MAX_JSON_DEPTH = 24
+MAX_JSON_SEPARATORS = 100_000
+MAX_JSON_NUMBER = 1_000_000_000_000_000
+MAX_MODELS = 10_000
+MAX_MODEL_ID_CHARS = 512
+MAX_TRANSCRIPT_CHARS = 262_144
+MAX_TRANSCRIPT_WORDS = 20_000
+MAX_TRANSCRIPT_SEGMENTS = 10_000
+MAX_WORD_CHARS = 1_024
+MAX_LANGUAGE_CHARS = 128
+MAX_CLEANUP_CHOICES = 16
+MAX_CLEANUP_CHARS = 262_144
+MAX_FINISH_REASON_CHARS = 64
+MAX_USAGE_TOKENS = 1_000_000_000
+
 
 def contributor_scope(provider):
     """Consent is tied to the exact endpoint and model, including custom aliases."""
@@ -38,7 +58,7 @@ class ProviderError(RuntimeError):
         self.kind = kind
 
 
-def response_error(response):
+def response_error(response, body=None):
     status = response.status_code
     kind, message = {
         401: ("invalid_key", "Invalid provider key; update the key"),
@@ -48,14 +68,114 @@ def response_error(response):
         404: ("model", "Provider model or endpoint unavailable; check settings"),
     }.get(status, ("unavailable", "Provider unavailable; retry or cancel"))
     # Inspect only known machine codes; never expose provider response text.
-    if status in (403, 429):
-        try:
-            code = response.json().get("error", {}).get("code")
-            if code in ("insufficient_quota", "quota_exceeded", "billing_hard_limit_reached"):
-                kind, message = "quota", "Provider quota exhausted; check usage or billing"
-        except (ValueError, AttributeError, TypeError):
-            pass
+    if status in (403, 429) and isinstance(body, dict):
+        error = body.get("error")
+        code = error.get("code") if isinstance(error, dict) else None
+        if code in ("insufficient_quota", "quota_exceeded", "billing_hard_limit_reached"):
+            kind, message = "quota", "Provider quota exhausted; check usage or billing"
     return ProviderError(message, kind)
+
+
+def _invalid_response():
+    return ProviderError("Provider returned an invalid or oversized response", "invalid_response")
+
+
+def _bounded_int(value):
+    if len(value.lstrip("-")) > 16:
+        raise ValueError("JSON integer is out of range")
+    number = int(value)
+    if abs(number) > MAX_JSON_NUMBER:
+        raise ValueError("JSON integer is out of range")
+    return number
+
+
+def _bounded_float(value):
+    number = float(value)
+    if not math.isfinite(number) or abs(number) > MAX_JSON_NUMBER:
+        raise ValueError("JSON number is out of range")
+    return number
+
+
+def _reject_constant(_value):
+    raise ValueError("JSON number must be finite")
+
+
+def _bounded_string(value, limit):
+    if not isinstance(value, str) or len(value) > limit:
+        raise _invalid_response()
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise _invalid_response() from None
+    return value
+
+
+def _bounded_number(value, minimum, maximum):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise _invalid_response()
+    value = float(value)
+    if not math.isfinite(value) or not minimum <= value <= maximum:
+        raise _invalid_response()
+    return value
+
+
+def _model_ids(body):
+    if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+        raise _invalid_response()
+    data = body["data"]
+    if len(data) > MAX_MODELS:
+        raise _invalid_response()
+    identifiers = []
+    for item in data:
+        if not isinstance(item, dict):
+            raise _invalid_response()
+        identifiers.append(_bounded_string(item.get("id"), MAX_MODEL_ID_CHARS))
+    return sorted(identifiers)
+
+
+def _transcript_fields(body, duration):
+    if not isinstance(body, dict):
+        raise _invalid_response()
+    text = _bounded_string(body.get("text"), MAX_TRANSCRIPT_CHARS)
+    language = _bounded_string(body.get("language", ""), MAX_LANGUAGE_CHARS)
+    raw_words = body.get("words", [])
+    segments = body.get("segments", [])
+    if (not isinstance(raw_words, list) or len(raw_words) > MAX_TRANSCRIPT_WORDS
+            or not isinstance(segments, list) or len(segments) > MAX_TRANSCRIPT_SEGMENTS):
+        raise _invalid_response()
+    maximum_time = max(1.0, duration + 1.0)
+    words = []
+    for item in raw_words:
+        if not isinstance(item, dict):
+            raise _invalid_response()
+        word = _bounded_string(item.get("word"), MAX_WORD_CHARS)
+        word_start = _bounded_number(item.get("start"), 0, maximum_time)
+        word_end = _bounded_number(item.get("end"), word_start, maximum_time)
+        words.append({"word": word, "start": word_start, "end": word_end})
+    probabilities = []
+    for segment in segments:
+        if not isinstance(segment, dict):
+            raise _invalid_response()
+        probabilities.append(_bounded_number(segment.get("no_speech_prob", 0), 0, 1))
+    return text, words, probabilities, language
+
+
+def _cleanup_fields(body):
+    if not isinstance(body, dict) or not isinstance(body.get("choices"), list):
+        raise _invalid_response()
+    choices = body["choices"]
+    if not choices or len(choices) > MAX_CLEANUP_CHOICES or not isinstance(choices[0], dict):
+        raise _invalid_response()
+    choice = choices[0]
+    finish_reason = choice.get("finish_reason")
+    if finish_reason is not None:
+        finish_reason = _bounded_string(finish_reason, MAX_FINISH_REASON_CHARS)
+    if finish_reason == "length":
+        return finish_reason, None
+    message = choice.get("message")
+    if not isinstance(message, dict):
+        raise _invalid_response()
+    return finish_reason, _bounded_string(message.get("content"), MAX_CLEANUP_CHARS)
 
 
 def retry_delay(response, attempt):
@@ -235,7 +355,57 @@ class Providers:
             raise ProviderError(
                 f"Missing credential: {provider.key_env}; add the key", "missing_key"
             )
-        return {"Authorization": f"Bearer {key}"}
+        return {"Authorization": f"Bearer {key}", "Accept-Encoding": "identity"}
+
+    async def _request_json(self, method, url, max_bytes, **kwargs):
+        async with self.client.stream(method, url, **kwargs) as response:
+            # A decoded compressed chunk can inflate before its size is observable.
+            # Request identity encoding and reject providers that ignore it.
+            if response.headers.get("content-encoding", "identity").lower() != "identity":
+                raise _invalid_response()
+            payload = bytearray()
+            depth = separators = 0
+            in_string = escaped = False
+            async for chunk in response.aiter_bytes():
+                if len(payload) + len(chunk) > max_bytes:
+                    raise _invalid_response()
+                for byte in chunk:
+                    if in_string:
+                        if escaped:
+                            escaped = False
+                        elif byte == 0x5C:
+                            escaped = True
+                        elif byte == 0x22:
+                            in_string = False
+                    elif byte == 0x22:
+                        in_string = True
+                    elif byte in (0x5B, 0x7B):
+                        depth += 1
+                        if depth > MAX_JSON_DEPTH:
+                            raise _invalid_response()
+                    elif byte in (0x5D, 0x7D):
+                        depth -= 1
+                    elif byte in (0x2C, 0x3A):
+                        separators += 1
+                        if separators > MAX_JSON_SEPARATORS:
+                            raise _invalid_response()
+                payload.extend(chunk)
+        try:
+            # ASCII JSON punctuation has the same byte values in UTF-8. Decode
+            # explicitly so the parser uses the same syntax as the stream scan.
+            body = await asyncio.to_thread(
+                json.loads,
+                payload.decode("utf-8-sig"),
+                parse_int=_bounded_int,
+                parse_float=_bounded_float,
+                parse_constant=_reject_constant,
+            )
+        except (ValueError, RecursionError):
+            if response.is_error:
+                body = {}
+            else:
+                raise _invalid_response() from None
+        return response, body
 
     async def models(self, provider):
         if provider is self.config.stt and provider.engine == "local":
@@ -253,14 +423,16 @@ class Providers:
                 return [provider.local_model]
             raise ProviderError("Speech model not downloaded", "missing_model")
         try:
-            response = await self.client.get(
+            response, body = await self._request_json(
+                "GET",
                 provider.base_url.rstrip("/") + "/models",
+                MODEL_RESPONSE_BYTES,
                 headers=await self.headers(provider),
                 timeout=10,
             )
             if response.is_error:
-                raise response_error(response)
-            return sorted(item["id"] for item in response.json()["data"])
+                raise response_error(response, body)
+            return _model_ids(body)
         except httpx.TimeoutException:
             raise ProviderError("Provider timed out; retry later", "timeout") from None
         except httpx.ConnectError:
@@ -352,8 +524,10 @@ class Providers:
                     for attempt in range(3):
                         self.metrics["http_calls"] += 1
                         self.metrics["uploaded_audio_bytes"] += len(payload)
-                        response = await self.client.post(
+                        response, body = await self._request_json(
+                            "POST",
                             cfg.base_url.rstrip("/") + "/audio/transcriptions",
+                            STT_RESPONSE_BYTES,
                             headers=await self.headers(cfg),
                             data=data,
                             files={"file": ("dictation.wav", payload, "audio/wav")},
@@ -361,31 +535,27 @@ class Providers:
                         )
                         if response.status_code not in (429, 500, 502, 503, 504) or attempt == 2:
                             break
-                        if response_error(response).kind == "quota":
+                        if response_error(response, body).kind == "quota":
                             break
                         self.metrics["retries"] += 1
                         await asyncio.sleep(retry_delay(response, attempt))
                     if response.is_error:
-                        raise response_error(response)
-                    body = response.json()
-                    text = body["text"].replace("\r\n", "\n")
+                        raise response_error(response, body)
+                    text, words, probabilities, language = _transcript_fields(
+                        body, len(pcm) / (RATE * 2)
+                    )
+                    text = text.replace("\r\n", "\n")
                     # Whisper can prefix plain text with one space. Keep indentation
                     # and line breaks when the recognizer returns structured text.
                     if "\n" not in text and not text.startswith(("  ", "\t")):
                         text = text.strip(" ")
                     if not text.strip():
                         text = ""
-                    words = [
-                        {
-                            "word": w["word"],
-                            "start": float(w["start"]) + start / RATE,
-                            "end": float(w["end"]) + start / RATE,
-                        }
-                        for w in body.get("words", [])
-                    ]
+                    for word in words:
+                        word["start"] += start / RATE
+                        word["end"] += start / RATE
                     # Whisper's segment confidence can identify noise hallucinations.
-                    segments = body.get("segments", [])
-                    if segments and all(s.get("no_speech_prob", 0) > 0.85 for s in segments):
+                    if probabilities and all(value > 0.85 for value in probabilities):
                         text, words = "", []
                     self.metrics["chunks"].append(
                         {
@@ -395,7 +565,7 @@ class Providers:
                             "request_started_monotonic": began,
                         }
                     )
-                    return Transcript(text, words, start, end, body.get("language", ""))
+                    return Transcript(text, words, start, end, language)
             except (httpx.TimeoutException, TimeoutError):
                 raise ProviderError("Transcription timed out; retry or cancel", "timeout") from None
             except httpx.ConnectError:
@@ -446,8 +616,10 @@ class Providers:
                 if inspect.isawaitable(indication):
                     await indication
                 self.metrics["http_calls"] += 1
-                response = await self.client.post(
+                response, body = await self._request_json(
+                    "POST",
                     cfg.base_url.rstrip("/") + "/chat/completions",
+                    CLEANUP_RESPONSE_BYTES,
                     headers=headers,
                     json={
                         "model": cfg.model,
@@ -481,15 +653,14 @@ class Providers:
                     timeout=cfg.timeout_seconds,
                 )
                 if response.is_error:
-                    raise response_error(response)
-                body = response.json()
-                choice = body["choices"][0]
-                if choice.get("finish_reason") == "length":
+                    raise response_error(response, body)
+                finish_reason, result = _cleanup_fields(body)
+                if finish_reason == "length":
                     # The provider hit its output budget, even if the prefix looks plausible.
                     self.metrics["cleanup_refined"] = False
                     return raw, False
                 result, refined = validate_cleanup(
-                    content, choice["message"]["content"],
+                    content, result,
                 )
                 if refined and raw != dictated:
                     refined = preserves_dictated_layout(content, result)
@@ -499,7 +670,7 @@ class Providers:
                         k: v
                         for k, v in body["usage"].items()
                         if k in ("prompt_tokens", "completion_tokens", "total_tokens")
-                        and isinstance(v, int)
+                        and type(v) is int and 0 <= v <= MAX_USAGE_TOKENS
                     }
                 if not refined and raw != dictated:
                     return raw, False
