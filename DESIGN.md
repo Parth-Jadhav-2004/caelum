@@ -22,4 +22,4 @@ Everyday words, short labels, one clear action. No uppercase tracked eyebrows, f
 
 ## Accessibility and motion
 
-Keep real headings, visible labels, named icon buttons, skip navigation, current-page state, live status and visible keyboard focus. Dialogs restore focus. Screen and pill fades last 160ms; sidebar resizing takes 200ms; honour system and explicit reduced motion. Recording uses neutral bars, never a red dot. Audit text contrast with `npm run check:themes` (4.5:1 minimum). The overlay never takes keyboard focus and is hidden at rest.
+Keep real headings, visible labels, named icon buttons, skip navigation, current-page state, live status and visible keyboard focus. Dialogs restore focus. Desktop controls and screens update immediately. The native recording pill shows live microphone levels. Its Wayland fade and spinner respect system animation settings. Recording uses neutral bars, never a red dot. Audit text contrast with `npm run check:themes` (4.5:1 minimum). The overlay never takes keyboard focus and is hidden at rest.

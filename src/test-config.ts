@@ -8,7 +8,6 @@ export const testConfig: Config = {
     max_recording_seconds: 180,
     minimum_recording_ms: 200,
     retry_expiry_seconds: 60,
-    reduced_motion: false,
     high_contrast: false,
     microphone: null,
     silence_dbfs: -60.0,

@@ -204,7 +204,7 @@ export const History = memo(function History({
                 tabIndex={-1}
                 id="history-detail"
                 aria-label="Dictation details"
-                className="screen-enter sticky top-4 min-w-0 space-y-6 rounded-lg bg-card p-6 break-words"
+                className="sticky top-4 min-w-0 space-y-6 rounded-lg bg-card p-6 break-words"
                 onKeyDown={(e) => {
                   if (e.key === "Escape") closeDetails();
                 }}

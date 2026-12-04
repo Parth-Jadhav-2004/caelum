@@ -19,11 +19,6 @@ export default defineConfig({
               priority: 30,
             },
             {
-              name: "motion",
-              test: /node_modules\/(motion|framer-motion|motion-dom|motion-utils)\//,
-              priority: 20,
-            },
-            {
               name: "ui",
               test: /node_modules\/(@radix-ui|radix-ui|cmdk|lucide-react|sonner)\//,
               priority: 10,

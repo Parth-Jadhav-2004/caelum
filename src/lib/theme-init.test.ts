@@ -31,7 +31,7 @@ it.each(["light", "dark", "system"])(
       theme === "dark" ? "rgb(18, 18, 20)" : "rgb(251, 251, 250)",
     );
     expect(root.dataset.colorTheme).toBe("caelum-iris");
-    expect(root.dataset.reducedMotion).toBe("true");
+    expect(root.dataset.reducedMotion).toBeUndefined();
     expect(root.dataset.highContrast).toBe("true");
     expect(root.dataset.sidebarCollapsed).toBe("true");
   },

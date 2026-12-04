@@ -42,9 +42,6 @@
                   "retry_expiry_seconds": {
                     "type": "number"
                   },
-                  "reduced_motion": {
-                    "type": "boolean"
-                  },
                   "high_contrast": {
                     "type": "boolean"
                   },
@@ -73,7 +70,6 @@
                   "max_recording_seconds",
                   "minimum_recording_ms",
                   "retry_expiry_seconds",
-                  "reduced_motion",
                   "high_contrast",
                   "microphone",
                   "silence_dbfs"
@@ -752,9 +748,6 @@
                   },
                   "retry_expiry_seconds": {
                     "type": "number"
-                  },
-                  "reduced_motion": {
-                    "type": "boolean"
                   },
                   "high_contrast": {
                     "type": "boolean"

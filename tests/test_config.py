@@ -17,7 +17,7 @@ from caelum.config import load
         '[app]\nhotkey="V; rm"',
         '[app]\nmax_recording_seconds="120"',
         "[app]\nunknown=true",
-        "[app]\nreduced_motion=1",
+        "[app]\nhigh_contrast=1",
         '[app]\nhotkey="CTRL + CTRL"',
         '[app]\nhotkey="SUPER + CTRL + SUPER"',
     ],
@@ -177,3 +177,17 @@ def test_replacement_scope_preserves_pre_upgrade_setup_progress():
     assert setup_fingerprint(config) == expected
     config.cleanup.online_replacements = False
     assert setup_fingerprint(config) == expected
+
+
+@pytest.mark.parametrize("enabled", ["true", "false"])
+def test_legacy_motion_setting_is_retired_on_save(tmp_path, enabled):
+    from caelum.config import save
+
+    path = tmp_path / "config.toml"
+    path.write_text(f"[app]\nreduced_motion = {enabled}\nhigh_contrast = true\n")
+    config = load(path)
+    assert config.app.high_contrast
+    assert not hasattr(config.app, "reduced_motion")
+    save(config, path)
+    assert "reduced_motion" not in path.read_text()
+    assert load(path) == config
