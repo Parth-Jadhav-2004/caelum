@@ -245,17 +245,18 @@ def _atomic_write_private(path, data, label, *, repair_read_only=False):
         else:
             os.close(existing)
         for _ in range(100):
-            temporary = f"{prefix}{secrets.token_hex(8)}"
+            candidate = f"{prefix}{secrets.token_hex(8)}"
             try:
                 descriptor = os.open(
-                    temporary,
+                    candidate,
                     os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                     0o600,
                     dir_fd=directory,
                 )
-                break
             except FileExistsError:
                 continue
+            temporary = candidate
+            break
         else:
             raise FileExistsError(f"Could not create a temporary {label.lower()} file")
         with os.fdopen(descriptor, "wb") as output:
@@ -296,6 +297,15 @@ def initialize(path, data):
             output.write(data)
             output.flush()
             os.fsync(output.fileno())
+    except BaseException:
+        try:
+            if directory is None:
+                path.unlink()
+            else:
+                os.unlink(path.name, dir_fd=directory)
+        except FileNotFoundError:
+            pass
+        raise
     finally:
         if directory is not None:
             os.close(directory)

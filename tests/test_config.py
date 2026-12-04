@@ -86,6 +86,19 @@ def test_config_save_tightens_owner_controlled_directory(tmp_path):
     assert load(path) == config
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX temporary file creation")
+def test_config_save_preserves_existing_temporary_file(tmp_path, monkeypatch):
+    from caelum.config import Config, save
+
+    existing = tmp_path / ".caelum-existing"
+    existing.write_bytes(b"pending settings")
+    monkeypatch.setattr("caelum.config.secrets.token_hex", lambda _: "existing")
+
+    with pytest.raises(FileExistsError, match="temporary configuration file"):
+        save(Config(), tmp_path / "config.toml")
+    assert existing.read_bytes() == b"pending settings"
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX no-follow enforcement")
 def test_config_load_rejects_unsafe_directory_entries(tmp_path):
     private = tmp_path / "private"
