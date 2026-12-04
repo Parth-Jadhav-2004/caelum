@@ -124,6 +124,23 @@ async def test_provider_response_rejects_compression_and_deep_json(config):
             assert error.value.kind == "invalid_response"
 
 
+@pytest.mark.parametrize(
+    "encoding", ["utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-32", "utf-32-le"]
+)
+async def test_provider_response_requires_utf8(config, encoding):
+    model_id = "modèle"
+    payload = json.dumps({"data": [{"id": model_id}]}, ensure_ascii=False).encode(encoding)
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, content=payload))
+    async with httpx.AsyncClient(transport=transport) as client:
+        provider = Providers(config, client)
+        if encoding in {"utf-8", "utf-8-sig"}:
+            assert await provider.models(config.stt) == [model_id]
+        else:
+            with pytest.raises(ProviderError) as error:
+                await provider.models(config.stt)
+            assert error.value.kind == "invalid_response"
+
+
 @pytest.mark.parametrize("limit_name,body", [
     ("MAX_MODELS", {"data": [{"id": "first"}, {"id": "second"}]}),
     ("MAX_MODEL_ID_CHARS", {"data": [{"id": "long"}]}),

@@ -391,14 +391,16 @@ class Providers:
                             raise _invalid_response()
                 payload.extend(chunk)
         try:
+            # ASCII JSON punctuation has the same byte values in UTF-8. Decode
+            # explicitly so the parser uses the same syntax as the stream scan.
             body = await asyncio.to_thread(
                 json.loads,
-                payload,
+                payload.decode("utf-8-sig"),
                 parse_int=_bounded_int,
                 parse_float=_bounded_float,
                 parse_constant=_reject_constant,
             )
-        except (UnicodeDecodeError, ValueError, RecursionError):
+        except (ValueError, RecursionError):
             if response.is_error:
                 body = {}
             else:
