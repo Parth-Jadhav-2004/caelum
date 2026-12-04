@@ -1,4 +1,5 @@
 import asyncio
+import gzip
 import json
 from unittest.mock import AsyncMock, Mock
 
@@ -103,7 +104,11 @@ async def test_provider_response_byte_limits_stop_streaming(config, monkeypatch,
 
 async def test_provider_response_rejects_compression_and_deep_json(config):
     responses = iter([
-        httpx.Response(200, headers={"content-encoding": "gzip"}, content=b"compressed"),
+        httpx.Response(
+            200,
+            headers={"content-encoding": "gzip"},
+            stream=httpx.ByteStream(gzip.compress(b'{"data": []}')),
+        ),
         httpx.Response(
             200,
             content=b'{"data":' + b"[" * MAX_JSON_DEPTH + b"]" * MAX_JSON_DEPTH + b"}",

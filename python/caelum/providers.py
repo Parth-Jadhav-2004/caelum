@@ -22,7 +22,6 @@ from .quality import (
     validate_cleanup,
 )
 
-
 MODEL_RESPONSE_BYTES = 1_048_576
 STT_RESPONSE_BYTES = 4_194_304
 CLEANUP_RESPONSE_BYTES = 1_048_576
