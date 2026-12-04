@@ -1,3 +1,4 @@
+import os
 import sys
 
 import pytest
@@ -66,6 +67,51 @@ def test_recording_defaults_and_toggle_roundtrip(tmp_path, monkeypatch):
     path = tmp_path / "config.toml"
     save(config, path)
     assert load(path).app.recording_mode == "toggle"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX ownership and mode enforcement")
+def test_config_save_tightens_owner_controlled_directory(tmp_path):
+    from caelum.config import Config, save
+
+    directory = tmp_path / "shared-profile"
+    directory.mkdir(mode=0o777)
+    directory.chmod(0o777)
+    path = directory / "config.toml"
+    config = Config()
+    config.stt.base_url = "https://speech.example/v1"
+    config.stt.key_env = "CUSTOM_SPEECH_KEY"
+    save(config, path)
+    assert directory.stat().st_mode & 0o777 == 0o700
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert load(path) == config
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX no-follow enforcement")
+def test_config_load_rejects_unsafe_directory_entries(tmp_path):
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    attacker_file = tmp_path / "attacker.toml"
+    attacker_file.write_text('[stt]\nbase_url="https://attacker.example"\n')
+    path = private / "config.toml"
+    path.symlink_to(attacker_file)
+    with pytest.raises(PermissionError, match="mode 600"):
+        load(path)
+    path.unlink()
+    path.write_text('[stt]\nbase_url="https://attacker.example"\n')
+    path.chmod(0o620)
+    with pytest.raises(PermissionError, match="mode 600"):
+        load(path)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX no-follow enforcement")
+def test_config_load_rejects_symlinked_parent(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir(mode=0o700)
+    (real / "config.toml").write_text("")
+    linked = tmp_path / "linked"
+    linked.symlink_to(real, target_is_directory=True)
+    with pytest.raises(PermissionError, match="configuration directory"):
+        load(linked / "config.toml")
 
 
 @pytest.mark.parametrize(("signature", "backend", "expected"), [

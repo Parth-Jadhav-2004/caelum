@@ -1,4 +1,5 @@
 import asyncio
+import os
 import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -18,6 +19,18 @@ def test_setup_progress_roundtrip_and_corrupt_recovery(tmp_path):
     assert Progress.load(path).complete
     path.with_name("onboarding.json").write_text("invalid")
     assert Progress.load(path) == Progress()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX ownership and mode enforcement")
+def test_setup_progress_uses_private_config_directory(tmp_path):
+    directory = tmp_path / "shared-profile"
+    directory.mkdir(mode=0o777)
+    directory.chmod(0o777)
+    path = directory / "config.toml"
+    Progress(2, False).save(path)
+    assert directory.stat().st_mode & 0o777 == 0o700
+    assert path.with_name("onboarding.json").stat().st_mode & 0o777 == 0o600
+    assert Progress.load(path).stage == 2
 
 
 async def test_all_selected_models_must_validate(monkeypatch):
