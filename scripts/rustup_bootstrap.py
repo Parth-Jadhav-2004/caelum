@@ -10,7 +10,6 @@ import tempfile
 from pathlib import Path
 from urllib.request import urlopen
 
-
 # Update this versioned artifact and digest together through review.
 VERSION = "1.29.0"
 TARGET = "x86_64-unknown-linux-gnu"
