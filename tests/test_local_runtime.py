@@ -83,7 +83,7 @@ async def test_unclear_speech_or_pending_load_never_uploads(kind):
         with pytest.raises(ProviderError):
             await provider.stt(b"audio")
         provider._online_stt.assert_not_called()
-        provider.client.post.assert_not_called()
+        provider.client.stream.assert_not_called()
     finally:
         await provider.aclose()
 
@@ -247,7 +247,7 @@ async def test_download_recovers_retained_local_audio_only_on_explicit_retry(tmp
         core.event.assert_not_awaited()
         engine.transcribe.assert_not_awaited()
         assert (await provider.stt(core.pcm)).text == "Recovered"
-        provider.client.post.assert_not_called()
+        provider.client.stream.assert_not_called()
     finally:
         await provider.aclose()
 

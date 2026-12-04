@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, Mock
 import httpx
 import pytest
 from caelum.config import Config
-from caelum.providers import ProviderError, Providers
+from caelum.providers import MAX_JSON_DEPTH, ProviderError, Providers
 from caelum.quality import validate_cleanup
 
 
@@ -35,6 +35,147 @@ def config(monkeypatch):
     cfg = Config()
     cfg.cleanup.model = "test-model"
     return cfg
+
+
+async def test_bounded_provider_json_preserves_supported_payloads(config):
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "zeta"}, {"id": "alpha"}]})
+        if request.url.path.endswith("/audio/transcriptions"):
+            return httpx.Response(200, json={
+                "text": "hello", "language": "en",
+                "words": [{"word": "hello", "start": 0.1, "end": 0.5}],
+                "segments": [{"no_speech_prob": 0.1}],
+            })
+        return httpx.Response(200, json={
+            "choices": [{"message": {"content": "Hello."}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12},
+        })
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        provider = Providers(config, client)
+        assert await provider.models(config.stt) == ["alpha", "zeta"]
+        transcript = await provider.stt(b"\0" * 32000)
+        assert (transcript.text, transcript.language) == ("hello", "en")
+        assert transcript.words == [{"word": "hello", "start": 0.1, "end": 0.5}]
+        assert await provider.cleanup(transcript.text) == ("Hello.", True)
+        assert provider.metrics["token_usage"] == {
+            "prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12,
+        }
+    assert all(request.headers["Accept-Encoding"] == "identity" for request in requests)
+
+
+@pytest.mark.parametrize("operation,limit_name", [
+    ("models", "MODEL_RESPONSE_BYTES"),
+    ("stt", "STT_RESPONSE_BYTES"),
+    ("cleanup", "CLEANUP_RESPONSE_BYTES"),
+])
+async def test_provider_response_byte_limits_stop_streaming(config, monkeypatch, operation, limit_name):
+    class Stream(httpx.AsyncByteStream):
+        reads = 0
+
+        async def __aiter__(self):
+            for chunk in (b"{", b" " * 32, b'"unread": true}'):
+                self.reads += 1
+                yield chunk
+
+    monkeypatch.setattr(f"caelum.providers.{limit_name}", 32)
+    stream = Stream()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda _: httpx.Response(200, stream=stream)
+    )) as client:
+        provider = Providers(config, client)
+        if operation == "cleanup":
+            assert await provider.cleanup("hello") == ("hello", False)
+            assert provider.metrics["cleanup_error"] == "invalid_response"
+        else:
+            with pytest.raises(ProviderError) as error:
+                if operation == "models":
+                    await provider.models(config.stt)
+                else:
+                    await provider.stt(b"\0" * 100)
+            assert error.value.kind == "invalid_response"
+    assert stream.reads == 2
+
+
+async def test_provider_response_rejects_compression_and_deep_json(config):
+    responses = iter([
+        httpx.Response(200, headers={"content-encoding": "gzip"}, content=b"compressed"),
+        httpx.Response(
+            200,
+            content=b'{"data":' + b"[" * MAX_JSON_DEPTH + b"]" * MAX_JSON_DEPTH + b"}",
+        ),
+    ])
+    async with httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda _: next(responses)
+    )) as client:
+        provider = Providers(config, client)
+        for _ in range(2):
+            with pytest.raises(ProviderError) as error:
+                await provider.models(config.stt)
+            assert error.value.kind == "invalid_response"
+
+
+@pytest.mark.parametrize("limit_name,body", [
+    ("MAX_MODELS", {"data": [{"id": "first"}, {"id": "second"}]}),
+    ("MAX_MODEL_ID_CHARS", {"data": [{"id": "long"}]}),
+])
+async def test_model_response_schema_limits(config, monkeypatch, limit_name, body):
+    monkeypatch.setattr(f"caelum.providers.{limit_name}", 1)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda _: httpx.Response(200, json=body)
+    )) as client:
+        with pytest.raises(ProviderError) as error:
+            await Providers(config, client).models(config.stt)
+    assert error.value.kind == "invalid_response"
+
+
+@pytest.mark.parametrize("limit_name,body", [
+    ("MAX_TRANSCRIPT_CHARS", {"text": "hello"}),
+    ("MAX_TRANSCRIPT_WORDS", {"text": "ok", "words": [
+        {"word": "one", "start": 0, "end": 0.1},
+        {"word": "two", "start": 0.1, "end": 0.2},
+    ]}),
+    ("MAX_TRANSCRIPT_SEGMENTS", {"text": "ok", "segments": [
+        {"no_speech_prob": 0.1}, {"no_speech_prob": 0.2},
+    ]}),
+    ("MAX_WORD_CHARS", {"text": "ok", "words": [
+        {"word": "long", "start": 0, "end": 0.1},
+    ]}),
+    (None, {"text": "ok", "words": [
+        {"word": "word", "start": 2, "end": 2.1},
+    ]}),
+])
+async def test_transcript_response_schema_limits(config, monkeypatch, limit_name, body):
+    if limit_name:
+        monkeypatch.setattr(
+            f"caelum.providers.{limit_name}", 1 if limit_name != "MAX_TRANSCRIPT_CHARS" else 4
+        )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda _: httpx.Response(200, json=body)
+    )) as client:
+        with pytest.raises(ProviderError) as error:
+            await Providers(config, client).stt(b"\0" * 100)
+    assert error.value.kind == "invalid_response"
+
+
+@pytest.mark.parametrize("body,limit_name", [
+    ({"choices": [
+        {"message": {"content": "Hello."}}, {"message": {"content": "Hello."}},
+    ]}, "MAX_CLEANUP_CHOICES"),
+    ({"choices": [{"message": {"content": "Hello."}}]}, "MAX_CLEANUP_CHARS"),
+])
+async def test_cleanup_response_schema_limits(config, monkeypatch, body, limit_name):
+    monkeypatch.setattr(f"caelum.providers.{limit_name}", 1)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda _: httpx.Response(200, json=body)
+    )) as client:
+        provider = Providers(config, client)
+        assert await provider.cleanup("hello") == ("hello", False)
+        assert provider.metrics["cleanup_error"] == "invalid_response"
 
 
 async def test_stt_file_upload_offsets_and_no_streaming(config):
@@ -424,7 +565,7 @@ async def test_scope_follows_successful_fallback_engine(config, primary, online_
     assert provider.metrics["fallback"] == config.stt.fallback
     expected = "Caelum" if online_rules or config.stt.fallback == "local" else "sea lum"
     assert await provider.cleanup(raw) == (expected, False)
-    provider.client.post.assert_not_called()
+    provider.client.stream.assert_not_called()
 
 
 async def test_rules_apply_after_deterministic_online_list_without_upload(config):
@@ -433,4 +574,4 @@ async def test_rules_apply_after_deterministic_online_list_without_upload(config
     raw = "shopping list first sea lum second onion third oil"
     text, refined = await provider.cleanup(raw)
     assert refined and text == "Shopping list:\n\n1. Caelum\n2. Onion\n3. Oil"
-    provider.client.post.assert_not_called()
+    provider.client.stream.assert_not_called()
