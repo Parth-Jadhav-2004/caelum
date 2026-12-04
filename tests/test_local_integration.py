@@ -62,8 +62,7 @@ async def test_local_dictation_and_cleanup_never_call_http_or_credentials():
     assert await provider.cleanup(result.text) == ("Private words", False)
     assert provider.metrics["engine"] == "local"
     assert provider.metrics["http_calls"] == provider.metrics["uploaded_audio_bytes"] == 0
-    client.get.assert_not_called()
-    client.post.assert_not_called()
+    client.stream.assert_not_called()
     await provider.aclose()
 
 
@@ -161,7 +160,7 @@ async def test_retry_after_memory_pressure_reloads_without_changing_settings(mon
         assert (await provider.stt(pcm)).text == "Recovered"
         assert load_model.await_count == 2
         engine.transcribe.assert_awaited_once_with(pcm, 0, len(pcm) // 2)
-        provider.client.post.assert_not_called()
+        provider.client.stream.assert_not_called()
     finally:
         await provider.aclose()
 
