@@ -104,7 +104,7 @@ class PillFade:
             self.target = target
 
 
-def run(reduced_motion=False, high_contrast=False):
+def run(high_contrast=False):
     import gi
 
     gi.require_version("Gtk", "4.0")
@@ -121,7 +121,7 @@ def run(reduced_motion=False, high_contrast=False):
         print("supported")
         return
     settings = Gtk.Settings.get_default()
-    reduced_motion = reduced_motion or not settings.get_property("gtk-enable-animations")
+    reduced_motion = not settings.get_property("gtk-enable-animations")
     loop = GLib.MainLoop()
     win = Gtk.Window()
     win.set_decorated(False)
@@ -249,7 +249,7 @@ def run(reduced_motion=False, high_contrast=False):
         cr.set_line_width(1.6)
         if capture:
             for i in range(13):
-                level = 0 if reduced_motion else display_state["history"][i + 2]
+                level = display_state["history"][i + 2]
                 envelope = 0.4 + 0.6 * math.sin(math.pi * (i + 0.5) / 13)
                 bar = 3 + 21 * level * envelope
                 bx = x + 40 + i * 5
@@ -452,4 +452,4 @@ def run(reduced_motion=False, high_contrast=False):
 
 
 if __name__ == "__main__":
-    run("--reduced-motion" in sys.argv, "--high-contrast" in sys.argv)
+    run(high_contrast="--high-contrast" in sys.argv)

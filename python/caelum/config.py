@@ -33,7 +33,6 @@ class App:
     max_recording_seconds: int = 180
     minimum_recording_ms: int = 200
     retry_expiry_seconds: int = 60
-    reduced_motion: bool = False
     high_contrast: bool = False
     microphone: str | int | None = None
     silence_dbfs: float = -60.0
@@ -150,8 +149,10 @@ def _parse(text):
         values = data.get(section, {})
         if not isinstance(values, dict):
             raise ValueError(f"[{section}] must be a table")
-        if section == "app" and "hotkey" not in values:
-            values["hotkey"] = default_hotkey(values.get("backend", "auto"))
+        if section == "app":
+            values.pop("reduced_motion", None)  # Retired application preference.
+            if "hotkey" not in values:
+                values["hotkey"] = default_hotkey(values.get("backend", "auto"))
         if section == "stt":
             # Ignore retired preview settings when upgrading; never execute them.
             for retired in ("local_binary", "local_model_path"):

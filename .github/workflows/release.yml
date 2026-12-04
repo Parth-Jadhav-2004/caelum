@@ -65,12 +65,14 @@ jobs:
           else
             dnf install -y git curl python3 gcc gcc-c++ make pkgconf-pkg-config webkit2gtk4.1-devel libappindicator-gtk3-devel librsvg2-devel patchelf zstd rpm-build portaudio openssl-devel pulseaudio pulseaudio-utils xorg-x11-server-Xvfb ImageMagick dbus-daemon gtk4 python3-gobject
           fi
-          # The checked-in toolchain is selected after checkout, not floating stable.
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install authenticated Rust bootstrap
+        shell: bash
+        run: |
+          python3 scripts/rustup_bootstrap.py
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version

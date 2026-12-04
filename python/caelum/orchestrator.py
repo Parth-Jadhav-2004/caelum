@@ -45,8 +45,6 @@ class HUD:
         import sys
 
         args = [sys.executable, "-m", "caelum.hud"]
-        if self.config.reduced_motion:
-            args.append("--reduced-motion")
         if self.config.high_contrast:
             args.append("--high-contrast")
         self.process = await asyncio.create_subprocess_exec(

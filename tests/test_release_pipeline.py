@@ -19,6 +19,7 @@ publisher = importlib.import_module("publish_release")
 signer = importlib.import_module("sign_release")
 preview = importlib.import_module("publish_prerelease")
 resolver = importlib.import_module("resolve_candidate")
+rustup_bootstrap = importlib.import_module("rustup_bootstrap")
 
 
 @pytest.fixture
@@ -65,7 +66,8 @@ def release_candidate(tmp_path, monkeypatch):
     subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(nightly_key)], check=True)
     nightly_public = subprocess.check_output(["openssl", "pkey", "-in", str(nightly_key), "-pubout"], text=True)
     identity = {"rc_number": "1", "build": "123.1", "nightly_public_key": nightly_public.strip(),
-                "sha": "a" * 40, "version": value, "run_id": "123", "run_attempt": "1"}
+                "sha": "a" * 40, "version": value, "run_id": "123", "run_attempt": "1",
+                "rustup_bootstrap": rustup_bootstrap.identity()}
     monkeypatch.setattr(candidate, "source_identity", lambda: identity)
     assets = tmp_path / "assets"
     assets.mkdir()
@@ -514,6 +516,17 @@ def test_assembly_rejects_windows_installer_from_another_attempt(release_candida
     path.write_text(json.dumps(info))
     (assets / "candidate.json").unlink()
     with pytest.raises(ValueError, match="Windows candidate provenance"):
+        candidate.assemble(assets)
+
+
+def test_assembly_rejects_unreviewed_rustup_bootstrap(release_candidate):
+    assets, _, _ = release_candidate
+    path = assets / "build-info-ubuntu-24.04.json"
+    info = json.loads(path.read_text())
+    info["rustup_bootstrap"]["sha256"] = "0" * 64
+    path.write_text(json.dumps(info))
+    (assets / "candidate.json").unlink()
+    with pytest.raises(ValueError, match="Mixed candidate provenance"):
         candidate.assemble(assets)
 
 

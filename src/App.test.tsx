@@ -33,7 +33,6 @@ const config = {
     hotkey: "SUPER + ALT + V",
     microphone: null,
     recording_mode: "hold",
-    reduced_motion: true,
   },
   stt: { key_env: "GROQ_API_KEY", base_url: "https://api.groq.com/openai/v1" },
   cleanup: {
@@ -101,7 +100,6 @@ it("starts the service after setup without automatically recording", async () =>
   await screen.findByRole("heading", { name: /Record, finish/ });
   await waitFor(() => expect(ipc).toHaveBeenCalledWith("service.start", {}));
   expect(ipc).not.toHaveBeenCalledWith("control", { action: "start" });
-  expect(document.documentElement.dataset.reducedMotion).toBe("true");
 });
 it("omits Styles from the main navigation", async () => {
   mount();
@@ -534,6 +532,8 @@ it("moves focus into the destination screen and keeps one recording mode control
   ).toHaveLength(1);
   await userEvent.click(screen.getByRole("button", { name: "Appearance" }));
   expect(screen.getByRole("region", { name: "Appearance" })).toHaveFocus();
+  expect(screen.queryByRole("switch", { name: "Reduce motion" })).not.toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "High contrast" })).toBeVisible();
 });
 
 it("lets shortcut capture consume Ctrl+B without collapsing the sidebar", async () => {

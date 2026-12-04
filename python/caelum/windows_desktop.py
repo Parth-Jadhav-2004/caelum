@@ -418,7 +418,7 @@ class HUD:
             if state in ("recording", "listening"):
                 label = "×                       ✓"
                 for i, level in enumerate(self.message["history"][2:15]):
-                    half = 2 if self.config.reduced_motion else 2 + int(10 * level)
+                    half = 2 + int(10 * level)
                     x = 40 + 5 * i
                     win32gui.FillRect(dc, (x, 18-half, x+2, 18+half),
                                       win32gui.GetStockObject(win32con.WHITE_BRUSH))

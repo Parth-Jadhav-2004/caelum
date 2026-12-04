@@ -2,7 +2,6 @@ import { CorrectionAction } from "@/components/correction-action";
 import { History } from "./history";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { motion } from "motion/react";
 import {
   Mic,
   Square,
@@ -24,27 +23,6 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
-export function Waveform({
-  values = Array<number>(17).fill(0),
-}: {
-  values?: number[];
-}) {
-  return (
-    <div
-      className="flex h-14 items-center justify-center gap-1.5"
-      role="img"
-      aria-label="Microphone input level"
-    >
-      {values.map((value, i) => (
-        <span
-          key={i}
-          className="w-1 rounded-full bg-primary transition-[height] duration-75"
-          style={{ height: `${4 + Math.max(0, Math.min(1, value)) * 46}px` }}
-        />
-      ))}
-    </div>
-  );
-}
 export function DeviceSelect({
   value,
   onChange,
@@ -245,7 +223,7 @@ export function Dashboard({ config }: { config: Config }) {
         <div className="flex min-h-24 flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             {recording ? (
-              <Waveform values={status?.feedback?.history} />
+              <p role="status" className="text-body text-muted-foreground">Recording…</p>
             ) : (
               <p role="status" className="text-body text-muted-foreground">
                 {processing
@@ -366,9 +344,8 @@ export function Statistics() {
                 className="flex h-full flex-1 flex-col justify-end gap-2 text-center"
               >
                 <span className="text-xs text-muted-foreground">{words}</span>
-                <motion.div
-                  initial={false}
-                  animate={{ height: `${Math.max(2, (words / max) * 75)}%` }}
+                <div
+                  style={{ height: `${Math.max(2, (words / max) * 75)}%` }}
                   className="mx-auto w-full max-w-12 rounded-t-md bg-primary/70"
                   role="img"
                   aria-label={`${day}: ${words} words`}

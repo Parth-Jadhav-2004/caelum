@@ -10,7 +10,6 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { ThemeProvider } from "@/lib/theme";
-import { MotionConfig } from "motion/react";
 import {
   Home,
   Clock3,
@@ -375,14 +374,10 @@ export default function App() {
     <ThemeProvider
       theme={config.desktop.theme}
       colorTheme={config.desktop.color_theme}
-      reducedMotion={config.app.reduced_motion}
       highContrast={config.app.high_contrast}
       sidebarVisible={config.desktop.sidebar_visible}
       setupComplete={bootstrap.data?.setup.complete ?? false}
     >
-      <MotionConfig
-        reducedMotion={config.app.reduced_motion ? "always" : "user"}
-      >
         <TooltipProvider>
           <SidebarProvider
             open={config.desktop.sidebar_visible}
@@ -500,8 +495,8 @@ export default function App() {
                     key={page}
                     className={
                       page === "setup"
-                        ? "screen-enter h-full"
-                        : "screen-enter mx-auto max-w-5xl px-4 py-8 sm:px-8"
+                        ? "h-full"
+                        : "mx-auto max-w-5xl px-4 py-8 sm:px-8"
                     }
                   >
                     {(page === "home" || page === "history") && (
@@ -579,7 +574,6 @@ export default function App() {
           />
           <Toaster closeButton />
         </TooltipProvider>
-      </MotionConfig>
     </ThemeProvider>
   );
 }

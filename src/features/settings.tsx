@@ -269,7 +269,7 @@ export function Settings({
           key={group}
           tabIndex={-1}
           aria-label={group}
-          className="screen-enter min-w-0 flex-1"
+          className="min-w-0 flex-1"
         >
           {group === "General" && (
             <>
@@ -632,38 +632,27 @@ export function Settings({
             </>
           )}
           {group === "Appearance" && (
-            <>
-              <Row title="Appearance">
-                <Choice
-                  label="Appearance"
-                  value={config.desktop.theme}
-                  items={[
-                    ["dark", "Dark"],
-                    ["light", "Light"],
-                    ["system", "Follow system"],
-                  ]}
-                  change={(v) => set("desktop", "theme", v)}
-                />
-              </Row>
-            </>
+            <Row title="Appearance">
+              <Choice
+                label="Appearance"
+                value={config.desktop.theme}
+                items={[
+                  ["dark", "Dark"],
+                  ["light", "Light"],
+                  ["system", "Follow system"],
+                ]}
+                change={(v) => set("desktop", "theme", v)}
+              />
+            </Row>
           )}
           {group === "Appearance" && (
-            <>
-              <Row title="Reduce motion">
-                <Switch
-                  aria-label="Reduce motion"
-                  checked={config.app.reduced_motion}
-                  onCheckedChange={(v) => set("app", "reduced_motion", v)}
-                />
-              </Row>
-              <Row title="High contrast">
-                <Switch
-                  aria-label="High contrast"
-                  checked={config.app.high_contrast}
-                  onCheckedChange={(v) => set("app", "high_contrast", v)}
-                />
-              </Row>
-            </>
+            <Row title="High contrast">
+              <Switch
+                aria-label="High contrast"
+                checked={config.app.high_contrast}
+                onCheckedChange={(v) => set("app", "high_contrast", v)}
+              />
+            </Row>
           )}
           {group === "System" && (
             <>
