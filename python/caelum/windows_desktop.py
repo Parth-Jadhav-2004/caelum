@@ -135,14 +135,18 @@ def focused_target():
         with suppress(pywintypes.error):
             window_class = win32gui.GetClassName(top)
     # Classic console hosts can own keyboard input without a child focus HWND.
-    if top and not child and window_class == "ConsoleWindowClass":
+    if top and not child and window_class.casefold() == "consolewindowclass":
         child = top
+    terminal = terminal_window_class(window_class)
+    if not terminal and child and child != top:
+        with suppress(pywintypes.error):
+            terminal = terminal_window_class(win32gui.GetClassName(child))
     return SimpleNamespace(
         top=top,
         address=child,
         pid=pid,
         output="",
-        terminal=terminal_window_class(window_class),
+        terminal=terminal,
     )
 
 
@@ -302,8 +306,6 @@ class Bindings:
             return
         with suppress(pywintypes.error):
             name = win32gui.GetClassName(target.address).lower()
-            if terminal_window_class(name):
-                target.terminal = True
             if not is_edit_control(name):
                 # Delivery needs this result; microphone startup and shortcut release do not.
                 self.keyboard_lookup = asyncio.create_task(self.identify_field(target, name))

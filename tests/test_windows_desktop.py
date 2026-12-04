@@ -488,16 +488,28 @@ async def test_formatted_paste_is_one_gesture_after_focus_and_clipboard_checks(
     assert events == ([(0x11, 0), (0x56, 0), (0x56, 2), (0x11, 2)] if change == "none" else [])
 
 
+@pytest.mark.parametrize(("top_class", "child_class"), [
+    ("ConsoleWindowClass", None),
+    ("CASCADIA_HOSTING_WINDOW_CLASS", "Windows.UI.Input.InputSite.WindowClass"),
+    ("ApplicationFrameWindow", "CASCADIA_HOSTING_WINDOW_CLASS"),
+])
 async def test_formatted_terminal_paste_flattens_submission_separators(
-    bindings, clipboard, control, monkeypatch
+    bindings, clipboard, monkeypatch, top_class, child_class
 ):
-    import asyncio
+    monkeypatch.setattr(win32gui, "GetForegroundWindow", lambda: 17)
+    monkeypatch.setattr(desktop.win32process, "GetWindowThreadProcessId", lambda _: (31, 42))
+    monkeypatch.setattr(win32gui, "GetClassName", {17: top_class, 18: child_class}.__getitem__)
 
+    def read_focus(thread, pointer):
+        ctypes.cast(pointer, ctypes.POINTER(desktop.GuiThreadInfo)).contents.focus = (
+            18 if child_class else None
+        )
+        return 1
+
+    monkeypatch.setattr(ctypes.windll.user32, "GetGUIThreadInfo", read_focus)
+    monkeypatch.setattr(bindings.keyboard, "focused_field", lambda **_: (42, 7))
     target = await bindings.target()
-    target.terminal = True
-    monkeypatch.setattr(desktop, "focused_target", lambda: target)
-    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "Chrome_RenderWidgetHostHWND")
-    bindings.keyboard_lookup = asyncio.create_task(asyncio.sleep(0, result=((42,), True)))
+    await bindings.remember_field(target)
     clipboard.GetClipboardOwner.return_value = bindings.core.hud.window
     clipboard.GetClipboardSequenceNumber.side_effect = [17, 18, 18]
     paste = Mock(return_value=True)
