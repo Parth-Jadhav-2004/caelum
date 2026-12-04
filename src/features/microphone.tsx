@@ -47,7 +47,7 @@ export function MicrophoneMeter({ level }: { level: number }) {
       className="h-3 w-full overflow-hidden rounded-full bg-muted"
     >
       <div
-        className="h-full rounded-full bg-foreground transition-[width] duration-100"
+        className="h-full rounded-full bg-foreground"
         style={{ width: `${percent}%` }}
       />
     </div>

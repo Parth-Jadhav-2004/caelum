@@ -9,7 +9,6 @@ strategy = "single" # "chunked" is experimental; benchmark before enabling
 max_recording_seconds = 180
 minimum_recording_ms = 200
 retry_expiry_seconds = 60
-reduced_motion = false
 high_contrast = false
 # sounddevice index or device name; omit to use the system default
 # microphone = "USB Audio"

@@ -12,7 +12,6 @@ const ThemeContext = createContext<{ theme: Theme }>({ theme: "dark" });
 export function ThemeProvider({
   theme,
   colorTheme,
-  reducedMotion = false,
   highContrast = false,
   sidebarVisible = true,
   setupComplete = true,
@@ -20,7 +19,6 @@ export function ThemeProvider({
 }: {
   theme: string;
   colorTheme?: string;
-  reducedMotion?: boolean;
   highContrast?: boolean;
   sidebarVisible?: boolean;
   setupComplete?: boolean;
@@ -45,7 +43,6 @@ export function ThemeProvider({
     document.documentElement.classList.toggle("dark", resolved === "dark");
     document.documentElement.style.colorScheme = resolved;
     document.documentElement.style.removeProperty("background-color");
-    document.documentElement.dataset.reducedMotion = String(reducedMotion);
     document.documentElement.dataset.highContrast = String(highContrast);
     document.documentElement.dataset.sidebarCollapsed = String(!sidebarVisible);
     document.documentElement.dataset.setupComplete = String(setupComplete);
@@ -55,7 +52,6 @@ export function ThemeProvider({
         JSON.stringify({
           theme,
           colorTheme: accent,
-          reducedMotion,
           highContrast,
           sidebarVisible,
           setupComplete,
@@ -68,7 +64,6 @@ export function ThemeProvider({
     theme,
     resolved,
     colorTheme,
-    reducedMotion,
     highContrast,
     sidebarVisible,
     setupComplete,

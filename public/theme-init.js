@@ -16,7 +16,6 @@
     )
       ? saved.colorTheme
       : "caelum";
-    root.dataset.reducedMotion = String(saved.reducedMotion === true);
     root.dataset.highContrast = String(saved.highContrast === true);
     root.dataset.sidebarCollapsed = String(saved.sidebarVisible === false);
     if (typeof saved.setupComplete === "boolean")
