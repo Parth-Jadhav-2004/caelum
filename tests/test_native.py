@@ -266,7 +266,9 @@ async def test_native_visible_insertion_in_disposable_gtk_field():
             "hl.dsp.focus({window=" + json.dumps("address:" + window["address"]) + "})",
         )
         target = await target_at_press(window["address"])
+        await target.remember_field()
         assert await insert("Caelum insertion check — 42.", target)
+        assert await command("wl-paste", "--no-newline") == "Caelum insertion check — 42."
         assert await asyncio.wait_for(process.stdout.readline(), 3) == b"visible-match\n"
     finally:
         if process.returncode is None:

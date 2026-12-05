@@ -86,15 +86,17 @@ class Target:
             self.paste_field = probe.paste_field
             self.blocked_field = probe.blocked
 
-    async def same_paste_field(self):
+    async def same_paste_field(self, *, allow_unidentified=False):
         from .field_input import probe_focused_field
 
         if self.self_window or self.blocked_field:
             return False
         probe = await probe_focused_field(self.pid if self.pid > 0 else None)
-        if probe.blocked or (probe.field, probe.paste_field) != (self.field, self.paste_field):
+        if probe.blocked or (probe.terminal and not self.terminal):
             return False
-        return bool(self.field or self.paste_field or self.terminal)
+        if (probe.field, probe.paste_field) != (self.field, self.paste_field):
+            return False
+        return bool(self.field or self.paste_field or self.terminal or allow_unidentified)
 
 
 def terminal_window(app_id):
@@ -162,16 +164,14 @@ async def insert(text, target, *, auto_copy=True, paste_formatted=None):
 
                 await copy_private_result(text)
             return False
-        if target.field and await insert_field(text, target.field):
+        if not auto_copy and target.field and await insert_field(text, target.field):
             return True
     elif paste_formatted is False and auto_copy:
         from .field_input import insert_field
         from .portable import copy_private_result
 
-        if target.field and await same_window(target) and await insert_field(text, target.field):
-            return True
         await copy_private_result(text)
-        return False
+        return bool(target.field and await same_window(target) and await insert_field(text, target.field))
     elif not auto_copy:
         from .field_input import insert_field, probe_focused_field
         from .wayland_input import type_text
@@ -200,7 +200,7 @@ async def insert(text, target, *, auto_copy=True, paste_formatted=None):
             return False
         text = safe_text
     await command("wl-copy", "--type", "text/plain;charset=utf-8", data=text.encode(), capture_output=False)
-    if paste_formatted and not await target.same_paste_field():
+    if not await target.same_paste_field(allow_unidentified=paste_formatted is None):
         return False
     current = await hypr_json("activewindow")
     if (
@@ -264,6 +264,12 @@ def control_command():
 
 
 class Bindings:
+    @staticmethod
+    async def copy_result(text):
+        from .portable import copy_private_result
+
+        await copy_private_result(text)
+
     def __init__(self, hotkey, recording_mode="hold"):
         self.hotkey = hotkey
         self.recording_mode = recording_mode
