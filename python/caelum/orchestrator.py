@@ -352,40 +352,21 @@ class Orchestrator:
 
     async def deliver(self, transcript):
         text, _ = transcript
-        auto_copy = self.config.desktop.auto_copy
-        paste = self.config.desktop.paste_formatted and formatted_text(text)
-        if getattr(self.bindings, "save_only", False):
-            from .field_input import insert_field
-
-            if await insert_field(text, getattr(self.target, "field", None)):
-                return "inserted"
-            if paste and await self.bindings.paste_formatted(text, self.target):
-                return "inserted"
-            if not auto_copy:
-                return "ready_to_copy"
-            if self.config.desktop.history_enabled:
-                return "saved"
-            from .portable import copy_private_result
-
-            await copy_private_result(text)
-            return "copied"
         try:
             if self.pending_copy is not None:
                 await self.bindings.copy_result(text)
                 return "copied"
-            options = {"auto_copy": auto_copy}
+            options = {}
             if not can_type_text(text):
-                options["paste_formatted"] = paste
+                options["paste_formatted"] = self.config.desktop.paste_formatted and formatted_text(text)
             if await getattr(self.bindings, "insert", insert)(text, self.target, **options):
                 return "inserted"
         except (RuntimeError, OSError, TimeoutError):
-            if not auto_copy:
-                return "ready_to_copy"
             if hasattr(self.bindings, "copy_result"):
                 self.pending_copy = transcript
                 raise ProviderError("Choose Retry to copy the finished text.", "clipboard") from None
             raise ProviderError("Insertion unavailable; retry or cancel") from None
-        return "copied" if auto_copy else "ready_to_copy"
+        return "copied"
 
     async def finalize(self, session):
         try:
@@ -410,31 +391,19 @@ class Orchestrator:
                     await self.cancel()
                     return
                 delivery = await self.deliver(transcript)
-                portable = getattr(self.bindings, "save_only", False)
-                copied = delivery == "copied" and not portable
+                copied = delivery == "copied"
                 self.metrics.update(self.provider.metrics)
-                if portable and delivery != "inserted":
-                    self.metrics["manual_copy"] = True
-                else:
-                    self.metrics["insertion_dispatch_ms"] = (time.monotonic() - began) * 1000
+                self.metrics["insertion_dispatch_ms"] = (time.monotonic() - began) * 1000
                 self.metrics["release_to_dispatch_ms"] = (time.monotonic() - self.released) * 1000
                 self.metrics["visible_insertion_observed"] = False
                 self.metrics["clipboard_fallback"] = copied
-                if delivery == "saved":
-                    if not self.on_completed:
-                        raise RuntimeError("History storage is required for portable delivery")
-                    result = self.on_completed(session, text, self.metrics.copy(), refined, False)
-                    if inspect.isawaitable(result):
-                        result = await result
-                    if result is False:
-                        raise RuntimeError("Could not save dictation")
-                elif self.on_completed and self.config.desktop.history_enabled:
+                if self.on_completed and self.config.desktop.history_enabled:
                     with suppress(Exception):
-                        self.on_completed(session, text, self.metrics.copy(), refined, copied)
+                        result = self.on_completed(session, text, self.metrics.copy(), refined, copied)
+                        if inspect.isawaitable(result):
+                            await result
                 self.latest_text = text
-                self.can_copy = delivery == "ready_to_copy" or (
-                    not self.config.desktop.auto_copy and not self.config.desktop.history_enabled
-                )
+                self.can_copy = copied
                 self.recent_metrics.append(self.metrics.copy())
                 self.recent_metrics = self.recent_metrics[-100:]
                 self.pending_copy = self.pcm = self.chunker = self.failed_at = None
@@ -447,12 +416,7 @@ class Orchestrator:
                 if delivery == "copied":
                     await self.notify(
                         WINDOWS_COPIED_NOTICE if self.in_app_notifications else
-                        "Text copied. Paste manually; history saving is off." if portable else
                         "Text copied. Paste manually in the intended application."
-                    )
-                elif delivery == "ready_to_copy" and self.in_app_notifications:
-                    await self.notify(
-                        "Text wasn’t inserted. You can view the transcript on Home."
                     )
         except asyncio.CancelledError:
             raise

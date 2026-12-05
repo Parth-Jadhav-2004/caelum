@@ -97,7 +97,7 @@ click-through layer-shell contract. `python/caelum/hud.py` is intentionally reta
 as a separate GTK4 layer-shell helper; it is the only GTK4 UI. It never becomes a
 competing main window. GNOME and other compositors without layer-shell use portable
 notifications rather than a falsely equivalent overlay. Native Hyprland integration
-requires the existing Lua-capable compositor API. Portable Linux uses accessibility insertion where the field supports it, with manual copy available on Home.
+requires the existing Lua-capable compositor API. Portable Linux uses accessibility insertion where the field supports it, and copies the finished text for manual paste when insertion is unavailable.
 
 Read [architecture](architecture.md),
 [Linux prerequisites](linux.md), and [acceptance checks](acceptance.md).

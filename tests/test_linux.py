@@ -15,7 +15,7 @@ async def test_focus_change_copies_without_paste(monkeypatch):
     monkeypatch.setattr(
         "caelum.linux.hypr_json", AsyncMock(return_value={"address": "0xdef", "pid": 2})
     )
-    target = SimpleNamespace(address="0xabc", pid=1, terminal=False)
+    target = SimpleNamespace(address="0xabc", pid=1, terminal=False, same_paste_field=AsyncMock(return_value=True))
     assert await insert("words", target) is False
     assert command.await_count == 1
     assert command.call_args.args[0] == "wl-copy"
@@ -32,7 +32,7 @@ async def test_paste_is_addressed_and_terminal_safe(monkeypatch, terminal, expec
         "caelum.linux.hypr_json", AsyncMock(return_value={"address": "0xabc", "pid": 1})
     )
     text = "Shopping list:\n\n1. Rice\n2. Onion\n3. Oil"
-    assert await insert(text, SimpleNamespace(address="0xabc", pid=1, terminal=terminal))
+    assert await insert(text, SimpleNamespace(address="0xabc", pid=1, terminal=terminal, same_paste_field=AsyncMock(return_value=True)))
     assert command.await_args_list[0].args == ("wl-copy", "--type", "text/plain;charset=utf-8")
     assert command.await_args_list[0].kwargs["data"] == expected
     assert command.call_args.args == (
@@ -48,7 +48,7 @@ async def test_pid_change_rejects_reused_window_address(monkeypatch):
     monkeypatch.setattr(
         "caelum.linux.hypr_json", AsyncMock(return_value={"address": "0xabc", "pid": 2})
     )
-    assert not await insert("words", SimpleNamespace(address="0xabc", pid=1, terminal=False))
+    assert not await insert("words", SimpleNamespace(address="0xabc", pid=1, terminal=False, same_paste_field=AsyncMock(return_value=True)))
     assert command.await_count == 1
 
 

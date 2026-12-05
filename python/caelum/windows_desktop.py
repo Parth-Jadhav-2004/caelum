@@ -349,12 +349,18 @@ class Bindings:
         return False
 
     async def insert(self, text, target, *, auto_copy=True, paste_formatted=False):
-        try:
-            if replace_selection(text, target) or await self.type_into_field(text, target):
-                return True
-        except pywintypes.error:
-            pass  # The control closed, denied access or timed out.
-        if paste_formatted and self.keyboard_lookup is not None:
+        # Native edit controls replace the whole selection in one call. For other
+        # fields, use a verified paste gesture after copying the finished result.
+        if self.keyboard_lookup is None:
+            if auto_copy:
+                await self.copy_result(text, self.clipboard_sequence)
+            try:
+                return replace_selection(text, target)
+            except pywintypes.error:
+                return False
+        if not auto_copy and await self.type_into_field(text, target):
+            return True
+        if paste_formatted or (auto_copy and can_type_text(text)):
             identity = await self.keyboard_lookup
 
             async def still_focused():
@@ -377,13 +383,18 @@ class Bindings:
                 sequence = await self.copy_result(
                     paste_text, self.clipboard_sequence, for_paste=True
                 )
-                if await still_focused():
-                    # A competing writer can take ownership immediately after CloseClipboard.
-                    with suppress(pywintypes.error):
-                        if (win32clipboard.GetClipboardOwner() == self.core.hud.window
-                                and win32clipboard.GetClipboardSequenceNumber() == sequence):
-                            return self.keyboard.paste_shortcut()
-                return False
+                focused = await still_focused()
+                # Check ownership after the last asynchronous focus lookup.
+                try:
+                    owns_result = (
+                        win32clipboard.GetClipboardOwner() == self.core.hud.window
+                        and win32clipboard.GetClipboardSequenceNumber() == sequence
+                    )
+                except pywintypes.error:
+                    owns_result = False
+                if not owns_result:
+                    raise RuntimeError("Clipboard changed or unavailable")
+                return focused and self.keyboard.paste_shortcut()
         if auto_copy:
             await self.copy_result(text, self.clipboard_sequence)
         return False

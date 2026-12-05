@@ -221,6 +221,9 @@ it("saves Forever without changing the existing day limit", async () => {
       </TooltipProvider>
     </QueryClientProvider>,
   );
+  expect(
+    screen.queryByRole("switch", { name: /copy transcripts to clipboard/i }),
+  ).not.toBeInTheDocument();
   await userEvent.click(
     screen.getByRole("combobox", { name: "Keep history for" }),
   );

@@ -4,7 +4,7 @@
 2. Select your microphone and run the local mic test. Set your shortcut and try **Practice**. Online practice asks before uploading audio.
 3. Click in your editor, browser input or terminal prompt. Hold the configured shortcut, dictate, then release it. Keep the same field focused until your words appear. In toggle mode, press the shortcut again to finish.
 
-Lists keep their bullets, tabs and line breaks in supported non-terminal editors. Caelum tries direct text insertion first. On native Hyprland, Windows and X11 it can use the system clipboard to paste formatted text into a supported target. Before automatically pasting into a recognized terminal, Caelum replaces line, paragraph and tab separators with spaces and rejects other controls, so pasted text cannot submit a command. **Settings → Privacy & data → Paste formatted dictation** controls this clipboard use independently of automatic copying. With both switches off, dictation stays off the clipboard. On other Wayland desktops, direct insertion requires an accessible editable field.
+Caelum copies the finished transcript to your clipboard and inserts it into the original field when supported. If you see **Copied**, paste it where you want it. Lists keep their layout in editors. Automatic terminal pastes use one line. **Settings → Privacy & data → Paste formatted dictation** controls automatic pasting of lists and tabbed text.
 
 The **Record** and **Finish recording** controls on Home also work without a shortcut. Starting from Home does not identify a field in another app. If delivery fails, open **View transcript** before recording again. History keeps a copy when saving is enabled.
 

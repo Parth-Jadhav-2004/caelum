@@ -553,22 +553,12 @@ export function Settings({
               </p>
               <Row
                 title="Paste formatted dictation"
-                detail="Allow Caelum to use your clipboard to insert formatted text into supported apps. Terminal pastes flatten line breaks and tabs to prevent submission. The transcript replaces your clipboard contents and clipboard managers may keep it."
+                detail="Paste lists and tabbed text into supported apps. Terminal pastes use a single line. Finished dictations always use the clipboard, and clipboard managers may keep a copy."
               >
                 <Switch
                   aria-label="Paste formatted dictation"
                   checked={config.desktop.paste_formatted}
                   onCheckedChange={(v) => set("desktop", "paste_formatted", v)}
-                />
-              </Row>
-              <Row
-                title="Copy transcripts to clipboard automatically"
-                detail="Allow clipboard delivery even for single-line dictation."
-              >
-                <Switch
-                  aria-label="Copy transcripts to clipboard automatically"
-                  checked={config.desktop.auto_copy}
-                  onCheckedChange={(v) => set("desktop", "auto_copy", v)}
                 />
               </Row>
               <Row title="Save dictation history">

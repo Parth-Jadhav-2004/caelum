@@ -1,6 +1,6 @@
 """Desktop-neutral Linux recording with the optional GlobalShortcuts portal.
 
-Clipboard-free delivery uses the original editable accessibility object when available.
+Delivery copies the result and targets the original editable accessibility object when available.
 """
 
 import asyncio
@@ -96,23 +96,21 @@ class Bindings:
                         target.self_window = app_id in {APP_ID.lower(), "caelum-desktop", "caelum"}
         return target
 
-    async def paste_formatted(self, text, target):
-        # Address the X11 window captured at shortcut press. XWayland cannot identify a native Wayland target.
-        if not target.address or os.environ.get("WAYLAND_DISPLAY"):
+    copy_result = staticmethod(copy_private_result)
+
+    async def insert(self, text, target, *, paste_formatted=None):
+        from .field_input import insert_field
+
+        can_paste = paste_formatted is not False and target.address and not os.environ.get("WAYLAND_DISPLAY")
+        paste_text = terminal_paste_text(text) if can_paste and target.terminal else text
+        await self.copy_result(text if paste_text is None else paste_text)
+        if await insert_field(text, target.field):
+            return True
+        if not can_paste or paste_text is None:
             return False
-
-        async def still_focused():
-            return (await target.same_paste_field()
-                    and await command("xdotool", "getwindowfocus") == target.address)
-
+        # Address the X11 window captured at shortcut press.
         try:
-            if not await still_focused():
-                return False
-            paste_text = terminal_paste_text(text) if target.terminal else text
-            if paste_text is None:
-                return False
-            await copy_private_result(paste_text)
-            if not await still_focused():
+            if not await target.same_paste_field() or await command("xdotool", "getwindowfocus") != target.address:
                 return False
             chord = "ctrl+shift+v" if target.terminal else "ctrl+v"
             await command("xdotool", "key", "--window", target.address, chord)

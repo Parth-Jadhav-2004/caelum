@@ -14,9 +14,9 @@ On this computer, a downloaded model transcribes speech locally without credenti
 
 **Remember this correction** requests a finished transcript from the unlocked recording service or uses a selected History entry. Home status events carry only the finished session ID. The editor previews matches locally and saves the confirmed phrase and spelling to settings, including when history is off. Speech and refinement requests exclude saved replacement rules. Vocabulary entries are separate and can be sent to the speech provider.
 
-**Paste formatted dictation** is on by default. When direct insertion of a list or tabbed text is unavailable, Caelum can replace the clipboard with the formatted text and send a paste shortcut to the original target on native Hyprland, X11 or Windows. Recognized terminals receive a control-free single line with line, paragraph and tab separators replaced by spaces; non-terminal editors receive the original formatting. Changing focus before the paste can cancel delivery after the clipboard has been written. Disable this switch to turn off the formatted-paste fallback.
+Caelum copies finished dictations to the system clipboard, including when history is off. This replaces the previous clipboard contents. If the original field loses focus, you can paste the result manually. Windows asks you to retry if another app changed the clipboard during recording.
 
-**Copy transcripts to clipboard automatically** is a separate option, off by default. It permits clipboard delivery of other transcripts as well. With both switches off, automatic delivery leaves the clipboard intact. **View transcript** on Home reveals the most recent undelivered text on request, including with history off. The service clears it on a new recording, lock, pause or quit.
+**Paste formatted dictation** controls whether Caelum can send a paste shortcut for lists and tabbed text. Recognized terminals receive a single line with submission separators replaced by spaces. Other editors keep the original formatting. Turning off formatted paste still leaves the transcript available on the clipboard.
 
 **Desktop clipboard managers, including Omarchy's clipboard manager, may retain copied text independently of Caelum.** Caelum does not disable or clear the user's clipboard manager.
 
