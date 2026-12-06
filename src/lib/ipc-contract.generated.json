@@ -197,9 +197,6 @@
                   "history_enabled": {
                     "type": "boolean"
                   },
-                  "auto_copy": {
-                    "type": "boolean"
-                  },
                   "paste_formatted": {
                     "type": "boolean"
                   },
@@ -230,7 +227,6 @@
                 },
                 "required": [
                   "history_enabled",
-                  "auto_copy",
                   "paste_formatted",
                   "check_updates",
                   "update_channel",
@@ -865,9 +861,6 @@
                 "type": "object",
                 "properties": {
                   "history_enabled": {
-                    "type": "boolean"
-                  },
-                  "auto_copy": {
                     "type": "boolean"
                   },
                   "paste_formatted": {

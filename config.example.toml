@@ -1,6 +1,6 @@
 # ~/.config/caelum/config.toml; credentials belong in environment variables.
 [app]
-backend = "auto" # auto, hyprland, or portable (GNOME/KDE/X11/manual copy)
+backend = "auto" # auto, hyprland, or portable (GNOME/KDE/X11)
 # Omit hotkey for the desktop default: CTRL + SUPER on Windows/Hyprland,
 # SUPER + ALT + V on portal desktops. Uncomment to choose a fixed shortcut.
 # hotkey = "SUPER + ALT + V"
@@ -45,7 +45,6 @@ timeout_seconds = 1.8
 [desktop]
 # Disable to dictate without saving new transcripts. Existing history is kept.
 history_enabled = true
-auto_copy = false
 # Use the clipboard for a paste gesture when the original field needs formatted text.
 paste_formatted = true
 update_channel = "stable" # Choose "nightly" to include signed release candidates.

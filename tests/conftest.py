@@ -32,11 +32,10 @@ def deliver_correction():
     from caelum.orchestrator import Orchestrator
     from caelum.providers import Providers, Transcript
 
-    async def deliver(heard, target, bindings, *, auto_copy=False, engine="online"):
+    async def deliver(heard, target, bindings, *, engine="online"):
         config = Config()
         config.stt.engine = engine
         config.cleanup.model = ""
-        config.desktop.auto_copy = auto_copy
         config.cleanup.replacements = {"update the Redmi": "update the README"}
         provider = Providers(config, client=AsyncMock())
         provider.stt = AsyncMock(return_value=Transcript(heard, []))

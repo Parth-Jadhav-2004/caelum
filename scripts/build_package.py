@@ -318,7 +318,7 @@ Requires: webkit2gtk4.1, libappindicator-gtk3, python3 >= {python}, python3 < {u
 %description
 Choose downloaded offline models or an online transcription provider.
 Refinement is optional. Clipboard managers and exports keep independent copies.
-GNOME/KDE use manual paste; Hyprland integration is optional.
+GNOME and KDE use accessibility for text insertion. Hyprland supports window-addressed paste.
 %install
 mkdir -p %{{buildroot}}
 cp -a {stage}/. %{{buildroot}}/
