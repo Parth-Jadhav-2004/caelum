@@ -42,9 +42,6 @@
                   "retry_expiry_seconds": {
                     "type": "number"
                   },
-                  "reduced_motion": {
-                    "type": "boolean"
-                  },
                   "high_contrast": {
                     "type": "boolean"
                   },
@@ -73,7 +70,6 @@
                   "max_recording_seconds",
                   "minimum_recording_ms",
                   "retry_expiry_seconds",
-                  "reduced_motion",
                   "high_contrast",
                   "microphone",
                   "silence_dbfs"
@@ -201,7 +197,7 @@
                   "history_enabled": {
                     "type": "boolean"
                   },
-                  "auto_copy": {
+                  "paste_formatted": {
                     "type": "boolean"
                   },
                   "check_updates": {
@@ -231,7 +227,7 @@
                 },
                 "required": [
                   "history_enabled",
-                  "auto_copy",
+                  "paste_formatted",
                   "check_updates",
                   "update_channel",
                   "theme",
@@ -749,9 +745,6 @@
                   "retry_expiry_seconds": {
                     "type": "number"
                   },
-                  "reduced_motion": {
-                    "type": "boolean"
-                  },
                   "high_contrast": {
                     "type": "boolean"
                   },
@@ -870,7 +863,7 @@
                   "history_enabled": {
                     "type": "boolean"
                   },
-                  "auto_copy": {
+                  "paste_formatted": {
                     "type": "boolean"
                   },
                   "check_updates": {

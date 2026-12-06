@@ -4,14 +4,13 @@ import asyncio
 import hashlib
 import json
 import os
-import tempfile
 import time
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .audio import Capture
-from .config import validate
+from .config import _atomic_write_private, _read_private_file, validate
 from .portable import backend_name
 from .providers import ProviderError, Providers
 
@@ -20,7 +19,7 @@ PRIVACY = (
     "on this computer and uses offline cleanup. In Online mode, when refinement is on, text is sent "
     "to your refinement provider. Regular dictations save final text in local history when "
     "Save dictation history is on (disable it in Settings → Privacy & data) "
-    "and may use the clipboard. After consent, practice records up to 15 seconds. On Hyprland, "
+    "and copy the finished transcript to your clipboard. After consent, practice records up to 15 seconds. On Hyprland, "
     "the result is inserted into the setup box through the clipboard; clipboard managers may keep it. "
     "Elsewhere, the result is only shown in setup. "
     "History is not encrypted by Caelum. Exports and clipboard managers keep independent copies. "
@@ -42,12 +41,15 @@ def privacy(config):
     return prefix + " Regular dictations" + PRIVACY.split("Regular dictations", 1)[1]
 
 
-def setup_fingerprint(config):
+def setup_fingerprint(config, *, legacy_reduced_motion=None):
+    app = asdict(config.app)
+    if legacy_reduced_motion is not None:
+        app["reduced_motion"] = legacy_reduced_motion
     cleanup = asdict(config.cleanup)
     # A delivery preference does not invalidate provider or microphone checks.
     cleanup.pop("online_replacements")
     return hashlib.sha256(json.dumps({
-        "app": asdict(config.app), "stt": asdict(config.stt), "cleanup": cleanup,
+        "app": app, "stt": asdict(config.stt), "cleanup": cleanup,
     }, sort_keys=True).encode()).hexdigest()
 
 
@@ -58,28 +60,37 @@ class Progress:
     checks: list = field(default_factory=list)
     fingerprint: str = ""
 
+    def matches_settings(self, config):
+        # RC1 and earlier hashed the motion switch along with the settings being checked.
+        return bool(self.fingerprint) and any(
+            self.fingerprint == setup_fingerprint(config, legacy_reduced_motion=value)
+            for value in (None, False, True)
+        )
+
     @classmethod
     def load(cls, config_path):
         path = Path(config_path).with_name("onboarding.json")
         try:
-            data = json.loads(path.read_text())
+            data = json.loads(
+                _read_private_file(path, "Onboarding", repair_read_only=True).decode("utf-8")
+            )
             return cls(max(0, min(4, int(data["stage"]))), data["complete"] is True,
                        [value for value in data.get("checks", []) if value in {
                            "provider", "microphone", "shortcut", "practice"
                        }], str(data.get("fingerprint", "")))
-        except (OSError, ValueError, KeyError, TypeError):
+        except FileNotFoundError:
+            return cls()
+        except (UnicodeDecodeError, ValueError, KeyError, TypeError):
             return cls()
 
     def save(self, config_path):
         path = Path(config_path).with_name("onboarding.json")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".setup-")
-        try:
-            with os.fdopen(fd, "w") as stream:
-                json.dump(asdict(self), stream)
-            os.replace(temporary, path)
-        finally:
-            Path(temporary).unlink(missing_ok=True)
+        _atomic_write_private(
+            path,
+            json.dumps(asdict(self)).encode("utf-8"),
+            "Onboarding",
+            repair_read_only=True,
+        )
 
 
 async def validate_providers(config, credential_resolver=None):

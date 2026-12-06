@@ -13,7 +13,7 @@ Both channels use the same candidate package bytes. Development builds are Actio
 
 ## Build once
 
-1. Set the package version in npm, Python, Rust, Tauri, their lockfiles and the Arch recipe. Add a `## X.Y.Z` section to CHANGELOG.md describing changes since the previous stable. Both release bodies use this section.
+1. Set the package version in npm, Python, Rust, Tauri, their lockfiles and the Arch recipe. After finalizing the reviewed release source, set `_commit` in the Arch recipe to that source's full commit ID; the recipe deliberately follows in a later commit so its source pin cannot be self-referential. Add a `## X.Y.Z` section to CHANGELOG.md describing changes since the previous stable. Both release bodies use this section.
 2. A push to dev or main builds a candidate. For a site-only commit, dispatch `gh workflow run release.yml --ref dev` (or `--ref main` for a candidate on stable) if packages are needed. Inspect the seven downloads and smoke evidence. Record the successful run ID, attempt and full source SHA. A manual dispatch on a topic branch can exercise all seven package builds. Publication accepts only eligible builds from dev or main. The candidate is eligible for seven days. Actions retains its artifacts for fourteen.
 3. Read `rc_number` from the assembled `candidate.json`. At build time the workflow chooses the next number above the existing RC tags for this base version, starting at 1. All native packages embed this number and the build run/attempt. Two unpublished builds can have the same number. Publish one, then build a fresh candidate for the next number. A different build cannot replace an existing RC tag.
 
@@ -25,7 +25,7 @@ Dispatch from the branch whose current tree matches the candidate. For example, 
 gh workflow run publish.yml --ref dev -f channel=testing -f candidate_run_id="$RUN" -f rc_number="$RC" -f desktop_qualified=false
 ```
 
-Use `--ref main` for a candidate on `main`. The publisher checks the run, attempt, tree, hashes and locks, then signs `update.json` for the exact RC tag and attaches its detached signature, the packages, `SHA256SUMS` and `provenance.zip`. The archive contains `candidate.json`, five Linux build records and the installed Windows runtime’s build identity. The signed manifest lists five Linux package targets and the Windows x64 installer. The AppImage remains a manual download. Testers can check their download with `sha256sum --check --ignore-missing SHA256SUMS`. Back up settings and history or use a disposable profile. Include the tag, run, attempt, SHA, filename and hash with a bug report.
+Use `--ref main` for a candidate on `main`. The publisher checks the run, attempt, tree, hashes and locks, then signs `update.json` for the exact RC tag and attaches its detached signature, the packages, `SHA256SUMS` and `provenance.zip`. The archive contains `candidate.json`, five Linux build records with the authenticated rustup-init identity and the installed Windows runtime’s build identity. The signed manifest authenticates five Linux package targets, the Windows x64 installer and the manual AppImage. For manual acceptance, compare package hashes with the verified signed manifest. `SHA256SUMS` provides a convenience check for transfers. Back up settings and history or use a disposable profile. Include the tag, run, attempt, SHA, filename and hash with a bug report.
 
 ## Promote the accepted bytes to Stable
 

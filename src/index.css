@@ -123,63 +123,14 @@
     @apply bg-primary/25;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}
-
-[data-reduced-motion="true"] *,
-[data-reduced-motion="true"] *::before,
-[data-reduced-motion="true"] *::after {
-  animation-duration: 0.01ms !important;
-  transition-duration: 0.01ms !important;
+/* The desktop webview is static. Live microphone and download measurements
+   update directly; the recording pill is rendered by the native backend. */
+*, *::before, *::after {
+  animation: none !important;
+  transition: none !important;
   scroll-behavior: auto !important;
 }
 
-@keyframes screen-enter {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes screen-exit {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-:is(
-  [data-slot="dialog-content"],
-  [data-slot="dialog-overlay"],
-  [data-slot="alert-dialog-content"],
-  [data-slot="alert-dialog-overlay"],
-  [data-slot="sheet-content"],
-  [data-slot="sheet-overlay"]
-)[data-state="open"] {
-  animation: screen-enter 160ms ease-out;
-}
-:is(
-  [data-slot="dialog-content"],
-  [data-slot="dialog-overlay"],
-  [data-slot="alert-dialog-content"],
-  [data-slot="alert-dialog-overlay"],
-  [data-slot="sheet-content"],
-  [data-slot="sheet-overlay"]
-)[data-state="closed"] {
-  animation: screen-exit 160ms ease-in;
-}
-.screen-enter {
-  animation: screen-enter 160ms ease-out;
-}
 .transcript-row {
   min-height: 88px;
   content-visibility: auto;

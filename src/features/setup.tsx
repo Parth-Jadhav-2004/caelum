@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/sheet";
 import { Choice, Shortcut } from "./settings";
 import { MicrophoneMeter, useMicrophoneLevel } from "./microphone";
-import { DeviceSelect, Waveform } from "./dashboard";
+import { DeviceSelect } from "./dashboard";
 import { ModelPicker, ModelDownloadLine, modelBlocked, size } from "./models";
 import { useModels } from "@/hooks/use-models";
 const titles = [
@@ -418,7 +418,7 @@ export function Setup({
         <section
           key={step}
           aria-labelledby="setup-title"
-          className="screen-enter min-h-0 flex-1 space-y-6 overflow-y-auto p-6 md:p-8 lg:p-12 lg:pb-8 [scrollbar-gutter:stable]"
+          className="min-h-0 flex-1 space-y-6 overflow-y-auto p-6 md:p-8 lg:p-12 lg:pb-8 [scrollbar-gutter:stable]"
         >
           <h1
             id="setup-title"
@@ -432,7 +432,7 @@ export function Setup({
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-body text-muted-foreground">
-                    Record your voice, finish, then copy the transcript.
+                    Use your dictation shortcut in the field where you want to write.
                   </p>
                   <p className="text-meta text-muted-foreground">
                     {mode === "local"
@@ -714,7 +714,7 @@ export function Setup({
                   value={practice}
                   onChange={(e) => setPractice(e.target.value)}
                 />
-                <Waveform values={Array<number>(17).fill(level)} />
+                <MicrophoneMeter level={level} />
               </>
             )}
             {step === 5 && (

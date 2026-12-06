@@ -61,7 +61,7 @@ async def test_hyprland_changed_target_skips_both_insertion_and_clipboard(monkey
 
 
 @pytest.mark.parametrize("terminal", [False, True], ids=["editor", "terminal"])
-async def test_hyprland_falls_back_to_wayland_typing_without_atspi_or_clipboard(
+async def test_hyprland_pastes_complete_corrected_sentence_without_atspi(
     monkeypatch, terminal, deliver_correction,
 ):
     from types import SimpleNamespace
@@ -72,16 +72,19 @@ async def test_hyprland_falls_back_to_wayland_typing_without_atspi_or_clipboard(
     monkeypatch.setattr("caelum.linux.hypr_json", AsyncMock(return_value={"address": "0xabc", "pid": 12}))
     monkeypatch.setattr(fi, "probe_focused_field", AsyncMock(return_value=fi.FieldProbe()))
     typed = AsyncMock(return_value=True)
-    clipboard = AsyncMock()
+    clipboard = AsyncMock(return_value="ok")
     monkeypatch.setattr("caelum.wayland_input.type_text", typed)
     monkeypatch.setattr("caelum.linux.command", clipboard)
 
     outcome = await deliver_correction("update the Redmi in VS Code", target, SimpleNamespace())
     assert outcome == "inserted"
-    typed.assert_awaited_once()
-    assert typed.call_args.args == ("update the README in VS Code",)
-    assert await typed.call_args.kwargs["verify_focus"]() is True
-    clipboard.assert_not_awaited()
+    typed.assert_not_awaited()
+    copied, down, up = clipboard.await_args_list
+    assert copied.args[0] == "wl-copy"
+    assert copied.kwargs["data"] == b"update the README in VS Code"
+    assert 'key="V",state="down"' in down.args[-1]
+    assert 'key="V",state="up"' in up.args[-1]
+
 
 
 @pytest.mark.parametrize("separator", ["\n", "\r", "\r\n", "\u2028", "\u2029"])
@@ -137,7 +140,8 @@ async def test_hyprland_respects_atspi_refusal_password_and_self_window(monkeypa
     typed.assert_not_awaited()
 
 
-async def test_probe_focused_field_detects_active_password_field(monkeypatch):
+@pytest.mark.parametrize("role, editable", [(fi.PASSWORD_TEXT, True), (61, False)])
+async def test_probe_blocks_password_and_noneditable_widgets(monkeypatch, role, editable):
     @asynccontextmanager
     async def connection():
         yield object()
@@ -152,7 +156,7 @@ async def test_probe_focused_field_detects_active_password_field(monkeypatch):
         if member == "GetItems":
             return [[
                 [(":1.9", "/win"), (":1.9", "/app"), (":1.9", "/app"), 0, 0, [fi.ACCESSIBLE], "", 23, "", [1 << fi.ACTIVE, 0]],
-                [(":1.9", "/pw"), (":1.9", "/app"), (":1.9", "/win"), 0, 0, [fi.ACCESSIBLE, fi.EDITABLE], "", fi.PASSWORD_TEXT, "", [(1 << fi.FOCUSED) | (1 << fi.EDITABLE_STATE), 0]],
+                [(":1.9", "/pw"), (":1.9", "/app"), (":1.9", "/win"), 0, 0, [fi.ACCESSIBLE, fi.EDITABLE], "", role, "", [(1 << fi.FOCUSED) | (int(editable) << fi.EDITABLE_STATE), 0]],
             ]]
         raise AssertionError(f"unexpected call: {member}")
 
@@ -230,3 +234,58 @@ async def test_wayland_dashboard_preserves_transcript_for_copy(monkeypatch, clas
     target = await linux.target_at_press()
     await target.remember_field()
     assert not await linux.insert("Keep this transcript", target, auto_copy=False)
+
+
+@pytest.mark.parametrize("failure", ["none", "field-changed", "password", "window-changed", "no-permission"])
+async def test_hyprland_list_uses_one_paste_into_the_original_field(monkeypatch, failure):
+    from caelum import linux
+
+    field = fi.Field("bus", ":1.4", "/input", "/window")
+    target = linux.Target("0xabc", 42, 0, "", paste_field=field)
+    probe = fi.FieldProbe(paste_field=field)
+    current = {"address": target.address, "pid": target.pid}
+    if failure == "field-changed":
+        probe = fi.FieldProbe(paste_field=fi.Field("bus", ":1.4", "/other", "/window"))
+    elif failure == "password":
+        probe = fi.FieldProbe(blocked=True)
+    elif failure == "window-changed":
+        current["pid"] += 1
+    monkeypatch.setattr(fi, "probe_focused_field", AsyncMock(return_value=probe))
+    monkeypatch.setattr(linux, "hypr_json", AsyncMock(return_value=current))
+    command = AsyncMock(return_value="ok")
+    monkeypatch.setattr(linux, "command", command)
+    words = "- First\n- Second"
+    assert await linux.insert(words, target, auto_copy=False, paste_formatted=failure != "no-permission") is (
+        failure == "none"
+    )
+    if failure == "none":
+        assert command.await_args_list[0].kwargs["data"] == words.encode()
+        assert command.await_count == 3
+        assert all('mods="CTRL",key="V"' in call.args[-1] for call in command.await_args_list[1:])
+    else:
+        command.assert_not_awaited()
+
+
+async def test_numbered_points_reach_original_hyprland_window_without_atspi(monkeypatch, deliver_correction):
+    from types import SimpleNamespace
+
+    from caelum import linux
+
+    target = linux.Target("0xabc", 42, 0, "")
+    monkeypatch.setattr(fi, "probe_focused_field", AsyncMock(return_value=fi.FieldProbe()))
+    monkeypatch.setattr(linux, "hypr_json", AsyncMock(return_value={"address": target.address, "pid": target.pid}))
+    command = AsyncMock(return_value="ok")
+    monkeypatch.setattr(linux, "command", command)
+    await target.remember_field()
+
+    result = await deliver_correction(
+        "First point is going on a motorcycle ride Second is cleaning the bike Third is riding home.",
+        target, SimpleNamespace(), engine="local",
+    )
+
+    assert result == "inserted"
+    copy, down, up = command.await_args_list
+    assert copy.kwargs["data"].decode().splitlines() == [
+        "1. Going on a motorcycle ride", "2. Cleaning the bike", "3. Riding home",
+    ]
+    assert all("address:0xabc" in call.args[-1] for call in (down, up))

@@ -7,7 +7,6 @@ export interface AppConfig {
   max_recording_seconds: number
   minimum_recording_ms: number
   retry_expiry_seconds: number
-  reduced_motion: boolean
   high_contrast: boolean
   microphone: string | number | null
   silence_dbfs: number
@@ -42,7 +41,7 @@ export interface CleanupConfig {
 }
 export interface DesktopConfig {
   history_enabled: boolean
-  auto_copy: boolean
+  paste_formatted: boolean
   check_updates: boolean
   update_channel: string
   theme: string

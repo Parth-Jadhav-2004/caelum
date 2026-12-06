@@ -8,6 +8,7 @@ import uuid
 from contextlib import suppress
 
 from .audio import RATE, Capture
+from .keyboard_text import can_type_text, formatted_text
 from .linux import (
     Target,
     insert,
@@ -20,10 +21,6 @@ from .linux import (
 from .media import RecordingMedia
 from .providers import ProviderError
 from .segmenter import Chunker
-
-WINDOWS_COPIED_NOTICE = (
-    "Your transcript was copied to the clipboard. Switch to the intended app and press Ctrl+V."
-)
 
 
 async def cancel_tasks(*tasks):
@@ -44,8 +41,6 @@ class HUD:
         import sys
 
         args = [sys.executable, "-m", "caelum.hud"]
-        if self.config.reduced_motion:
-            args.append("--reduced-motion")
         if self.config.high_contrast:
             args.append("--high-contrast")
         self.process = await asyncio.create_subprocess_exec(
@@ -80,7 +75,6 @@ class Orchestrator:
         self.sequence = 0
         self.capture = None
         self.pcm = None
-        self.pending_copy = None
         self.latest_text = None
         self.can_copy = False
         self.chunker = None
@@ -195,7 +189,7 @@ class Orchestrator:
                 field_lookup = None
                 if remember_field := getattr(self.bindings, "remember_field", None):
                     field_lookup = asyncio.create_task(remember_field(self.target))
-                elif not self.config.desktop.auto_copy and isinstance(self.target, Target):
+                elif isinstance(self.target, Target):
                     field_lookup = asyncio.create_task(self.target.remember_field(
                         portable=getattr(self.bindings, "save_only", False)
                     ))
@@ -262,9 +256,9 @@ class Orchestrator:
                 try:
                     await getattr(self.bindings, "copy_result", copy_private_result)(self.latest_text)
                 except (RuntimeError, OSError, TimeoutError):
-                    raise ProviderError("Clipboard unavailable. Try Copy transcript again.", "clipboard") from None
+                    raise ProviderError("Clipboard unavailable. Try copying again.", "clipboard") from None
                 if self.in_app_notifications:
-                    await self.notify(WINDOWS_COPIED_NOTICE)
+                    await self.notify("Transcript copied.")
 
     async def poll(self):
         try:
@@ -338,8 +332,6 @@ class Orchestrator:
         self.work = asyncio.create_task(self.finalize(self.session))
 
     async def finished_transcript(self):
-        if self.pending_copy is not None:
-            return self.pending_copy
         began = time.monotonic()
         raw = (
             await self.chunker.finish(self.pcm)
@@ -353,34 +345,17 @@ class Orchestrator:
 
     async def deliver(self, transcript):
         text, _ = transcript
-        auto_copy = self.config.desktop.auto_copy
-        if getattr(self.bindings, "save_only", False):
-            if not auto_copy:
-                from .field_input import insert_field
-
-                if await insert_field(text, getattr(self.target, "field", None)):
-                    return "inserted"
-                return "ready_to_copy"
-            if self.config.desktop.history_enabled:
-                return "saved"
-            from .portable import copy_private_result
-
-            await copy_private_result(text)
-            return "copied"
+        options = {}
+        if not can_type_text(text):
+            options["paste_formatted"] = self.config.desktop.paste_formatted and formatted_text(text)
         try:
-            if self.pending_copy is not None:
-                await self.bindings.copy_result(text)
-                return "copied"
-            if await getattr(self.bindings, "insert", insert)(text, self.target, auto_copy=auto_copy):
+            if await getattr(self.bindings, "insert", insert)(text, self.target, **options):
                 return "inserted"
         except (RuntimeError, OSError, TimeoutError):
-            if not auto_copy:
-                return "ready_to_copy"
-            if hasattr(self.bindings, "copy_result"):
-                self.pending_copy = transcript
-                raise ProviderError("Choose Retry to copy the finished text.", "clipboard") from None
-            raise ProviderError("Insertion unavailable; retry or cancel") from None
-        return "copied" if auto_copy else "ready_to_copy"
+            # A dispatch can fail after the editor has accepted part of the text.
+            # Retain the finished transcript without replaying it or copying it.
+            pass
+        return "ready_to_copy"
 
     async def finalize(self, session):
         try:
@@ -405,51 +380,29 @@ class Orchestrator:
                     await self.cancel()
                     return
                 delivery = await self.deliver(transcript)
-                portable = getattr(self.bindings, "save_only", False)
-                copied = delivery == "copied" and not portable
+                undelivered = delivery == "ready_to_copy"
                 self.metrics.update(self.provider.metrics)
-                if portable and delivery != "inserted":
-                    self.metrics["manual_copy"] = True
-                else:
-                    self.metrics["insertion_dispatch_ms"] = (time.monotonic() - began) * 1000
+                self.metrics["insertion_dispatch_ms"] = (time.monotonic() - began) * 1000
                 self.metrics["release_to_dispatch_ms"] = (time.monotonic() - self.released) * 1000
                 self.metrics["visible_insertion_observed"] = False
-                self.metrics["clipboard_fallback"] = copied
-                if delivery == "saved":
-                    if not self.on_completed:
-                        raise RuntimeError("History storage is required for portable delivery")
-                    result = self.on_completed(session, text, self.metrics.copy(), refined, False)
-                    if inspect.isawaitable(result):
-                        result = await result
-                    if result is False:
-                        raise RuntimeError("Could not save dictation")
-                elif self.on_completed and self.config.desktop.history_enabled:
+                self.metrics["clipboard_fallback"] = False
+                if self.on_completed and self.config.desktop.history_enabled:
                     with suppress(Exception):
-                        self.on_completed(session, text, self.metrics.copy(), refined, copied)
+                        # History uses its legacy copied flag to mark undelivered transcripts.
+                        result = self.on_completed(session, text, self.metrics.copy(), refined, undelivered)
+                        if inspect.isawaitable(result):
+                            await result
                 self.latest_text = text
-                self.can_copy = delivery == "ready_to_copy" or (
-                    not self.config.desktop.auto_copy and not self.config.desktop.history_enabled
-                )
+                self.can_copy = undelivered
                 self.recent_metrics.append(self.metrics.copy())
                 self.recent_metrics = self.recent_metrics[-100:]
-                self.pending_copy = self.pcm = self.chunker = self.failed_at = None
+                self.pcm = self.chunker = self.failed_at = None
                 await self.bindings.active(False)
                 await self.event(
                     ("success_fallback_" + self.provider.metrics["fallback"]
                      if self.provider.metrics.get("fallback") else
                      ("success" if refined else "unrefined")) if delivery == "inserted" else delivery
                 )
-                if delivery == "copied":
-                    await self.notify(
-                        WINDOWS_COPIED_NOTICE if self.in_app_notifications else
-                        "Text copied. Paste manually; history saving is off." if portable else
-                        "Text copied. Paste manually in the intended application."
-                    )
-                elif delivery == "ready_to_copy" and self.in_app_notifications:
-                    await self.notify(
-                        "Automatic copy is off. Choose Copy transcript in Caelum, "
-                        "then switch to the intended app and press Ctrl+V."
-                    )
         except asyncio.CancelledError:
             raise
         except Exception as error:
@@ -463,7 +416,6 @@ class Orchestrator:
             await self.event(
                 "missing_model" if self.error_kind == "missing_model" else "error",
                 "missing_model" if self.error_kind == "missing_model" else
-                "clipboard" if self.error_kind == "clipboard" else
                 "local_setup" if self.error_kind == "local_setup" else
                 "local_decode" if self.config.stt.engine == "local" else "network",
             )
@@ -492,7 +444,7 @@ class Orchestrator:
         if self.chunker:
             self.chunker.cancel()
         await self.abort_capture()
-        self.chunker = self.pcm = self.pending_copy = self.latest_text = self.failed_at = None
+        self.chunker = self.pcm = self.latest_text = self.failed_at = None
         self.can_copy = False
         await self.bindings.active(False)
         if feedback:

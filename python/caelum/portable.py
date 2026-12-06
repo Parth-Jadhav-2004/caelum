@@ -1,10 +1,11 @@
 """Desktop-neutral Linux recording with the optional GlobalShortcuts portal.
 
-Clipboard-free delivery uses the original editable accessibility object when available.
+Delivery targets the original editable accessibility object when available.
 """
 
 import asyncio
 import os
+import re
 import uuid
 from contextlib import suppress
 
@@ -13,7 +14,9 @@ from dbus_next.aio import MessageBus
 from dbus_next.errors import AuthError, DBusError, InvalidAddressError
 
 from .config import resolve_backend
-from .linux import Target, command
+from .keyboard_text import terminal_paste_text
+from .launcher import APP_ID
+from .linux import Target, command, terminal_window
 
 PORTAL = "org.freedesktop.portal.Desktop"
 PATH = "/org/freedesktop/portal/desktop"
@@ -75,7 +78,52 @@ class Bindings:
         return await session_locked()
 
     async def target(self, address=None):
-        return Target("", -1, -1, "")
+        target = Target("", -1, -1, "")
+        if os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+            with suppress(OSError, RuntimeError, TimeoutError):
+                window = await command("xdotool", "getwindowfocus")
+                if window.isdecimal():
+                    target.address = window
+                    with suppress(OSError, RuntimeError, TimeoutError):
+                        pid = await command("xdotool", "getwindowpid", window)
+                        target.pid = int(pid) if pid.isdecimal() else -1
+                    # WM_CLASS contains the instance first and the application class second.
+                    prop = await command("xprop", "-id", window, "-notype", "-f", "WM_CLASS", "8s",
+                                         r" = $1\n", "WM_CLASS")
+                    if match := re.fullmatch(r'WM_CLASS = "([\w.-]+)"', prop):
+                        app_id = match[1].lower()
+                        target.terminal = terminal_window(app_id)
+                        target.self_window = app_id in {APP_ID.lower(), "caelum-desktop", "caelum"}
+        return target
+
+    copy_result = staticmethod(copy_private_result)
+
+    async def insert(self, text, target, *, paste_formatted=None):
+        from .field_input import insert_field
+
+        can_paste = paste_formatted is not False and target.address and not os.environ.get("WAYLAND_DISPLAY")
+        paste_text = terminal_paste_text(text) if can_paste and target.terminal else text
+        if await insert_field(text, target.field):
+            with suppress(OSError, RuntimeError, TimeoutError):
+                await self.copy_result(text)
+            return True
+        if not can_paste or paste_text is None:
+            return False
+        # Address the X11 window captured at shortcut press.
+        async def still_focused():
+            return await target.same_paste_field() and await command("xdotool", "getwindowfocus") == target.address
+
+        try:
+            if not await still_focused():
+                return False
+            await self.copy_result(paste_text)
+            if not await still_focused():
+                return False
+            chord = "ctrl+shift+v" if target.terminal else "ctrl+v"
+            await command("xdotool", "key", "--window", target.address, chord)
+            return True
+        except (OSError, RuntimeError, TimeoutError):
+            return False
 
     async def call(self, interface, member, signature="", body=None, path=PATH, destination=PORTAL):
         reply = await self.bus.call(
@@ -318,7 +366,7 @@ class HUD:
             "success": "Dictation inserted.",
             "unrefined": "Dictation inserted.",
             "saved": "Dictation saved. Open Caelum and choose Copy text, then paste where you want.",
-            "ready_to_copy": "Transcript ready. Choose Copy transcript in Caelum.",
+            "ready_to_copy": "Text wasn’t inserted. You can view the transcript on Home.",
             "error": "Dictation failed. Retry or cancel in Caelum.",
             "no_speech": "No speech detected.",
             "empty_result": "Cleanup removed all the dictated text.",

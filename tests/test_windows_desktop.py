@@ -17,6 +17,15 @@ win32gui = desktop.win32gui
 TEXT = "Dictation \u0928\U0001f680"
 
 
+@pytest.mark.parametrize(("window_class", "terminal"), [
+    ("CASCADIA_HOSTING_WINDOW_CLASS", True),
+    ("ConsoleWindowClass", True),
+    ("Chrome_WidgetWin_1", False),
+])
+def test_terminal_window_classes(window_class, terminal):
+    assert desktop.terminal_window_class(window_class) is terminal
+
+
 @pytest.fixture
 def clipboard(monkeypatch):
     # Even a failing regression test must leave the developer's clipboard alone.
@@ -48,30 +57,28 @@ def control(request, monkeypatch):
 
 
 @pytest.mark.parametrize("control", ["Edit", "RICHEDIT50W"], indirect=True)
-@pytest.mark.parametrize("auto_copy", [True, False])
-async def test_direct_insert_replaces_selection_without_opening_clipboard(
-    bindings, clipboard, control, auto_copy, deliver_correction,
+async def test_direct_insert_copies_and_replaces_selection(
+    bindings, clipboard, control, deliver_correction,
 ):
     target = await bindings.target()
-    clipboard.GetClipboardSequenceNumber.return_value += 1  # Another app copied while dictating.
     win32gui.SendMessage(control, win32con.EM_SETSEL, 7, -1)
     delivered = await deliver_correction(TEXT + "\nupdate the Redmi", target, bindings,
-                                         auto_copy=auto_copy, engine="local")
+                                         engine="local")
     assert delivered == "inserted"
     assert win32gui.GetWindowText(control) == "before " + TEXT + "\r\nupdate the README"
     assert win32gui.SendMessage(control, win32con.EM_GETLINECOUNT, 0, 0) == 2
-    assert clipboard.mock_calls == [call.GetClipboardSequenceNumber()]
+    clipboard.SetClipboardText.assert_called_once_with(TEXT + "\nupdate the README", win32con.CF_UNICODETEXT)
     assert win32gui.SendMessage(control, win32con.EM_CANUNDO, 0, 0)
 
 
-async def test_truncated_dispatch_preserves_clipboard_for_explicit_retry(bindings, clipboard, control):
+async def test_truncated_dispatch_does_not_copy(bindings, clipboard, control):
     target = await bindings.target()
     win32gui.SendMessage(control, win32con.EM_SETLIMITTEXT, 3, 0)
     win32gui.SendMessage(control, win32con.EM_SETSEL, 0, -1)
     with pytest.raises(RuntimeError, match="full insertion"):
         await bindings.insert(TEXT, target)
     assert win32gui.GetWindowText(control) == TEXT[:3]
-    assert clipboard.mock_calls == [call.GetClipboardSequenceNumber()]
+    clipboard.SetClipboardText.assert_not_called()
 
 
 @pytest.mark.parametrize("failure", [
@@ -103,25 +110,18 @@ async def test_failed_dispatch_respects_clipboard_preference(bindings, clipboard
         target.address = None
     assert not await bindings.insert(TEXT, target, auto_copy=auto_copy)
     assert denied.call_count == int(failure == "denied")
-    if not auto_copy:
-        assert clipboard.mock_calls == [call.GetClipboardSequenceNumber()]
-        return
-    assert clipboard.mock_calls == [
-        call.GetClipboardSequenceNumber(), call.OpenClipboard(123),
-        call.GetClipboardSequenceNumber(), call.EmptyClipboard(),
-        call.SetClipboardText(TEXT, win32con.CF_UNICODETEXT), call.CloseClipboard(),
-    ]
+    assert clipboard.mock_calls == [call.GetClipboardSequenceNumber()]
 
 
 @pytest.mark.parametrize("initial,current", [(17, 18), (0, 0)])
-async def test_fallback_rechecks_sequence_under_lock(bindings, clipboard, monkeypatch, initial, current):
+async def test_copy_rechecks_sequence_under_lock(bindings, clipboard, monkeypatch, initial, current):
     monkeypatch.setattr(desktop, "focused_target", lambda: SimpleNamespace(address=None))
     clipboard.GetClipboardSequenceNumber.side_effect = [initial, current]
     clipboard.EnumClipboardFormats.return_value = win32con.CF_UNICODETEXT
-    target = await bindings.target()
+    await bindings.target()
     clipboard.OpenClipboard.side_effect = [desktop.pywintypes.error(), None]
     with pytest.raises(RuntimeError, match="changed or unavailable"):
-        await bindings.insert(TEXT, target)
+        await bindings.copy_result(TEXT, bindings.clipboard_sequence)
     assert clipboard.mock_calls == [
         call.GetClipboardSequenceNumber(), call.OpenClipboard(123), call.OpenClipboard(123),
         call.GetClipboardSequenceNumber(), *([call.EnumClipboardFormats(0)] if not current else []),
@@ -179,7 +179,7 @@ def check_private_clipboard():
                     finally:
                         clip.CloseClipboard()
                 sequence = clip.GetClipboardSequenceNumber()
-                assert asyncio.run(bindings.insert(TEXT, at_press))
+                assert asyncio.run(bindings.insert(TEXT, at_press, auto_copy=False))
                 assert clip.GetClipboardSequenceNumber() == sequence
                 clip.OpenClipboard(window)
                 try:
@@ -193,11 +193,10 @@ def check_private_clipboard():
                 if not multiple_formats:
                     # The first manual paste on a fresh window station starts at sequence zero.
                     assert not asyncio.run(bindings.insert(TEXT, SimpleNamespace(address=None)))
-                    clip.OpenClipboard(window)
-                    try:
-                        assert clip.GetClipboardData(win32con.CF_UNICODETEXT) == TEXT
-                    finally:
-                        clip.CloseClipboard()
+                    assert clip.GetClipboardSequenceNumber() == sequence
+            published = asyncio.run(bindings.copy_result("- One\n- Two", for_paste=True))
+            assert clip.GetClipboardOwner() == window
+            assert published == clip.GetClipboardSequenceNumber()
     finally:
         win32gui.DestroyWindow(window)
 
@@ -243,7 +242,7 @@ async def test_keyboard_delivery_preserves_clipboard(bindings, clipboard, contro
     monkeypatch.setattr(ctypes.windll.user32, "SendInput", send)
     target = await bindings.target()
     await bindings.remember_field(target)
-    assert await bindings.insert(TEXT, target)
+    assert await bindings.insert(TEXT, target, auto_copy=False)
     units = memoryview(TEXT.encode("utf-16-le")).cast("H")
     assert events == [(unit, flags) for unit in units for flags in (4, 6)]
     assert clipboard.mock_calls == [call.GetClipboardSequenceNumber()]
@@ -369,6 +368,34 @@ def test_renderer_requires_one_focused_editable_field(monkeypatch, identities, e
     client.CreatePropertyCondition.assert_called_once_with(30008, True)
 
 
+async def test_focus_event_during_keyboard_lookup_stops_before_the_next_key(
+    bindings, clipboard, control, monkeypatch
+):
+    keyboard = bindings.keyboard
+    field = (42, 7)
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "Chrome_RenderWidgetHostHWND")
+    monkeypatch.setattr(desktop.win32api, "GetAsyncKeyState", lambda _: 0)
+    monkeypatch.setattr(keyboard, "focused_field", lambda **_: field)
+    sent = Mock(return_value=True)
+    monkeypatch.setattr(keyboard, "send_character", sent)
+    bindings.focus_changed(field)
+    target = await bindings.target()
+    await bindings.remember_field(target)
+    await bindings.keyboard_lookup
+
+    def snapshot(**_):
+        if sent.called:
+            # The renderer still reports the original field while the independent
+            # focus observer has already seen the second field.
+            bindings.focus_changed((42, 8))
+        return field
+
+    monkeypatch.setattr(keyboard, "focused_field", snapshot)
+    with pytest.raises(RuntimeError, match="stopped"):
+        await bindings.insert("!X", target, auto_copy=False)
+    sent.assert_called_once_with("!")
+
+
 @pytest.mark.parametrize("failure", ["field", "auto-advance", "window", "modifier", "newline", "tab", "blocked", "partial"])
 async def test_keyboard_stops_or_recovers(bindings, clipboard, control, monkeypatch, failure):
     from caelum import windows_input as keyboard
@@ -390,7 +417,7 @@ async def test_keyboard_stops_or_recovers(bindings, clipboard, control, monkeypa
     text = {"newline": "first\nsecond", "tab": "first\tsecond"}.get(failure, TEXT)
     if failure in ("partial", "auto-advance"):
         with pytest.raises(RuntimeError, match="stopped"):
-            await bindings.insert(text, target)
+            await bindings.insert(text, target, auto_copy=False)
         assert send.call_args_list == [call(char) for char in (TEXT[:2] if failure == "partial" else TEXT[:1])]
     else:
         assert not await bindings.insert(text, target, auto_copy=False)
@@ -411,3 +438,77 @@ def test_legacy_dictionary_saves_unicode_in_utf8(tmp_path, monkeypatch):
     save(config, path)
     assert "README 日本語" in path.read_bytes().decode("utf-8")
     assert load(path).cleanup.replacements == {"cafe": "café", "read me": "README 日本語"}
+
+
+@pytest.mark.parametrize("change", ["none", "field", "focus-event", "clipboard", "owner", "modifier"])
+@pytest.mark.parametrize("words", ["A complete sentence.", "- One\n- Two"])
+async def test_paste_is_one_gesture_after_focus_and_clipboard_checks(
+    bindings, clipboard, control, monkeypatch, change, words
+):
+    import asyncio
+
+    target = await bindings.target()
+    monkeypatch.setattr(win32gui, "GetClassName", lambda _: "Chrome_RenderWidgetHostHWND")
+    bindings.keyboard_lookup = asyncio.create_task(asyncio.sleep(0, result=((42,), False)))
+    def focused_field(**_):
+        if clipboard.SetClipboardText.called:
+            if change == "focus-event":
+                bindings.focus_changed((99,))
+            elif change == "field":
+                return (99,)
+        return (42,)
+
+    monkeypatch.setattr(bindings.keyboard, "focused_field", focused_field)
+    clipboard.GetClipboardOwner.return_value = 456 if change == "owner" else bindings.core.hud.window
+    clipboard.GetClipboardSequenceNumber.side_effect = [17, 18, 19 if change == "clipboard" else 18]
+    monkeypatch.setattr(desktop.win32api, "GetAsyncKeyState", lambda _: 0x8000 if change == "modifier" else 0)
+    events = []
+
+    def send(count, inputs, size):
+        events.extend((event.data.key.vk, event.data.key.flags) for event in inputs)
+        return count
+
+    monkeypatch.setattr(ctypes.windll.user32, "SendInput", send)
+    if change in {"clipboard", "owner"}:
+        with pytest.raises(RuntimeError, match="Clipboard changed"):
+            await bindings.insert(words, target, paste_formatted="\n" in words)
+    else:
+        assert await bindings.insert(words, target, paste_formatted="\n" in words) is (change == "none")
+    clipboard.SetClipboardText.assert_called_once_with(words, win32con.CF_UNICODETEXT)
+    clipboard.assert_has_calls([call.CloseClipboard(), call.GetClipboardSequenceNumber()])
+    assert events == ([(0x11, 0), (0x56, 0), (0x56, 2), (0x11, 2)] if change == "none" else [])
+
+
+@pytest.mark.parametrize(("top_class", "child_class"), [
+    ("ConsoleWindowClass", None),
+    ("CASCADIA_HOSTING_WINDOW_CLASS", "Windows.UI.Input.InputSite.WindowClass"),
+    ("ApplicationFrameWindow", "CASCADIA_HOSTING_WINDOW_CLASS"),
+])
+async def test_formatted_terminal_paste_flattens_submission_separators(
+    bindings, clipboard, monkeypatch, top_class, child_class
+):
+    monkeypatch.setattr(win32gui, "GetForegroundWindow", lambda: 17)
+    monkeypatch.setattr(desktop.win32process, "GetWindowThreadProcessId", lambda _: (31, 42))
+    monkeypatch.setattr(win32gui, "GetClassName", {17: top_class, 18: child_class}.__getitem__)
+
+    def read_focus(thread, pointer):
+        ctypes.cast(pointer, ctypes.POINTER(desktop.GuiThreadInfo)).contents.focus = (
+            18 if child_class else None
+        )
+        return 1
+
+    monkeypatch.setattr(ctypes.windll.user32, "GetGUIThreadInfo", read_focus)
+    monkeypatch.setattr(bindings.keyboard, "focused_field", lambda **_: (42, 7))
+    target = await bindings.target()
+    await bindings.remember_field(target)
+    clipboard.GetClipboardOwner.return_value = bindings.core.hud.window
+    clipboard.GetClipboardSequenceNumber.side_effect = [17, 18, 18]
+    paste = Mock(return_value=True)
+    monkeypatch.setattr(bindings.keyboard, "paste_shortcut", paste)
+    text = "One\r\nTwo\tThree\u2028Four\x85Five"
+
+    assert await bindings.insert(text, target, auto_copy=False, paste_formatted=True)
+    clipboard.SetClipboardText.assert_called_once_with(
+        "One Two Three Four Five", win32con.CF_UNICODETEXT
+    )
+    paste.assert_called_once_with()

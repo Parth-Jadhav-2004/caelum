@@ -1,8 +1,7 @@
 import { CorrectionAction } from "@/components/correction-action";
 import { History } from "./history";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { motion } from "motion/react";
 import {
   Mic,
   Square,
@@ -24,27 +23,6 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
-export function Waveform({
-  values = Array<number>(17).fill(0),
-}: {
-  values?: number[];
-}) {
-  return (
-    <div
-      className="flex h-14 items-center justify-center gap-1.5"
-      role="img"
-      aria-label="Microphone input level"
-    >
-      {values.map((value, i) => (
-        <span
-          key={i}
-          className="w-1 rounded-full bg-primary transition-[height] duration-75"
-          style={{ height: `${4 + Math.max(0, Math.min(1, value)) * 46}px` }}
-        />
-      ))}
-    </div>
-  );
-}
 export function DeviceSelect({
   value,
   onChange,
@@ -93,6 +71,33 @@ export function DeviceSelect({
     </Select>
   );
 }
+function TranscriptText({ session }: { session: string }) {
+  const transcript = useQuery({
+    queryKey: ["undelivered-transcript", session],
+    queryFn: () => ipc("transcript.latest", { session }),
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  return (
+    <p className="whitespace-pre-wrap select-text">
+      {transcript.isError
+        ? "This transcript is no longer available."
+        : transcript.data?.text ?? "Loading transcript…"}
+    </p>
+  );
+}
+
+function UndeliveredTranscript({ session }: { session: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>View transcript</summary>
+      {open && <TranscriptText session={session} />}
+    </details>
+  );
+}
+
 export function Dashboard({ config }: { config: Config }) {
   const status = useApp((s) => s.status);
   const [busy, setBusy] = useState(false);
@@ -107,12 +112,9 @@ export function Dashboard({ config }: { config: Config }) {
     queryFn: () => ipc("summary", {}),
     refetchInterval: 5000,
   });
-  async function run(actionName: "start" | "stop" | "cancel" | "retry" | "copy") {
+  async function run(actionName: "start" | "stop" | "cancel" | "retry") {
     setBusy(true);
-    await action(
-      () => ipc("control", { action: actionName }),
-      actionName === "copy" ? "Transcript copied" : undefined,
-    );
+    await action(() => ipc("control", { action: actionName }));
     setBusy(false);
   }
   const nativeShortcut = status?.backend === "hyprland" || status?.backend === "windows";
@@ -136,10 +138,16 @@ export function Dashboard({ config }: { config: Config }) {
             {nativeShortcut ? (
               <>
                 {config.app.recording_mode === "toggle" ? "Press" : "Hold"}{" "}
-                <kbd>{formatShortcut(config.app.hotkey)}</kbd> to dictate
+                {formatShortcut(config.app.hotkey).split(/\s*\+\s*/).map((key, index) => (
+                  <Fragment key={index}>
+                    {index > 0 && <span className="text-muted-foreground"> + </span>}
+                    <kbd className="inline-block min-w-10 rounded-md border-input border-b-[3px] bg-background px-2 py-1 text-center text-title">{key}</kbd>
+                  </Fragment>
+                ))}{" "}
+                to dictate
               </>
             ) : (
-              "Record, finish, then copy your transcript"
+              "Record, finish, and return to your writing"
             )}
           </h1>
           {!nativeShortcut && (
@@ -173,12 +181,12 @@ export function Dashboard({ config }: { config: Config }) {
         <div
           aria-label="Today’s activity"
           aria-busy={summary.isPending}
-          className="flex min-h-12 flex-wrap gap-8 border-b pb-6 text-meta text-muted-foreground tabular-nums"
+          className="flex min-h-12 flex-wrap items-baseline gap-x-8 gap-y-2 border-b pb-6 text-base text-muted-foreground tabular-nums"
         >
           <span>
-            <strong className="mr-2 text-foreground">
+            <strong className="mr-2 text-title text-foreground">
               {summary.isPending ? (
-                <Skeleton className="inline-block h-4 w-8 align-middle" />
+                <Skeleton className="inline-block h-5 w-8 align-middle" />
               ) : summary.isError ? (
                 "—"
               ) : (
@@ -188,9 +196,9 @@ export function Dashboard({ config }: { config: Config }) {
             Words today
           </span>
           <span>
-            <strong className="mr-2 text-foreground">
+            <strong className="mr-2 text-title text-foreground">
               {summary.isPending ? (
-                <Skeleton className="inline-block h-4 w-8 align-middle" />
+                <Skeleton className="inline-block h-5 w-8 align-middle" />
               ) : summary.isError ? (
                 "—"
               ) : (
@@ -200,9 +208,9 @@ export function Dashboard({ config }: { config: Config }) {
             Words/min
           </span>
           <span>
-            <strong className="mr-2 text-foreground">
+            <strong className="mr-2 text-title text-foreground">
               {summary.isPending ? (
-                <Skeleton className="inline-block h-4 w-8 align-middle" />
+                <Skeleton className="inline-block h-5 w-8 align-middle" />
               ) : summary.isError ? (
                 "—"
               ) : (
@@ -215,7 +223,7 @@ export function Dashboard({ config }: { config: Config }) {
         <div className="flex min-h-24 flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             {recording ? (
-              <Waveform values={status?.feedback?.history} />
+              <p role="status" className="text-body text-muted-foreground">Recording…</p>
             ) : (
               <p role="status" className="text-body text-muted-foreground">
                 {processing
@@ -228,14 +236,8 @@ export function Dashboard({ config }: { config: Config }) {
           {status?.finished_session && (
             <CorrectionAction key={status.finished_session} source={{ session: status.finished_session }} />
           )}
-          {status?.can_copy && (
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() => void run("copy")}
-            >
-              Copy transcript
-            </Button>
+          {status?.can_copy && status.finished_session && (
+            <UndeliveredTranscript key={status.finished_session} session={status.finished_session} />
           )}
           {status?.pending_audio && !processing && (
             <Button
@@ -342,9 +344,8 @@ export function Statistics() {
                 className="flex h-full flex-1 flex-col justify-end gap-2 text-center"
               >
                 <span className="text-xs text-muted-foreground">{words}</span>
-                <motion.div
-                  initial={false}
-                  animate={{ height: `${Math.max(2, (words / max) * 75)}%` }}
+                <div
+                  style={{ height: `${Math.max(2, (words / max) * 75)}%` }}
                   className="mx-auto w-full max-w-12 rounded-t-md bg-primary/70"
                   role="img"
                   aria-label={`${day}: ${words} words`}

@@ -17,7 +17,7 @@ import win32process
 
 from .desktop_services import SettingsBusy
 from .hud import ERRORS, LABELS, presentation
-from .keyboard_text import can_type_text
+from .keyboard_text import can_type_text, terminal_paste_text
 
 endpoint = None
 registered = None
@@ -115,6 +115,10 @@ class GuiThreadInfo(ctypes.Structure):
                 ("rect", wintypes.RECT)]
 
 
+def terminal_window_class(name):
+    return name.casefold() in {"cascadia_hosting_window_class", "consolewindowclass"}
+
+
 def focused_target():
     top = win32gui.GetForegroundWindow()
     info = GuiThreadInfo()
@@ -126,12 +130,24 @@ def focused_target():
     child = info.focus if thread and ctypes.windll.user32.GetGUIThreadInfo(
         thread, ctypes.byref(info)
     ) else None
-    # Classic console hosts can own keyboard input without a child focus HWND.
-    if top and not child:
+    window_class = ""
+    if top:
         with suppress(pywintypes.error):
-            if win32gui.GetClassName(top) == "ConsoleWindowClass":
-                child = top
-    return SimpleNamespace(top=top, address=child, pid=pid, output="")
+            window_class = win32gui.GetClassName(top)
+    # Classic console hosts can own keyboard input without a child focus HWND.
+    if top and not child and window_class.casefold() == "consolewindowclass":
+        child = top
+    terminal = terminal_window_class(window_class)
+    if not terminal and child and child != top:
+        with suppress(pywintypes.error):
+            terminal = terminal_window_class(win32gui.GetClassName(child))
+    return SimpleNamespace(
+        top=top,
+        address=child,
+        pid=pid,
+        output="",
+        terminal=terminal,
+    )
 
 
 def selection_start(window):
@@ -320,7 +336,9 @@ class Bindings:
             # both Win32 window handles stay unchanged.
             if not console and await asyncio.to_thread(self.keyboard.focused_field, top=target.top) != field:
                 break
-            if (target != focused_target() or any(win32api.GetAsyncKeyState(key) & 0x8000 for key in modifiers)
+            # A focus event can arrive while the UIA worker is returning its snapshot.
+            if (self.focus_generation != self.press_generation or target != focused_target()
+                    or any(win32api.GetAsyncKeyState(key) & 0x8000 for key in modifiers)
                     or not self.keyboard.send_character(character)):
                 break
             sent_any = True
@@ -330,18 +348,57 @@ class Bindings:
             raise RuntimeError("Windows typing stopped before the transcript was complete")
         return False
 
-    async def insert(self, text, target, *, auto_copy=True):
-        try:
-            if replace_selection(text, target) or await self.type_into_field(text, target):
-                return True
-        except pywintypes.error:
-            pass  # The control closed, denied access or timed out.
-        if auto_copy:
-            await self.copy_result(text, self.clipboard_sequence)
+    async def insert(self, text, target, *, auto_copy=True, paste_formatted=False):
+        # Native edit controls replace the whole selection in one call. For other
+        # fields, use a verified paste gesture after copying the finished result.
+        if self.keyboard_lookup is None:
+            try:
+                if not replace_selection(text, target):
+                    return False
+            except pywintypes.error:
+                return False
+            if auto_copy:
+                with suppress(RuntimeError, OSError, TimeoutError):
+                    await self.copy_result(text, self.clipboard_sequence)
+            return True
+        if not auto_copy and await self.type_into_field(text, target):
+            return True
+        if paste_formatted or (auto_copy and can_type_text(text)):
+            identity = await self.keyboard_lookup
+
+            async def still_focused():
+                if not identity or target != focused_target() or self.press_generation != self.focus_generation:
+                    return False
+                field, console = identity
+                if not console and await asyncio.to_thread(self.keyboard.focused_field, top=target.top) != field:
+                    return False
+                return self.press_generation == self.focus_generation and target == focused_target()
+
+            if await still_focused():
+                _, console = identity
+                paste_text = terminal_paste_text(text) if (
+                    console or getattr(target, "terminal", False)
+                ) else text
+                if paste_text is None:
+                    return False
+                sequence = await self.copy_result(
+                    paste_text, self.clipboard_sequence, for_paste=True
+                )
+                focused = await still_focused()
+                # Check ownership after the last asynchronous focus lookup.
+                try:
+                    owns_result = (
+                        win32clipboard.GetClipboardOwner() == self.core.hud.window
+                        and win32clipboard.GetClipboardSequenceNumber() == sequence
+                    )
+                except pywintypes.error:
+                    owns_result = False
+                if not owns_result:
+                    raise RuntimeError("Clipboard changed or unavailable")
+                return focused and self.keyboard.paste_shortcut()
         return False
 
-    async def copy_result(self, text, expected_sequence=None):
-        # Explicit Retry authorizes copying over the clipboard as it is now.
+    async def copy_result(self, text, expected_sequence=None, *, for_paste=False):
         if expected_sequence is None:
             expected_sequence = win32clipboard.GetClipboardSequenceNumber()
         for attempt in range(6):
@@ -363,6 +420,9 @@ class Bindings:
                 win32clipboard.SetClipboardText(text, win32con.CF_UNICODETEXT)
             finally:
                 win32clipboard.CloseClipboard()
+            if for_paste:
+                # Closing the write can publish additional synthesized clipboard formats.
+                return win32clipboard.GetClipboardSequenceNumber()
         except pywintypes.error:
             raise RuntimeError("Clipboard unavailable") from None
 
@@ -393,7 +453,7 @@ class HUD:
             if state in ("recording", "listening"):
                 label = "×                       ✓"
                 for i, level in enumerate(self.message["history"][2:15]):
-                    half = 2 if self.config.reduced_motion else 2 + int(10 * level)
+                    half = 2 + int(10 * level)
                     x = 40 + 5 * i
                     win32gui.FillRect(dc, (x, 18-half, x+2, 18+half),
                                       win32gui.GetStockObject(win32con.WHITE_BRUSH))

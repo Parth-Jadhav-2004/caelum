@@ -15,6 +15,7 @@ if sys.platform != "win32":
     pytest.skip("Windows desktop adapter", allow_module_level=True)
 
 import win32api
+import win32clipboard
 import win32con
 import win32gui
 from caelum.config import App
@@ -56,11 +57,12 @@ async def test_real_browser_and_console_input(tmp_path, app, deliver_correction)
             if (document.activeElement === first) document.title = "{marker}-focused";
           }};
           first.oninput = () => {{
-            const text = first.value ?? first.textContent;
-            document.title = "{marker}" + text;
+            const text = first.value ?? first.innerText;
+            document.title = "{marker}" + text.replaceAll("\\n", "|");
             if (text.endsWith("!")) document.getElementById("next").focus();
           }};
-          document.getElementById("next").oninput = () => document.title = "{marker}-spill";
+          document.getElementById("next").oninput = (event) =>
+            document.title = "{marker}-spill " + JSON.stringify([first.value ?? first.innerText, event.target.value]);
           requestAnimationFrame(() => document.title = "{marker}");
         </script>""", encoding="utf-8")
     result = tmp_path / "result"
@@ -128,9 +130,34 @@ async def test_real_browser_and_console_input(tmp_path, app, deliver_correction)
                           await binding.keyboard_lookup if binding.keyboard_lookup else None)
         if browser:
             await wait_for(lambda: marker + "q" + text in win32gui.GetWindowText(hwnd))
+            if app == "edge":
+                target = await capture()
+                bullets = "\n- First\n- Second"
+                inserted = await binding.insert(bullets, target, auto_copy=False, paste_formatted=True)
+                assert inserted, {
+                    "captured_field": await binding.keyboard_lookup if binding.keyboard_lookup else None,
+                    "foreground_matches": active_window() == hwnd,
+                    "focus_generations": (binding.press_generation, binding.focus_generation),
+                    "clipboard_changed": binding.clipboard_sequence != win32clipboard.GetClipboardSequenceNumber(),
+                }
+                text += "|- First|- Second"
+                await wait_for(lambda: marker + "q" + text in win32gui.GetWindowText(hwnd))
             target = await capture()
-            with pytest.raises(RuntimeError, match="stopped"):
-                await binding.insert("!X", target, auto_copy=False)
+            try:
+                delivered = await binding.insert("!X", target, auto_copy=False)
+            except RuntimeError as exc:
+                assert "stopped" in str(exc)
+            else:
+                # SendInput queues keystrokes. Read the disposable page's receipt
+                # after Chrome handles them so a spill is distinguishable from a refusal.
+                if delivered:
+                    await wait_for(lambda: "!" in win32gui.GetWindowText(hwnd)
+                                   or marker + "-spill" in win32gui.GetWindowText(hwnd))
+                title = win32gui.GetWindowText(hwnd)
+                pytest.fail(f"Expected typing to stop after !: {delivered=}, "
+                            f"page={title if marker in title else 'unavailable'}, "
+                            f"field={await binding.keyboard_lookup if binding.keyboard_lookup else None}, "
+                            f"focus={binding.press_generation}/{binding.focus_generation}")
             await wait_for(lambda: marker + "q" + text + "!" in win32gui.GetWindowText(hwnd))
         else:
             await wait_for(lambda: result.exists() and result.read_text(encoding="utf-8") == text)

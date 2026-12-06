@@ -2,6 +2,7 @@
 
 import ast
 import asyncio
+import hashlib
 import json
 import os
 import sys
@@ -41,6 +42,39 @@ def backend(tmp_path):
     path = tmp_path / "settings.toml"
     save(Config(), path)
     return Backend(path)
+
+
+@pytest.mark.parametrize("reduced_motion", [True, False])
+@pytest.mark.parametrize("changed", [None, "microphone", "provider"])
+async def test_bootstrap_resumes_legacy_setup_only_for_matching_settings(backend, monkeypatch, reduced_motion, changed):
+    monkeypatch.setattr("caelum.credentials.describe", lambda _: {})
+    config = load(backend.path)
+    # Reproduce the fingerprint written by the released version.
+    payload = asdict(config)
+    del payload["desktop"], payload["cleanup"]["online_replacements"]
+    payload["app"]["reduced_motion"] = reduced_motion
+    fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    checks = ["microphone", "provider", "shortcut"]
+    Progress(3, False, checks, fingerprint).save(backend.path)
+    if changed == "microphone":
+        config.app.microphone = "Another microphone"
+    elif changed == "provider":
+        config.stt.model = "another-model"
+    save(config, backend.path)
+    legacy = backend.path.read_text(encoding="utf-8").replace(
+        "[app]\n", f"[app]\nreduced_motion = {str(reduced_motion).lower()}\n"
+    )
+    backend.path.write_text(legacy, encoding="utf-8")
+
+    bootstrap = await backend.dispatch("bootstrap", {})
+    assert bootstrap["setup"] == {"stage": 0 if changed else 3, "complete": False}
+    assert backend.setup_checks == (set() if changed else set(checks))
+    if not changed:
+        await backend.dispatch("setup.stage", {"stage": 4})
+        resumed = Backend(backend.path)
+        assert (await resumed.dispatch("bootstrap", {}))["setup"]["stage"] == 4
+        assert resumed.setup_checks == set(checks)
+        assert Progress.load(backend.path).fingerprint != fingerprint
 
 
 async def test_configuration_round_trip_preserves_hidden_values(backend):
@@ -118,12 +152,12 @@ async def test_busy_settings_apply_latest_save_once_idle(backend, monkeypatch):
     request = Mock(side_effect=reload)
     monkeypatch.setattr("caelum.sidecar.request", request)
     for patch in ({"app": {"recording_mode": "toggle"}},
-                  {"desktop": {"auto_copy": True, "theme": "light"}},
+                  {"desktop": {"paste_formatted": False, "theme": "light"}},
                   {"desktop": {"sidebar_visible": False}}):
         assert await backend.dispatch("settings.save", {"config": patch}) == {"saved": True}
     assert request.call_count == 2
     latest = load(backend.path)
-    assert latest.app.recording_mode == "toggle" and latest.desktop.auto_copy
+    assert latest.app.recording_mode == "toggle" and not latest.desktop.paste_formatted
     for state, pending in (("recording", False), ("processing", False), ("error", True)):
         await backend.apply_pending_settings({**status, "state": state, "pending_audio": pending})
     assert request.call_count == 2
@@ -562,9 +596,7 @@ async def test_bootstrap_exposes_credential_storage(backend, monkeypatch, tmp_pa
 async def test_interactive_practice_uses_release_signal_and_existing_insertion(backend, monkeypatch):
     from caelum.linux import Target
 
-    config = load(backend.path)
-    config.desktop.auto_copy = True
-    save(config, backend.path)
+    monkeypatch.setattr(Target, "remember_field", AsyncMock())
     target = Target("0x123", 42, 0, "monitor")
     monkeypatch.setattr("caelum.sidecar.os.getppid", lambda: 42)
     monkeypatch.setattr(backend, "idle", AsyncMock())

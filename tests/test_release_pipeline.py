@@ -4,6 +4,7 @@ import hashlib
 import importlib
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -19,6 +20,16 @@ publisher = importlib.import_module("publish_release")
 signer = importlib.import_module("sign_release")
 preview = importlib.import_module("publish_prerelease")
 resolver = importlib.import_module("resolve_candidate")
+rustup_bootstrap = importlib.import_module("rustup_bootstrap")
+
+
+def test_arch_recipe_pins_reviewed_commit():
+    recipe = (Path(__file__).resolve().parents[1] / "packaging/arch/PKGBUILD").read_text()
+    commit = re.search(r"^_commit=([0-9a-f]{40})$", recipe, re.MULTILINE)
+
+    assert commit
+    assert 'source=("git+$url.git#commit=$_commit")' in recipe
+    assert "#tag=" not in recipe
 
 
 @pytest.fixture
@@ -65,7 +76,8 @@ def release_candidate(tmp_path, monkeypatch):
     subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(nightly_key)], check=True)
     nightly_public = subprocess.check_output(["openssl", "pkey", "-in", str(nightly_key), "-pubout"], text=True)
     identity = {"rc_number": "1", "build": "123.1", "nightly_public_key": nightly_public.strip(),
-                "sha": "a" * 40, "version": value, "run_id": "123", "run_attempt": "1"}
+                "sha": "a" * 40, "version": value, "run_id": "123", "run_attempt": "1",
+                "rustup_bootstrap": rustup_bootstrap.identity()}
     monkeypatch.setattr(candidate, "source_identity", lambda: identity)
     assets = tmp_path / "assets"
     assets.mkdir()
@@ -226,8 +238,16 @@ def test_testing_to_production_signs_the_same_packages_without_rebuilding(releas
     for name in testing.assets.keys() - {"SHA256SUMS", "update.json", "update.json.sig"}:
         assert testing.assets[name] == production.assets[name]
     assert "update.json.sig" in production.assets
-    assert json.loads(testing.assets["update.json"])["version"] == identity["version"] + "-rc.1"
-    assert json.loads(production.assets["update.json"])["version"] == identity["version"]
+    testing_manifest = json.loads(testing.assets["update.json"])
+    production_manifest = json.loads(production.assets["update.json"])
+    assert testing_manifest["version"] == identity["version"] + "-rc.1"
+    assert production_manifest["version"] == identity["version"]
+    appimage = f"caelum-{identity['version']}-x86_64.AppImage"
+    for signed in (testing_manifest, production_manifest):
+        assert signed["assets"]["appimage-x86_64"] == {
+            "name": appimage,
+            **candidate.digest(assets / appimage),
+        }
     assert len(testing.assets["update.json.sig"]) == 64
 
 
@@ -509,6 +529,17 @@ def test_assembly_rejects_windows_installer_from_another_attempt(release_candida
         candidate.assemble(assets)
 
 
+def test_assembly_rejects_unreviewed_rustup_bootstrap(release_candidate):
+    assets, _, _ = release_candidate
+    path = assets / "build-info-ubuntu-24.04.json"
+    info = json.loads(path.read_text())
+    info["rustup_bootstrap"]["sha256"] = "0" * 64
+    path.write_text(json.dumps(info))
+    (assets / "candidate.json").unlink()
+    with pytest.raises(ValueError, match="Mixed candidate provenance"):
+        candidate.assemble(assets)
+
+
 def test_nightly_manifest_authenticates_every_native_target(release_candidate):
     from caelum import updates
 
@@ -523,6 +554,11 @@ def test_nightly_manifest_authenticates_every_native_target(release_candidate):
         updates.verify_package(assets / asset["name"], asset)
         with pytest.raises(ValueError, match="Nightly channel"):
             updates.verify_manifest(raw, sig, info)
+    appimage = f"caelum-{identity['version']}-x86_64.AppImage"
+    assert manifest["assets"]["appimage-x86_64"] == {
+        "name": appimage,
+        **candidate.digest(assets / appimage),
+    }
 
 
 def test_package_embeds_only_public_nightly_key_and_run_identity(release_candidate, monkeypatch):

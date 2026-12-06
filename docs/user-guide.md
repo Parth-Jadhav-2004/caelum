@@ -2,9 +2,11 @@
 
 1. Open Caelum and choose **On this computer** or **Online**. For local dictation, pick a model for your language and download it. Local inference on x86-64 needs AVX2 and enough free memory for the model. For online dictation, enter your provider key.
 2. Select your microphone and run the local mic test. Set your shortcut and try **Practice**. Online practice asks before uploading audio.
-3. On **Home**, select **Record**, say “Meet me at the station at nine,” then select **Finish recording**. If Caelum shows **Copied**, paste into your editor. Otherwise, select **Copy transcript** on Home or copy the saved entry from History.
+3. Click in your editor, browser input or terminal prompt. Hold the configured shortcut, dictate, then release it. Keep the same field focused until your words appear. In toggle mode, press the shortcut again to finish.
 
-For hold-to-talk, focus a text field, hold your shortcut while speaking, then release. Automatic clipboard copying is off by default. Native Hyprland inserts directly into the focused app without changing your clipboard (using desktop accessibility when exposed, or Wayland virtual keyboard input otherwise); portable Linux desktops use desktop accessibility when supported, and Windows inserts into native edit controls and types single-line dictation into focused browser fields and terminal prompts. If the field is unsupported or focus changes, use **Copy transcript** on Home. The Home controls also work if the desktop denies the shortcut.
+Focus the input before starting dictation. Caelum inserts the finished text there automatically. If delivery fails, **View transcript** on Home shows the result. Lists keep their layout in editors. Automatic terminal pastes use one line. **Settings → Privacy & data → Paste formatted dictation** controls automatic pasting of lists and tabbed text.
+
+The **Record** and **Finish recording** controls on Home also work without a shortcut. Starting from Home does not identify a field in another app. If delivery fails, open **View transcript** before recording again. History keeps a copy when saving is enabled.
 
 ## Where your words go
 

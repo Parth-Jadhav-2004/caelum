@@ -59,7 +59,7 @@ async def model_download_feedback(core, state):
         # Ending a download clears only its transient feedback. Preserve
         # dictation results and the outcome of any subsequent model activation.
         eligible = transient if kind == "hidden" else transient | {
-            "hidden", "success", "unrefined", "saved", "copied", "no_speech", "empty_result", "model_ready", "model_failed",
+            "hidden", "success", "unrefined", "saved", "copied", "ready_to_copy", "no_speech", "empty_result", "model_ready", "model_failed",
         }
         if core.state in eligible and core.state != kind:
             await core.event(kind)
@@ -438,7 +438,7 @@ async def serve(config, config_path=None):
         if not windows:
             print(
                 f"Caelum ready · {config.app.recording_mode} {config.app.hotkey} · Escape cancels"
-                if native else f"Caelum ready · {bindings.description} · manual paste",
+                if native else f"Caelum ready · {bindings.description}",
                 flush=True,
             )
         await stop.wait()

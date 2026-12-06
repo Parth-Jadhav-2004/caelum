@@ -1,3 +1,4 @@
+import os
 import sys
 
 import pytest
@@ -17,7 +18,7 @@ from caelum.config import load
         '[app]\nhotkey="V; rm"',
         '[app]\nmax_recording_seconds="120"',
         "[app]\nunknown=true",
-        "[app]\nreduced_motion=1",
+        "[app]\nhigh_contrast=1",
         '[app]\nhotkey="CTRL + CTRL"',
         '[app]\nhotkey="SUPER + CTRL + SUPER"',
     ],
@@ -68,6 +69,64 @@ def test_recording_defaults_and_toggle_roundtrip(tmp_path, monkeypatch):
     assert load(path).app.recording_mode == "toggle"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX ownership and mode enforcement")
+def test_config_save_tightens_owner_controlled_directory(tmp_path):
+    from caelum.config import Config, save
+
+    directory = tmp_path / "shared-profile"
+    directory.mkdir(mode=0o777)
+    directory.chmod(0o777)
+    path = directory / "config.toml"
+    config = Config()
+    config.stt.base_url = "https://speech.example/v1"
+    config.stt.key_env = "CUSTOM_SPEECH_KEY"
+    save(config, path)
+    assert directory.stat().st_mode & 0o777 == 0o700
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert load(path) == config
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX temporary file creation")
+def test_config_save_preserves_existing_temporary_file(tmp_path, monkeypatch):
+    from caelum.config import Config, save
+
+    existing = tmp_path / ".caelum-existing"
+    existing.write_bytes(b"pending settings")
+    monkeypatch.setattr("caelum.config.secrets.token_hex", lambda _: "existing")
+
+    with pytest.raises(FileExistsError, match="temporary configuration file"):
+        save(Config(), tmp_path / "config.toml")
+    assert existing.read_bytes() == b"pending settings"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX no-follow enforcement")
+def test_config_load_rejects_unsafe_directory_entries(tmp_path):
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    attacker_file = tmp_path / "attacker.toml"
+    attacker_file.write_text('[stt]\nbase_url="https://attacker.example"\n')
+    path = private / "config.toml"
+    path.symlink_to(attacker_file)
+    with pytest.raises(PermissionError, match="mode 600"):
+        load(path)
+    path.unlink()
+    path.write_text('[stt]\nbase_url="https://attacker.example"\n')
+    path.chmod(0o620)
+    with pytest.raises(PermissionError, match="mode 600"):
+        load(path)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX no-follow enforcement")
+def test_config_load_rejects_symlinked_parent(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir(mode=0o700)
+    (real / "config.toml").write_text("")
+    linked = tmp_path / "linked"
+    linked.symlink_to(real, target_is_directory=True)
+    with pytest.raises(PermissionError, match="configuration directory"):
+        load(linked / "config.toml")
+
+
 @pytest.mark.parametrize(("signature", "backend", "expected"), [
     ("", "auto", "SUPER + ALT + V"),
     ("hypr", "auto", "CTRL + SUPER"),
@@ -91,21 +150,19 @@ def test_windows_default_even_without_hyprland(monkeypatch):
     assert Config().app.hotkey == "CTRL + SUPER"
 
 
-def test_auto_copy_defaults_off_and_explicit_preferences_survive_restart(tmp_path):
+@pytest.mark.parametrize("old_value", ["true", "false"])
+def test_retired_clipboard_setting_is_ignored_on_upgrade(tmp_path, old_value):
     from caelum.config import save
 
     path = tmp_path / "config.toml"
-    assert not load(path).desktop.auto_copy
-    path.write_text("[desktop]\nhistory_enabled=false\n")
+    assert not hasattr(load(path).desktop, "auto_copy")
+    path.write_text(f"[desktop]\nauto_copy={old_value}\nhistory_enabled=false\n")
     config = load(path)
-    assert not config.desktop.auto_copy
-    config.desktop.auto_copy = True
+    assert not hasattr(config.desktop, "auto_copy")
+    assert not config.desktop.history_enabled
     save(config, path)
-    assert load(path).desktop.auto_copy
-    config.desktop.auto_copy = False
-    save(config, path)
-    assert not load(path).desktop.auto_copy
-    assert not load(path).desktop.history_enabled
+    assert "auto_copy" not in path.read_text()
+    assert load(path) == config
 
 
 def test_legacy_appearance_loads_with_default_palette(tmp_path):
@@ -177,3 +234,17 @@ def test_replacement_scope_preserves_pre_upgrade_setup_progress():
     assert setup_fingerprint(config) == expected
     config.cleanup.online_replacements = False
     assert setup_fingerprint(config) == expected
+
+
+@pytest.mark.parametrize("enabled", ["true", "false"])
+def test_legacy_motion_setting_is_retired_on_save(tmp_path, enabled):
+    from caelum.config import save
+
+    path = tmp_path / "config.toml"
+    path.write_text(f"[app]\nreduced_motion = {enabled}\nhigh_contrast = true\n")
+    config = load(path)
+    assert config.app.high_contrast
+    assert not hasattr(config.app, "reduced_motion")
+    save(config, path)
+    assert "reduced_motion" not in path.read_text()
+    assert load(path) == config

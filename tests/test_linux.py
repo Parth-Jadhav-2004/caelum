@@ -9,32 +9,35 @@ import pytest
 from caelum.linux import Bindings, control_command, insert, shortcut_keys
 
 
-async def test_focus_change_copies_without_paste(monkeypatch):
+async def test_focus_change_preserves_clipboard_without_paste(monkeypatch):
     command = AsyncMock(return_value="ok")
     monkeypatch.setattr("caelum.linux.command", command)
     monkeypatch.setattr(
         "caelum.linux.hypr_json", AsyncMock(return_value={"address": "0xdef", "pid": 2})
     )
-    target = SimpleNamespace(address="0xabc", pid=1, terminal=False)
+    target = SimpleNamespace(address="0xabc", pid=1, terminal=False, same_paste_field=AsyncMock(return_value=True))
     assert await insert("words", target) is False
-    assert command.await_count == 1
-    assert command.call_args.args[0] == "wl-copy"
+    command.assert_not_awaited()
 
 
-async def test_paste_is_addressed_and_terminal_aware(monkeypatch):
+@pytest.mark.parametrize(("terminal", "expected", "mods"), [
+    (True, b"Shopping list:  1. Rice 2. Onion 3. Oil", "CTRL SHIFT"),
+    (False, b"Shopping list:\n\n1. Rice\n2. Onion\n3. Oil", "CTRL"),
+])
+async def test_paste_is_addressed_and_terminal_safe(monkeypatch, terminal, expected, mods):
     command = AsyncMock(return_value="ok")
     monkeypatch.setattr("caelum.linux.command", command)
     monkeypatch.setattr(
         "caelum.linux.hypr_json", AsyncMock(return_value={"address": "0xabc", "pid": 1})
     )
     text = "Shopping list:\n\n1. Rice\n2. Onion\n3. Oil"
-    assert await insert(text, SimpleNamespace(address="0xabc", pid=1, terminal=True))
+    assert await insert(text, SimpleNamespace(address="0xabc", pid=1, terminal=terminal, same_paste_field=AsyncMock(return_value=True)))
     assert command.await_args_list[0].args == ("wl-copy", "--type", "text/plain;charset=utf-8")
-    assert command.await_args_list[0].kwargs["data"] == b"Shopping list:\n\n1. Rice\n2. Onion\n3. Oil"
+    assert command.await_args_list[0].kwargs["data"] == expected
     assert command.call_args.args == (
         "hyprctl",
         "dispatch",
-        'hl.dsp.send_key_state({mods="SHIFT",key="Insert",state="up",window="address:0xabc"})',
+        f'hl.dsp.send_key_state({{mods="{mods}",key="V",state="up",window="address:0xabc"}})',
     )
 
 
@@ -44,8 +47,8 @@ async def test_pid_change_rejects_reused_window_address(monkeypatch):
     monkeypatch.setattr(
         "caelum.linux.hypr_json", AsyncMock(return_value={"address": "0xabc", "pid": 2})
     )
-    assert not await insert("words", SimpleNamespace(address="0xabc", pid=1, terminal=False))
-    assert command.await_count == 1
+    assert not await insert("words", SimpleNamespace(address="0xabc", pid=1, terminal=False, same_paste_field=AsyncMock(return_value=True)))
+    command.assert_not_awaited()
 
 
 def test_modifier_only_shortcut_covers_both_orders_and_sides():
@@ -132,3 +135,58 @@ async def test_toggle_shortcut_starts_on_press_and_ignores_release(monkeypatch):
     assert 'send("stop")' not in code
     assert 'if c.held then return end' in code
     assert 'if c.held then c.held=false;  end' in code
+
+
+async def test_formatted_paste_disabled_with_automatic_copy(monkeypatch):
+    from caelum import linux
+
+    clipboard = AsyncMock()
+    keyboard = AsyncMock()
+    monkeypatch.setattr("caelum.portable.copy_private_result", clipboard)
+    monkeypatch.setattr(linux, "command", keyboard)
+    target = linux.Target("0xabc", 42, 0, "", terminal=True)
+    text = "- First\n- Second"
+    assert not await insert(text, target, auto_copy=True, paste_formatted=False)
+    clipboard.assert_not_awaited()
+    keyboard.assert_not_awaited()
+
+
+@pytest.mark.parametrize(("text", "allowed"), [
+    ("- One\r\n- Two", True), ("One\tTwo", True), ("One line", False),
+    ("one\n\x1b[201~two", False), ("one\rtwo\n", False), ("\n\t", False),
+])
+def test_formatted_paste_text(text, allowed):
+    from caelum.keyboard_text import formatted_text
+
+    assert formatted_text(text) is allowed
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("One\r\nTwo\rThree\nFour\tFive", "One Two Three Four Five"),
+    (
+        "One\vTwo\fThree\x1cFour\x1dFive\x1eSix\x85Seven\u2028Eight\u2029Nine",
+        "One Two Three Four Five Six Seven Eight Nine",
+    ),
+    ("One line", "One line"),
+    ("One\x1b[201~Two", None),
+])
+def test_terminal_paste_text_flattens_separators_and_rejects_controls(text, expected):
+    from caelum.keyboard_text import terminal_paste_text
+
+    assert terminal_paste_text(text) == expected
+
+
+async def test_focus_changes_while_clipboard_is_prepared(monkeypatch):
+    from caelum import linux
+    from caelum.field_input import FieldProbe
+
+    target = linux.Target("0xabc", 42, 0, "")
+    focus = AsyncMock(side_effect=[{"address": target.address, "pid": target.pid}, {"address": "0xdef", "pid": 43}])
+    monkeypatch.setattr(linux, "hypr_json", focus)
+    monkeypatch.setattr("caelum.field_input.probe_focused_field", AsyncMock(return_value=FieldProbe()))
+    command = AsyncMock()
+    monkeypatch.setattr(linux, "command", command)
+
+    assert not await insert("1. One\n2. Two", target, paste_formatted=True)
+    command.assert_awaited_once()
+    assert command.await_args.args[0] == "wl-copy"

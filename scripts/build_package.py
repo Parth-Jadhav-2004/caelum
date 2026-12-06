@@ -209,7 +209,7 @@ Section: sound
 Priority: optional
 Architecture: amd64
 Maintainer: Parth Jadhav <Parth-Jadhav-2004@users.noreply.github.com>
-Depends: libwebkit2gtk-4.1-0, libayatana-appindicator3-1, python3 (>= {python}), python3 (<< {upper}), python3-gi, python3-gi-cairo, python3-cairo, gir1.2-gtk-4.0, libportaudio2, pulseaudio-utils, libnotify-bin, libglib2.0-bin, libsecret-tools, wl-clipboard, xclip, systemd, openssl, pkexec
+Depends: libwebkit2gtk-4.1-0, libayatana-appindicator3-1, python3 (>= {python}), python3 (<< {upper}), python3-gi, python3-gi-cairo, python3-cairo, gir1.2-gtk-4.0, libportaudio2, pulseaudio-utils, libnotify-bin, libglib2.0-bin, libsecret-tools, wl-clipboard, xclip, xdotool, x11-utils, systemd, openssl, pkexec
 Installed-Size: {sum(p.stat().st_size for p in stage.rglob("*") if p.is_file()) // 1024}
 Homepage: https://github.com/Parth-Jadhav-2004/caelum
 Description: Local or online dictation with optional local history
@@ -256,6 +256,8 @@ depend = libnotify
 depend = libsecret
 depend = wl-clipboard
 depend = xclip
+depend = xdotool
+depend = xorg-xprop
 depend = glib2
 depend = systemd
 depend = openssl
@@ -312,11 +314,11 @@ License: MIT
 URL: https://github.com/Parth-Jadhav-2004/caelum
 BuildArch: x86_64
 AutoReqProv: no
-Requires: webkit2gtk4.1, libappindicator-gtk3, python3 >= {python}, python3 < {upper}, python3-gobject, python3-cairo, gobject-introspection, gtk4, portaudio, pulseaudio-utils, libnotify, libsecret, wl-clipboard, xclip, glib2, systemd, openssl, polkit
+Requires: webkit2gtk4.1, libappindicator-gtk3, python3 >= {python}, python3 < {upper}, python3-gobject, python3-cairo, gobject-introspection, gtk4, portaudio, pulseaudio-utils, libnotify, libsecret, wl-clipboard, xclip, xdotool, xprop, glib2, systemd, openssl, polkit
 %description
 Choose downloaded offline models or an online transcription provider.
 Refinement is optional. Clipboard managers and exports keep independent copies.
-GNOME/KDE use manual paste; Hyprland integration is optional.
+GNOME and KDE use accessibility for text insertion. Hyprland supports window-addressed paste.
 %install
 mkdir -p %{{buildroot}}
 cp -a {stage}/. %{{buildroot}}/

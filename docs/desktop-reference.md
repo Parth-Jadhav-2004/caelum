@@ -83,7 +83,7 @@ python3 scripts/build_package.py arch
 
 Outputs go to `dist/`: `.deb`, `.rpm`, or `.pkg.tar.zst`. Install using `apt install
 ./…deb`, `dnf install ./…rpm`, or `pacman -U …pkg.tar.zst`. The Arch PKGBUILD
-in `packaging/arch` invokes the same builder; it checks out the matching release Git tag. GitHub Actions builds, installs, and smoke-tests each target
+in `packaging/arch` invokes the same builder; it checks out the full reviewed release commit rather than a mutable Git tag. GitHub Actions builds, installs, and smoke-tests each target
 package before publishing signed update metadata. Release signing still requires
 the existing Ed25519 signing secret; no signing key is included in this repository.
 
@@ -97,7 +97,7 @@ click-through layer-shell contract. `python/caelum/hud.py` is intentionally reta
 as a separate GTK4 layer-shell helper; it is the only GTK4 UI. It never becomes a
 competing main window. GNOME and other compositors without layer-shell use portable
 notifications rather than a falsely equivalent overlay. Native Hyprland integration
-requires the existing Lua-capable compositor API. Portable Linux uses accessibility insertion where the field supports it, with manual copy available on Home.
+requires the existing Lua-capable compositor API. Portable Linux uses accessibility insertion where the field supports it, and keeps undelivered text available on Home.
 
 Read [architecture](architecture.md),
 [Linux prerequisites](linux.md), and [acceptance checks](acceptance.md).

@@ -374,3 +374,46 @@ async def test_history_off_clipboard_uses_stdin(monkeypatch, wayland):
     assert "Private text" not in str(args)
     assert kwargs["data"] == b"Private text"
     assert kwargs["capture_output"] is False
+
+
+@pytest.mark.parametrize(("terminal", "expected", "chord"), [
+    (True, "- One - Two", "ctrl+shift+v"),
+    (False, "- One\n- Two", "ctrl+v"),
+])
+@pytest.mark.parametrize("focus", ["99", "100"])
+async def test_x11_paste_rechecks_original_target(monkeypatch, focus, terminal, expected, chord):
+    from caelum import portable
+
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    original = SimpleNamespace(address="99", field=None, terminal=terminal, same_paste_field=AsyncMock(return_value=True))
+    calls = AsyncMock(side_effect=[focus, focus, "ok"])
+    bindings = Bindings("Ctrl+Alt+V")
+    bindings.copy_result = AsyncMock()
+    monkeypatch.setattr(portable, "command", calls)
+    text = "- One\n- Two"
+    assert await bindings.insert(text, original, paste_formatted=True) is (focus == "99")
+    if focus == "99":
+        bindings.copy_result.assert_awaited_once_with(expected)
+        calls.assert_awaited_with("xdotool", "key", "--window", "99", chord)
+    else:
+        bindings.copy_result.assert_not_awaited()
+        assert calls.await_count == 1
+
+
+@pytest.mark.parametrize(("prop", "terminal", "self_window"), [
+    ('WM_CLASS = "com.mitchellh.ghostty"', True, False),
+    ('WM_CLASS = "io.caelum.Dictation"', False, True),
+    ('WM_CLASS = "Chromium"', False, False),
+    ("WM_CLASS:  not found.", False, False),
+])
+async def test_x11_identifies_window_class_with_bookworm_tools(monkeypatch, prop, terminal, self_window):
+    monkeypatch.setenv("DISPLAY", ":1")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    commands = {
+        ("xdotool", "getwindowfocus"): "99",
+        ("xdotool", "getwindowpid", "99"): "123",
+        ("xprop", "-id", "99", "-notype", "-f", "WM_CLASS", "8s", r" = $1\n", "WM_CLASS"): prop,
+    }
+    monkeypatch.setattr("caelum.portable.command", AsyncMock(side_effect=lambda *args: commands[args]))
+    target = await Bindings("Ctrl+Alt+V").target()
+    assert (target.address, target.pid, target.terminal, target.self_window) == ("99", 123, terminal, self_window)

@@ -7,7 +7,7 @@ def test_overlay_states_use_short_plain_labels():
     assert {"hidden", "recording", "processing", "success", "error"} <= STATES
     assert LABELS["processing"] == LABELS["refining"] == "Transcribing"
     assert LABELS["success"] == LABELS["unrefined"] == "Inserted"
-    assert LABELS["copied"] == "Copied: paste with Ctrl V"
+    assert LABELS["copied"] == "Copied"
     assert all(len(reason.split()) == 2 for reason in ERRORS.values())
 
 

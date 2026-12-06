@@ -16,11 +16,13 @@ are not designed to load from a `file://` URL.
 ## Releases and downloads
 
 `release.json` is the only source of the version, supported distributions, and
-package filenames. Pages regenerates it from Latest. Each published package carries its SHA256SUMS
-digest. The Windows installer and AppImage links appear when their release assets
-are available. The page highlights the visitor’s OS when detected and keeps the
-package selector available for other platforms. If the manifest cannot load,
-visitors can still open the stable release page.
+package filenames. Pages regenerates it from Latest after verifying `update.json`
+with the repository's committed Ed25519 trust policy. Every displayed filename,
+size, and SHA-256 digest comes from that authenticated metadata. The Windows
+installer and AppImage links appear when their signed release assets are available.
+The page highlights the visitor’s OS when detected and keeps the package selector
+available for other platforms. Download links remain unavailable if signed
+metadata cannot be loaded and verified.
 
 Refresh from GitHub's latest stable release:
 
@@ -30,12 +32,13 @@ node --test website/release-check.mjs
 uv run pytest tests/test_website_release.py -q
 ```
 
-The generator reads published assets, requires SHA256SUMS and signed-update
-metadata, checks that each package is listed in SHA256SUMS, and verifies each
-package URL with HTTP HEAD. Missing targets and packages returning 404 are omitted;
-other verification failures abort publication. It does not download or
-cryptographically authenticate the packages itself; the user verifies the
-checksum, and the app verifies signed update metadata during an update.
+The generator reads published assets, verifies signed update metadata with the
+same repository-owned trust policy as the app, and accepts packages only when
+their exact names, sizes, and hashes are authenticated by that metadata. It also
+requires the convenience `SHA256SUMS` list and verifies each package URL with
+HTTP HEAD. Missing signed targets and packages returning 404 are omitted; invalid,
+expired, mismatched, or untrusted metadata aborts publication. Users compare their
+download with the signed hash displayed by the page.
 
 Pages runs this generator before deployment on website changes, a published
 release, or an explicit dispatch from successful production publication (needed

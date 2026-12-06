@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { vi, describe, it, expect, beforeEach } from "vitest";
-import { Dashboard, DeviceSelect, Waveform } from "./dashboard";
+import { Dashboard, DeviceSelect } from "./dashboard";
 import { History } from "./history";
 import { Shortcut } from "./settings";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -45,6 +45,7 @@ beforeEach(() => {
     page: "home",
   });
   vi.mocked(ipc).mockImplementation((async (method: string) => {
+    if (method === "transcript.latest") return { text: "- First\n- Second" };
     if (method === "models.list") return noModels;
     if (method === "devices") return [];
     if (method === "history") return [];
@@ -106,23 +107,25 @@ describe("recording controls", () => {
       screen.getByRole("button", { name: "Discard recording" }),
     ).toBeEnabled();
   });
-  it("offers explicit Copy when the finished transcript is only in memory", async () => {
+  it("offers the undelivered transcript on request without a Copy action", async () => {
     useApp.setState({
       status: {
-        running: true, state: "ready_to_copy", title: "Transcript ready",
-        detail: "Choose Copy transcript.", paused: false, can_copy: true,
+        running: true, state: "ready_to_copy", title: "Text wasn’t inserted",
+        detail: "The original input couldn’t accept the text.", paused: false,
+        can_copy: true, finished_session: "s1",
       },
     });
     mount(<Dashboard config={config} />);
-    expect(ipc).not.toHaveBeenCalledWith("control", { action: "copy" });
-    await userEvent.click(screen.getByRole("button", { name: "Copy transcript" }));
-    expect(ipc).toHaveBeenCalledWith("control", { action: "copy" });
+    expect(screen.queryByRole("button", { name: "Copy transcript" })).not.toBeInTheDocument();
+    expect(ipc).not.toHaveBeenCalledWith("transcript.latest", { session: "s1" });
+    await userEvent.click(screen.getByText("View transcript"));
+    expect(await screen.findByText("- First - Second")).toHaveTextContent("- First - Second");
   });
-  it("uses only supplied microphone levels", () => {
-    const { container } = render(<Waveform values={[0, 0.5, 1]} />);
-    expect(
-      [...container.querySelectorAll("span")].map((e) => e.style.height),
-    ).toEqual(["4px", "27px", "50px"]);
+  it("shows a steady recording status on Home", () => {
+    useApp.setState({ status: { running: true, state: "recording", title: "Recording", detail: "", paused: false } });
+    mount(<Dashboard config={config} />);
+    expect(screen.getByText("Recording…")).toBeVisible();
+    expect(screen.queryByRole("img", { name: "Microphone input level" })).toBeNull();
   });
   it("shows the last Windows notice when Home opens after retry expired", () => {
     const notice = "Retry window expired. Pending audio discarded; record again.";

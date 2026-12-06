@@ -34,15 +34,14 @@ class FieldProbe:
     field: Field | None = None
     terminal: bool = False
     blocked: bool = False
+    paste_field: Field | None = None
 
 
 def combine_probes(probes):
-    fields = [probe.field for probe in probes if probe.field]
-    if any(probe.blocked for probe in probes) or len(fields) > 1:
+    targets = [probe for probe in probes if probe.field or probe.paste_field or probe.terminal]
+    if any(probe.blocked for probe in probes) or len(targets) > 1:
         return FieldProbe(blocked=True)
-    if any(probe.terminal for probe in probes):
-        return FieldProbe(terminal=True)
-    return FieldProbe(field=fields[0]) if fields else FieldProbe()
+    return targets[0] if targets else FieldProbe()
 
 
 async def call(bus, owner, path, interface, member, signature="", body=None):
@@ -75,7 +74,7 @@ def eligible(bits):
     return state(bits, FOCUSED) and state(bits, EDITABLE_STATE) and not state(bits, READ_ONLY)
 
 
-async def collection_field(bus, bus_id, owner, root):
+async def collection_field(bus, bus_id, owner, root, *, focused_pid=False):
     # ATK clients can expose Collection without implementing Cache.GetItems.
     # Terminals and password widgets may be focused without exposing EditableText.
     rule = [[1 << FOCUSED, 0], 1, {}, 1, [], 1, [], 1, False]
@@ -97,17 +96,22 @@ async def collection_field(bus, bus_id, owner, root):
             terminal = True
         if role in WINDOW_ROLES:
             flags, = await call(bus, owner, parent, ACCESSIBLE, "GetState")
-            if not state(flags, ACTIVE):
+            # Chromium can omit ACTIVE on its frame even for the OS-focused PID.
+            if not focused_pid and not state(flags, ACTIVE):
                 return FieldProbe()
             if password:
                 return FieldProbe(blocked=True)
+            target = Field(bus_id, owner, path, parent)
             if terminal:
-                return FieldProbe(terminal=True)
+                return FieldProbe(terminal=True, paste_field=target)
             flags, = await call(bus, owner, path, ACCESSIBLE, "GetState")
             interfaces, = await call(bus, owner, path, ACCESSIBLE, "GetInterfaces")
-            if eligible(flags) and EDITABLE in interfaces:
-                return FieldProbe(field=Field(bus_id, owner, path, parent))
-            return FieldProbe()
+            if eligible(flags):
+                if EDITABLE in interfaces:
+                    return FieldProbe(field=target)
+                if TEXT in interfaces:
+                    return FieldProbe(paste_field=target)
+            return FieldProbe(blocked=True)
         ref, = await call(bus, owner, parent, "org.freedesktop.DBus.Properties", "Get",
                           "ss", [ACCESSIBLE, "Parent"])
         if ref.value[0] != owner:
@@ -125,7 +129,7 @@ async def app_field(bus, bus_id, owner, root, pid):
     try:
         rows, = await call(bus, owner, "/org/a11y/atspi/cache", ATSPI + "Cache", "GetItems")
     except RuntimeError:
-        return await collection_field(bus, bus_id, owner, root)
+        return await collection_field(bus, bus_id, owner, root, focused_pid=pid is not None)
     # Cache rows include a parent reference, interfaces, role and current state.
     # Retain only the object's address; never read the contents of a text field.
     objects = {row[0][1]: row for row in rows if row[0][0] == owner}
@@ -146,10 +150,15 @@ async def app_field(bus, bus_id, owner, root, pid):
                 if state(parent[-1], ACTIVE):
                     if password:
                         return FieldProbe(blocked=True)
+                    target = Field(bus_id, owner, path, parent[0][1])
                     if terminal:
-                        matches.append(FieldProbe(terminal=True))
+                        matches.append(FieldProbe(terminal=True, paste_field=target))
                     elif is_editable:
-                        matches.append(FieldProbe(field=Field(bus_id, owner, path, parent[0][1])))
+                        matches.append(FieldProbe(field=target))
+                    elif eligible(row[-1]) and TEXT in row[-5]:
+                        matches.append(FieldProbe(paste_field=target))
+                    else:
+                        matches.append(FieldProbe(blocked=True))
                 break
             parent = objects.get(parent[2][1]) if parent[2][0] == owner else None
             if parent is None:

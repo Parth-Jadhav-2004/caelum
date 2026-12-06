@@ -269,7 +269,7 @@ export function Settings({
           key={group}
           tabIndex={-1}
           aria-label={group}
-          className="screen-enter min-w-0 flex-1"
+          className="min-w-0 flex-1"
         >
           {group === "General" && (
             <>
@@ -552,13 +552,13 @@ export function Settings({
                 Text only, stored on this device
               </p>
               <Row
-                title="Copy transcripts to clipboard automatically"
-                detail="Off by default. Dictation still inserts into supported focused text fields without changing your clipboard. If insertion isn’t available, choose Copy transcript on Home."
+                title="Paste formatted dictation"
+                detail="Paste lists and tabbed text into supported apps. Terminal pastes use a single line. Automatic paste uses the clipboard. Clipboard managers may keep a copy."
               >
                 <Switch
-                  aria-label="Copy transcripts to clipboard automatically"
-                  checked={config.desktop.auto_copy}
-                  onCheckedChange={(v) => set("desktop", "auto_copy", v)}
+                  aria-label="Paste formatted dictation"
+                  checked={config.desktop.paste_formatted}
+                  onCheckedChange={(v) => set("desktop", "paste_formatted", v)}
                 />
               </Row>
               <Row title="Save dictation history">
@@ -622,38 +622,27 @@ export function Settings({
             </>
           )}
           {group === "Appearance" && (
-            <>
-              <Row title="Appearance">
-                <Choice
-                  label="Appearance"
-                  value={config.desktop.theme}
-                  items={[
-                    ["dark", "Dark"],
-                    ["light", "Light"],
-                    ["system", "Follow system"],
-                  ]}
-                  change={(v) => set("desktop", "theme", v)}
-                />
-              </Row>
-            </>
+            <Row title="Appearance">
+              <Choice
+                label="Appearance"
+                value={config.desktop.theme}
+                items={[
+                  ["dark", "Dark"],
+                  ["light", "Light"],
+                  ["system", "Follow system"],
+                ]}
+                change={(v) => set("desktop", "theme", v)}
+              />
+            </Row>
           )}
           {group === "Appearance" && (
-            <>
-              <Row title="Reduce motion">
-                <Switch
-                  aria-label="Reduce motion"
-                  checked={config.app.reduced_motion}
-                  onCheckedChange={(v) => set("app", "reduced_motion", v)}
-                />
-              </Row>
-              <Row title="High contrast">
-                <Switch
-                  aria-label="High contrast"
-                  checked={config.app.high_contrast}
-                  onCheckedChange={(v) => set("app", "high_contrast", v)}
-                />
-              </Row>
-            </>
+            <Row title="High contrast">
+              <Switch
+                aria-label="High contrast"
+                checked={config.app.high_contrast}
+                onCheckedChange={(v) => set("app", "high_contrast", v)}
+              />
+            </Row>
           )}
           {group === "System" && (
             <>
