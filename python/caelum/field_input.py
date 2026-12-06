@@ -111,7 +111,7 @@ async def collection_field(bus, bus_id, owner, root, *, focused_pid=False):
                     return FieldProbe(field=target)
                 if TEXT in interfaces:
                     return FieldProbe(paste_field=target)
-            return FieldProbe()
+            return FieldProbe(blocked=True)
         ref, = await call(bus, owner, parent, "org.freedesktop.DBus.Properties", "Get",
                           "ss", [ACCESSIBLE, "Parent"])
         if ref.value[0] != owner:
@@ -157,6 +157,8 @@ async def app_field(bus, bus_id, owner, root, pid):
                         matches.append(FieldProbe(field=target))
                     elif eligible(row[-1]) and TEXT in row[-5]:
                         matches.append(FieldProbe(paste_field=target))
+                    else:
+                        matches.append(FieldProbe(blocked=True))
                 break
             parent = objects.get(parent[2][1]) if parent[2][0] == owner else None
             if parent is None:
