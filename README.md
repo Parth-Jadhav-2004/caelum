@@ -15,7 +15,7 @@ Speak into a text field on Linux or Windows. Hold your shortcut, say a sentence,
 
 - **On this computer.** Download a speech model during setup, then dictate offline. You can add exact spelling corrections in Dictionary. Online fallback is opt-in.
 - **Online.** Your speech provider receives the recording and vocabulary hints. If you enable text refinement, your cleanup provider can also receive the transcript. Setup lets you review these choices and enter your own key.
-- **After dictation.** Caelum copies the finished transcript to your clipboard and inserts it into the focused field when supported. You can turn off local history in Settings.
+- **After dictation.** Caelum inserts the finished transcript at the caret in the original editor. If delivery fails, the transcript is available on Home. You can turn off local history in Settings.
 
 ## See Dictionary in use
 

@@ -71,14 +71,14 @@ async def test_direct_insert_copies_and_replaces_selection(
     assert win32gui.SendMessage(control, win32con.EM_CANUNDO, 0, 0)
 
 
-async def test_truncated_dispatch_keeps_complete_result_for_retry(bindings, clipboard, control):
+async def test_truncated_dispatch_does_not_copy(bindings, clipboard, control):
     target = await bindings.target()
     win32gui.SendMessage(control, win32con.EM_SETLIMITTEXT, 3, 0)
     win32gui.SendMessage(control, win32con.EM_SETSEL, 0, -1)
     with pytest.raises(RuntimeError, match="full insertion"):
         await bindings.insert(TEXT, target)
     assert win32gui.GetWindowText(control) == TEXT[:3]
-    clipboard.SetClipboardText.assert_called_once_with(TEXT, win32con.CF_UNICODETEXT)
+    clipboard.SetClipboardText.assert_not_called()
 
 
 @pytest.mark.parametrize("failure", [
@@ -110,25 +110,18 @@ async def test_failed_dispatch_respects_clipboard_preference(bindings, clipboard
         target.address = None
     assert not await bindings.insert(TEXT, target, auto_copy=auto_copy)
     assert denied.call_count == int(failure == "denied")
-    if not auto_copy:
-        assert clipboard.mock_calls == [call.GetClipboardSequenceNumber()]
-        return
-    assert clipboard.mock_calls == [
-        call.GetClipboardSequenceNumber(), call.OpenClipboard(123),
-        call.GetClipboardSequenceNumber(), call.EmptyClipboard(),
-        call.SetClipboardText(TEXT, win32con.CF_UNICODETEXT), call.CloseClipboard(),
-    ]
+    assert clipboard.mock_calls == [call.GetClipboardSequenceNumber()]
 
 
 @pytest.mark.parametrize("initial,current", [(17, 18), (0, 0)])
-async def test_fallback_rechecks_sequence_under_lock(bindings, clipboard, monkeypatch, initial, current):
+async def test_copy_rechecks_sequence_under_lock(bindings, clipboard, monkeypatch, initial, current):
     monkeypatch.setattr(desktop, "focused_target", lambda: SimpleNamespace(address=None))
     clipboard.GetClipboardSequenceNumber.side_effect = [initial, current]
     clipboard.EnumClipboardFormats.return_value = win32con.CF_UNICODETEXT
-    target = await bindings.target()
+    await bindings.target()
     clipboard.OpenClipboard.side_effect = [desktop.pywintypes.error(), None]
     with pytest.raises(RuntimeError, match="changed or unavailable"):
-        await bindings.insert(TEXT, target)
+        await bindings.copy_result(TEXT, bindings.clipboard_sequence)
     assert clipboard.mock_calls == [
         call.GetClipboardSequenceNumber(), call.OpenClipboard(123), call.OpenClipboard(123),
         call.GetClipboardSequenceNumber(), *([call.EnumClipboardFormats(0)] if not current else []),
@@ -200,11 +193,7 @@ def check_private_clipboard():
                 if not multiple_formats:
                     # The first manual paste on a fresh window station starts at sequence zero.
                     assert not asyncio.run(bindings.insert(TEXT, SimpleNamespace(address=None)))
-                    clip.OpenClipboard(window)
-                    try:
-                        assert clip.GetClipboardData(win32con.CF_UNICODETEXT) == TEXT
-                    finally:
-                        clip.CloseClipboard()
+                    assert clip.GetClipboardSequenceNumber() == sequence
             published = asyncio.run(bindings.copy_result("- One\n- Two", for_paste=True))
             assert clip.GetClipboardOwner() == window
             assert published == clip.GetClipboardSequenceNumber()

@@ -50,7 +50,7 @@ async def test_final_insertion_once_and_no_transcript_in_hud(core, monkeypatch):
     assert core.recent_metrics[-1]["visible_insertion_observed"] is False
 
 
-async def test_completion_hook_runs_only_after_insertion(core, monkeypatch):
+async def test_completed_transcript_kept_when_insertion_is_unavailable(core, monkeypatch):
     completed = []
     core.on_completed = lambda *arguments: completed.append(arguments)
     monkeypatch.setattr("caelum.orchestrator.insert", AsyncMock(return_value=False))
@@ -127,61 +127,27 @@ async def test_storage_hook_failure_never_retries_insertion(core, monkeypatch):
     assert core.pcm is None
 
 
-async def test_clipboard_fallback_is_distinct(core, monkeypatch):
-    monkeypatch.setattr("caelum.orchestrator.insert", AsyncMock(return_value=False))
-    await core.finalize(core.session)
-    assert core.state == "copied"
-    assert core.pcm is None
-
-
-async def test_retry_copies_exact_finished_transcript_with_history_off(core):
-    from caelum.desktop_services import service_presentation
-    from caelum.orchestrator import notify
-
-    core.config.desktop.history_enabled = False
-    core.bindings.insert = AsyncMock(side_effect=RuntimeError("Clipboard changed"))
-    core.bindings.copy_result = AsyncMock(side_effect=[RuntimeError("Clipboard is busy"), None])
-    await core.finalize(core.session)
-    status = await core.handle("status")
-    assert status["error_kind"] == "clipboard"
-    assert "Retry to copy the finished text" in service_presentation(status)[1]
-    assert "spoken words" not in str(status)
-    await core.handle("retry")
-    await core.work
-    assert core.state == "error"
-    await core.handle("retry")
-    await core.work
-    assert core.state == "copied"
-    assert core.pending_copy is core.pcm is None
-    core.bindings.copy_result.assert_awaited_with("Private spoken words.")
-    core.bindings.insert.assert_awaited_once()
-    core.provider.stt.assert_awaited_once()
-    core.provider.cleanup.assert_awaited_once()
-    notify.assert_awaited_with("Text copied. Paste manually in the intended application.")
-
-
 @pytest.mark.parametrize("history", [False, True])
-async def test_in_app_clipboard_notice_survives_hud_changes(core, history):
+@pytest.mark.parametrize("failure", [False, RuntimeError("Dispatch interrupted")])
+async def test_undelivered_text_available_without_copy_prompt_or_replay(core, history, failure):
     from caelum.orchestrator import notify
 
-    core.in_app_notifications = True
     core.config.desktop.history_enabled = history
     core.on_completed = Mock()
-    core.bindings.insert = AsyncMock(return_value=False)  # Focus moved: no direct insertion.
+    core.bindings.insert = AsyncMock(side_effect=[failure])
     core.bindings.copy_result = AsyncMock()
     await core.finalize(core.session)
-    core.bindings.insert.assert_awaited_once_with("Private spoken words.", core.target)
-    assert core.state == "copied"
-    if history:
-        core.on_completed.assert_called_once_with(core.session, "Private spoken words.", core.metrics, True, True)
-    else:
-        core.on_completed.assert_not_called()
-    await core.event("model_loading")
+    await core.handle("retry")
+
     status = await core.handle("status")
-    assert status["can_copy"]
-    assert "copied to the clipboard" in status["notice"]
-    assert "Ctrl+V" in status["notice"]
-    assert "spoken words" not in str(status)
+    assert status["state"] == "ready_to_copy"
+    assert status["can_copy"] and not status["pending_audio"]
+    assert "notice" not in status and "spoken words" not in str(status)
+    assert (await core.handle("transcript.latest", core.session))["text"] == "Private spoken words."
+    assert core.on_completed.call_count == int(history)
+    assert core.metrics["clipboard_fallback"] is False
+    core.bindings.insert.assert_awaited_once()
+    core.bindings.copy_result.assert_not_awaited()
     notify.assert_not_awaited()
 
 
@@ -198,24 +164,6 @@ async def test_in_app_retry_expiry_explains_discard_after_hud_hides(core):
     assert "expired" in status["notice"] and "record again" in status["notice"]
     notify.assert_not_awaited()
     recovery_notification.assert_not_called()
-
-
-@pytest.mark.parametrize("ending", ["cancel", "expire", "locked"])
-async def test_pending_transcript_discarded_on_cancel_expiry_or_lock(core, ending):
-    core.bindings.insert = AsyncMock(side_effect=RuntimeError("Clipboard unavailable"))
-    core.bindings.copy_result = AsyncMock()
-    await core.finalize(core.session)
-    if ending == "expire":
-        await core.expire(core.session, 0)
-    elif ending == "locked":
-        core.bindings.locked = AsyncMock(return_value=True)
-        await core.handle("retry")
-        await core.work
-    else:
-        await core.handle("cancel")
-    await core.handle("retry")
-    assert core.pending_copy is core.pcm is None
-    core.bindings.copy_result.assert_not_awaited()
 
 
 async def test_error_retains_audio_and_blocks_new_recording(core):
@@ -374,7 +322,7 @@ async def test_release_before_start_is_an_accidental_press(core, monkeypatch):
 
 
 @pytest.mark.parametrize("history", [True, False])
-async def test_portable_copies_transcript_with_or_without_history(core, monkeypatch, history):
+async def test_portable_keeps_undelivered_transcript_with_or_without_history(core, monkeypatch, history):
     from caelum.linux import Target
     from caelum.portable import Bindings
 
@@ -386,8 +334,8 @@ async def test_portable_copies_transcript_with_or_without_history(core, monkeypa
     core.config.desktop.history_enabled = history
     core.on_completed = AsyncMock()
     await core.finalize(core.session)
-    core.bindings.copy_result.assert_awaited_once_with("Private spoken words.")
-    assert core.state == "copied"
+    core.bindings.copy_result.assert_not_awaited()
+    assert core.state == "ready_to_copy"
     assert core.on_completed.await_count == int(history)
     assert core.pcm is None
 

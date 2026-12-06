@@ -386,16 +386,17 @@ async def test_x11_paste_rechecks_original_target(monkeypatch, focus, terminal, 
 
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
     original = SimpleNamespace(address="99", field=None, terminal=terminal, same_paste_field=AsyncMock(return_value=True))
-    calls = AsyncMock(side_effect=[focus, "ok"])
+    calls = AsyncMock(side_effect=[focus, focus, "ok"])
     bindings = Bindings("Ctrl+Alt+V")
     bindings.copy_result = AsyncMock()
     monkeypatch.setattr(portable, "command", calls)
     text = "- One\n- Two"
     assert await bindings.insert(text, original, paste_formatted=True) is (focus == "99")
-    bindings.copy_result.assert_awaited_once_with(expected)
     if focus == "99":
+        bindings.copy_result.assert_awaited_once_with(expected)
         calls.assert_awaited_with("xdotool", "key", "--window", "99", chord)
     else:
+        bindings.copy_result.assert_not_awaited()
         assert calls.await_count == 1
 
 

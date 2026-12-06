@@ -247,7 +247,7 @@ async def test_native_visible_insertion_in_disposable_gtk_field():
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         str(Path(__file__).with_name("native_target.py")),
-        env=wayland_env(),
+        env={**wayland_env(), "GTK_A11Y": "none"},
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
@@ -267,8 +267,10 @@ async def test_native_visible_insertion_in_disposable_gtk_field():
         )
         target = await target_at_press(window["address"])
         await target.remember_field()
-        assert await insert("Caelum insertion check — 42.", target)
-        assert await command("wl-paste", "--no-newline") == "Caelum insertion check — 42."
+        assert target.field is None and target.paste_field is None
+        text = "1. Going on a motorcycle ride\n2. Cleaning the bike\n3. Riding back home"
+        assert await insert(text, target, paste_formatted=True)
+        assert await command("wl-paste", "--no-newline") == text
         assert await asyncio.wait_for(process.stdout.readline(), 3) == b"visible-match\n"
     finally:
         if process.returncode is None:

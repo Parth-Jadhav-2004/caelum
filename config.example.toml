@@ -1,6 +1,6 @@
 # ~/.config/caelum/config.toml; credentials belong in environment variables.
 [app]
-backend = "auto" # auto, hyprland, or portable (GNOME/KDE/X11/manual copy)
+backend = "auto" # auto, hyprland, or portable (GNOME/KDE/X11)
 # Omit hotkey for the desktop default: CTRL + SUPER on Windows/Hyprland,
 # SUPER + ALT + V on portal desktops. Uncomment to choose a fixed shortcut.
 # hotkey = "SUPER + ALT + V"

@@ -114,7 +114,7 @@ def test_provider_presets_preserve_other_preferences():
         ),
         ({"state": "error", "error_kind": "microphone"}, "Microphone unavailable", "Settings"),
         ({"state": "saved", "metrics": [{"cleanup_refined": False}]}, "Saved", "refinement was skipped"),
-        ({"state": "copied"}, "Copied", "Paste manually"),
+        ({"state": "copied"}, "Copied", "on the clipboard"),
         ({"state": "success_fallback_local"}, "Done · used this computer", "after an online attempt"),
     ],
 )

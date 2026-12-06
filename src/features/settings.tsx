@@ -553,7 +553,7 @@ export function Settings({
               </p>
               <Row
                 title="Paste formatted dictation"
-                detail="Paste lists and tabbed text into supported apps. Terminal pastes use a single line. Finished dictations always use the clipboard, and clipboard managers may keep a copy."
+                detail="Paste lists and tabbed text into supported apps. Terminal pastes use a single line. Automatic paste uses the clipboard. Clipboard managers may keep a copy."
               >
                 <Switch
                   aria-label="Paste formatted dictation"

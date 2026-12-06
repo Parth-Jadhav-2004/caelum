@@ -4,7 +4,7 @@
 
 - **No microphone or silence:** select the input in Settings → General. Check the desktop input meter and mute switch; reconnect USB/Bluetooth and wait for device discovery. Use the local microphone test before trying transcription. `caelum devices` lists the inputs visible to the app.
 - **Shortcut denied or unavailable:** New setups use **Super+Alt+V** on GNOME, KDE and other portal desktops, or **Ctrl+Super** on native Hyprland. If the portal denies the shortcut, choose **Record** on Home, then **Finish recording**. If you change the shortcut, use **Restart Caelum** in Settings to activate the pending binding.
-- **Pasting the result:** If Caelum shows **Copied**, paste in your editor. You can also copy a saved transcript from History. Clipboard delivery works with history off. Check `wl-copy` on Wayland or `xclip`, `xdotool` and `xprop` on X11 if clipboard delivery fails.
+- **Pasting the result:** Focus the editor before starting dictation. Caelum delivers text there automatically. If delivery fails, Home offers **View transcript**, including when history is off. Check `wl-copy` on Wayland or `xclip`, `xdotool` and `xprop` on X11 if clipboard delivery fails.
 - **No tray icon:** some desktops have no tray watcher. Keep the window open while dictating; reopen Caelum from the app launcher.
 - **Blank window:** quit Caelum, then try `WEBKIT_DISABLE_DMABUF_RENDERER=1 caelum-desktop` for this launch only. See the driver notes below.
 - **Local model unavailable:** choose a compatible downloaded model in Settings → Transcription. On x86-64, local inference needs AVX2 and sufficient available RAM. A model download needs network and disk space; local dictation does not require an online fallback.
