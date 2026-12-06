@@ -24,6 +24,9 @@ STEPS = (
     "Steps:\n\n1. Open settings\n2. Choose audio\n3. Save\n\nThat fixed it for me.",
 )
 PROSE = "I first noticed the problem on Monday."
+POINTS_INTRO = "This draft looks good Like I want to check the examples Like let's say"
+POINTS = "First point is Opening the notes Second is Checking the dates Third is Sending the draft."
+NUMBERED_POINTS = "1. Opening the notes\n2. Checking the dates\n3. Sending the draft"
 
 CONVERSATIONAL_BULLETS = [
     (
@@ -59,6 +62,36 @@ async def test_conversational_bullet_dictation(raw, expected, engine):
         provider = Providers(config, client, credential_resolver=lambda _: "test-key")
         assert await provider.cleanup(raw) == (expected, engine == "online")
     response.assert_not_called()
+
+
+@pytest.mark.parametrize("engine,model", [("local", ""), ("online", "configured"), ("online", "")])
+async def test_numbered_points_after_intro(engine, model):
+    config = Config()
+    config.stt.engine = engine
+    config.cleanup.model = model
+    raw = POINTS_INTRO + " " + POINTS
+    respond = Mock(return_value=httpx.Response(200, json={"choices": [{"message": {"content": raw}}]}))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        provider = Providers(config, client, credential_resolver=lambda _: "test-key")
+        expected = raw if engine == "online" and not model else POINTS_INTRO + "\n\n" + NUMBERED_POINTS
+        assert await provider.cleanup(raw) == (expected, bool(model))
+    respond.assert_not_called()
+
+
+@pytest.mark.parametrize("engine", ["local", "online"])
+async def test_past_tense_points_after_intro(engine):
+    raw = ("Here is the test result. So first point was to check the spacing in bullet points. "
+           "Second was to check the heading and third point was to review the dates.")
+    expected = ("Here is the test result.\n\n1. To check the spacing in bullet points"
+                "\n2. To check the heading\n3. To review the dates")
+    config = Config()
+    config.stt.engine = engine
+    config.cleanup.model = "configured"
+    respond = Mock(return_value=httpx.Response(200, json={"choices": [{"message": {"content": raw}}]}))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        provider = Providers(config, client, credential_resolver=lambda _: "test-key")
+        assert await provider.cleanup(raw) == (expected, engine == "online")
+    respond.assert_not_called()
 
 
 TEN_ITEM_LIST = (
@@ -201,6 +234,30 @@ def test_offline_spoken_list(raw, expected):
 
 
 @pytest.mark.parametrize("raw,expected", [
+    (POINTS, NUMBERED_POINTS),
+    (POINTS.lower(), NUMBERED_POINTS),
+    ("Bullet points: first point was tea, second one was coffee.", "Bullet points:\n\n- Tea\n- Coffee"),
+    ("I think so. The first point was speed. The second was accuracy.",
+     "I think so.\n\n1. Speed\n2. Accuracy"),
+    ("First point is Tea Second is Coffee", "1. Tea\n2. Coffee"),
+    ("The first point is opening the notes. The SECOND is checking the dates. Third is sending the draft.",
+     NUMBERED_POINTS),
+    ("First point: opening the notes, second one is checking the dates, third, sending the draft.",
+     NUMBERED_POINTS),
+    ("First point is. Opening the notes. Second is. Checking the dates. Third is. Sending the draft.",
+     NUMBERED_POINTS),
+    ("I wonder if the first point is true. Let’s say first point is tea second is coffee.",
+     "I wonder if the first point is true. Let’s say\n\n1. Tea\n2. Coffee"),
+    ("I checked the first draft. Here is what changed. The first point is we have a third of the budget. "
+     "And the second point is we can still finish the work on time.",
+     "I checked the first draft. Here is what changed.\n\n1. We have a third of the budget"
+     "\n2. We can still finish the work on time"),
+])
+def test_numbered_point_markers(raw, expected):
+    assert offline_cleanup(raw, {}, "en-US") == expected
+
+
+@pytest.mark.parametrize("raw,expected", [
     ("shopping list first apples second a third of a pound of cheese",
      "Shopping list:\n\n1. Apples\n2. A third of a pound of cheese"),
     ("shopping list first apples second cheese third rice",
@@ -248,6 +305,17 @@ async def test_online_ordinal_limit_lets_the_provider_refine_the_complete_dictat
     "First aid is on the second floor of the third building.",
     "First I wrote a draft, second I revised it, third I sent it.",
     "First place and second place shared a podium.",
+    "The first point is on the second floor of the third building.",
+    "The first point is due on the second of May.",
+    "The first point is that July second is a holiday.",
+    "The first point is due July second, before lunch.",
+    "Let’s say the first point is that July Second is a holiday.",
+    "I wonder if the first point is valid and the second is accurate.",
+    "The first point of contact is the office and the second is the lab.",
+    "The first point is still under discussion.",
+    "First point is tea. Third is coffee.",
+    "The first point was that July second was a holiday.",
+    "We checked whether the first point was true and the second was accurate.",
     "Shopping list: rice and beans.",
 ])
 def test_ambiguous_speech_stays_prose(raw):

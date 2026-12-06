@@ -8,16 +8,20 @@ from gi.repository import GLib, Gtk  # noqa: E402
 Gtk.init()
 loop = GLib.MainLoop()
 window = Gtk.Window(title="Caelum insertion self-test")
-entry = Gtk.Entry()
-entry.set_placeholder_text("Temporary Caelum integration test")
+entry = Gtk.TextView()
+buffer = entry.get_buffer()
+buffer.set_text("[]")
+buffer.place_cursor(buffer.get_iter_at_offset(1))
 window.set_child(entry)
 window.set_default_size(400, 80)
 window.connect("close-request", lambda *_: loop.quit())
-entry.connect(
+buffer.connect(
     "changed",
     lambda widget: (
         print("visible-match", flush=True)
-        if widget.get_text() == "Caelum insertion check — 42."
+        if widget.get_text(*widget.get_bounds(), False) == (
+            "[1. Going on a motorcycle ride\n2. Cleaning the bike\n3. Riding back home]"
+        )
         else None
     ),
 )

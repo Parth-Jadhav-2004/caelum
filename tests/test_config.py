@@ -150,21 +150,19 @@ def test_windows_default_even_without_hyprland(monkeypatch):
     assert Config().app.hotkey == "CTRL + SUPER"
 
 
-def test_auto_copy_defaults_off_and_explicit_preferences_survive_restart(tmp_path):
+@pytest.mark.parametrize("old_value", ["true", "false"])
+def test_retired_clipboard_setting_is_ignored_on_upgrade(tmp_path, old_value):
     from caelum.config import save
 
     path = tmp_path / "config.toml"
-    assert not load(path).desktop.auto_copy
-    path.write_text("[desktop]\nhistory_enabled=false\n")
+    assert not hasattr(load(path).desktop, "auto_copy")
+    path.write_text(f"[desktop]\nauto_copy={old_value}\nhistory_enabled=false\n")
     config = load(path)
-    assert not config.desktop.auto_copy
-    config.desktop.auto_copy = True
+    assert not hasattr(config.desktop, "auto_copy")
+    assert not config.desktop.history_enabled
     save(config, path)
-    assert load(path).desktop.auto_copy
-    config.desktop.auto_copy = False
-    save(config, path)
-    assert not load(path).desktop.auto_copy
-    assert not load(path).desktop.history_enabled
+    assert "auto_copy" not in path.read_text()
+    assert load(path) == config
 
 
 def test_legacy_appearance_loads_with_default_palette(tmp_path):

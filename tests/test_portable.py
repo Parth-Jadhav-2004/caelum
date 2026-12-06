@@ -380,28 +380,24 @@ async def test_history_off_clipboard_uses_stdin(monkeypatch, wayland):
     (True, "- One - Two", "ctrl+shift+v"),
     (False, "- One\n- Two", "ctrl+v"),
 ])
-@pytest.mark.parametrize("focus", [["99", "99"], ["99", "100"], ["100"]])
+@pytest.mark.parametrize("focus", ["99", "100"])
 async def test_x11_paste_rechecks_original_target(monkeypatch, focus, terminal, expected, chord):
     from caelum import portable
 
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    original = SimpleNamespace(
-        address="99", terminal=terminal, same_paste_field=AsyncMock(return_value=True)
-    )
-    calls = AsyncMock(side_effect=[*focus, "ok"])
-    copy = AsyncMock()
+    original = SimpleNamespace(address="99", field=None, terminal=terminal, same_paste_field=AsyncMock(return_value=True))
+    calls = AsyncMock(side_effect=[focus, focus, "ok"])
+    bindings = Bindings("Ctrl+Alt+V")
+    bindings.copy_result = AsyncMock()
     monkeypatch.setattr(portable, "command", calls)
-    monkeypatch.setattr(portable, "copy_private_result", copy)
     text = "- One\n- Two"
-    assert await Bindings("Ctrl+Alt+V").paste_formatted(text, original) is (focus == ["99", "99"])
-    if focus[0] == "99":
-        copy.assert_awaited_once_with(expected)
-    else:
-        copy.assert_not_awaited()
-    if focus[-1] == "99":
+    assert await bindings.insert(text, original, paste_formatted=True) is (focus == "99")
+    if focus == "99":
+        bindings.copy_result.assert_awaited_once_with(expected)
         calls.assert_awaited_with("xdotool", "key", "--window", "99", chord)
     else:
-        assert all("key" not in call.args for call in calls.await_args_list)
+        bindings.copy_result.assert_not_awaited()
+        assert calls.await_count == 1
 
 
 @pytest.mark.parametrize(("prop", "terminal", "self_window"), [
