@@ -19,7 +19,7 @@ PRIVACY = (
     "on this computer and uses offline cleanup. In Online mode, when refinement is on, text is sent "
     "to your refinement provider. Regular dictations save final text in local history when "
     "Save dictation history is on (disable it in Settings → Privacy & data) "
-    "and may use the clipboard. After consent, practice records up to 15 seconds. On Hyprland, "
+    "and copy the finished transcript to your clipboard. After consent, practice records up to 15 seconds. On Hyprland, "
     "the result is inserted into the setup box through the clipboard; clipboard managers may keep it. "
     "Elsewhere, the result is only shown in setup. "
     "History is not encrypted by Caelum. Exports and clipboard managers keep independent copies. "

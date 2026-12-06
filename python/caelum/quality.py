@@ -135,13 +135,13 @@ _ORDINAL = re.compile(
     + r"(?=[\s,:;.]|$)(?:[,:;.](?=\s|$))?[ \t]*", re.I,
 )
 _BULLET_POINTS = re.compile(r"\bbullet points\b", re.I)
-_BULLET_CUE = re.compile(
+_POINT_CUE = re.compile(
     r"(?<![^\s,;:.])(?:(?:and|then)\s+)?(?:the\s+)?" + _ORDINAL_WORD
-    + r"(?=[\s,:;.]|$)(?:\s+(?:point(?=\s+is\b|[,;:])"
-    r"|one(?=[,;:]?\s+(?:is|I|we|you|the first point)\b)))?"
-    r"(?:\s+is\b)?(?:[,:;.](?=\s|$))?[ \t]*", re.I,
+    + r"(?=[\s,:;.]|$)(?:\s+(?:(?P<point>point)(?=\s+(?:is|was)\b|[,;:]|\.(?=\s|$))"
+    r"|one(?=[,;:]?\s+(?:is|was|I|we|you|the first point)\b)))?"
+    r"(?:\s+(?P<link>is|was)\b)?(?:[,:;.](?=\s|$))?[ \t]*", re.I,
 )
-_BULLET_LEAD_IN = re.compile(r"\b(?:so(?:[, ]+let['’]s say)?|let['’]s say)[, ]*$", re.I)
+_LIST_LEAD_IN = re.compile(r"\b(?:so(?:[, ]+let['’]s say)?|let['’]s say)[, ]*$", re.I)
 # ASR may capitalize a new sentence without supplying the preceding period.
 _BULLET_CLOSING = re.compile(
     r"(?<=[.!?])\s+(?=(?i:so|that['’]s all|that is all)\b)|\s+(?=So (?:this|that)\b)"
@@ -150,6 +150,7 @@ _FIRST_UNSUPPORTED_ORDINAL = re.compile(
     r"(?<![^\s,;:.])(?:eleventh|11th)(?=[\s,:;.]|$)", re.I,
 )
 _FRACTION = re.compile(r"\b(?:an?|one)\s+(\w+)(?=\s+of\b)", re.I)
+_MONTHS = frozenset("january february march april may june july august september october november december".split())
 _LITERAL_ORDINAL_ITEM = re.compile(
     r"(?:aid|thing|guess|hand|place|grade|quarter|degree|time|avenue)\b", re.I,
 )
@@ -158,6 +159,22 @@ _PURCHASE = re.compile(r"^(?:I would like to|I['’]d like to|I want to) buy\s+"
 
 def _item_case(item):
     return item[0].upper() + item[1:] if re.match(r"[a-z]+(?:\s|$)", item) else item
+
+
+def _first_numbered_point(body, heading):
+    if "point" not in body.lower():
+        return None
+    previous = 0
+    for cue in _POINT_CUE.finditer(body):
+        if cue["point"] and _ORDINAL_VALUE[cue[1].lower()] == 1:
+            if cue.start() == 0:
+                return 0
+            # Separate an introduction from "I wonder if the first point is true".
+            before = body[previous:cue.start()].rstrip()
+            if not heading and before and (before[-1] in ".,:;!?" or _LIST_LEAD_IN.search(before)):
+                return cue.start()
+        previous = cue.end(1)
+    return None
 
 
 def format_spoken_list(text, language=""):
@@ -182,10 +199,10 @@ def format_spoken_list(text, language=""):
     title = heading["title"].capitalize() if heading else ""
     bullet_list = False
     if not heading and (mention := _BULLET_POINTS.search(text)):
-        first = _BULLET_CUE.search(text, mention.end())
+        first = _POINT_CUE.search(text, mention.end())
         if first and _ORDINAL_VALUE[first[1].lower()] == 1:
             intro = text[:first.start()].rstrip()
-            lead_in = _BULLET_LEAD_IN.search(intro)
+            lead_in = _LIST_LEAD_IN.search(intro)
             # A mention within ordinary prose ("bullet points in the first draft")
             # is not a list introduction. Require a pause or a spoken transition.
             if intro[mention.end():].strip(" ,:;.") and not lead_in and intro[-1] not in ",:;.":
@@ -193,6 +210,12 @@ def format_spoken_list(text, language=""):
             title = (intro[:lead_in.start()] if lead_in else intro).rstrip(" ,:;.")
             body = text[first.start():]
             bullet_list = True
+    intro = ""
+    point_list = False
+    if not bullet_list and (start := _first_numbered_point(body, heading)) is not None:
+        intro = body[:start].rstrip()
+        body = body[start:]
+        point_list = True
     shopping = title.lower() in ("shopping list", "grocery list")
     # A shopping heading, two comma pauses and a final conjunction distinguish
     # a series of standalone items from a product like "rice and beans".
@@ -203,7 +226,7 @@ def format_spoken_list(text, language=""):
         return title + ":\n\n" + "\n".join("- " + _item_case(item) for item in items)
     # In “a third of”, the ordinal belongs to the item, even if it is next in sequence.
     fraction_words = {m.start(1) for m in _FRACTION.finditer(body)}
-    marker = _BULLET_CUE if bullet_list else _ORDINAL
+    marker = _POINT_CUE if bullet_list or point_list else _ORDINAL
     cues = [cue for cue in marker.finditer(body) if cue.start(1) not in fraction_words]
     if not cues or cues[0].start() != 0:
         return text
@@ -211,7 +234,7 @@ def format_spoken_list(text, language=""):
     if (bullet_list and len(cues) > 1 and cues[0].end() == cues[1].start()
             and _ORDINAL_VALUE[cues[1][1].lower()] == 1):
         cues = cues[1:]
-    if (len(cues) < (2 if title else 3)
+    if (len(cues) < (2 if title or point_list else 3)
             or any(_ORDINAL_VALUE[cue[1].lower()] != i for i, cue in enumerate(cues, 1))):
         return text
     # Keep the full transcript when a consecutive list runs past the supported ordinals.
@@ -223,6 +246,16 @@ def format_spoken_list(text, language=""):
     items = []
     closing = ""
     for i, cue in enumerate(cues):
+        if point_list and i and not cue["point"]:
+            before = body[:cue.start()].rstrip()
+            if before.rsplit(None, 1)[-1].lower() in _MONTHS:
+                return text  # "July second is a holiday" is a date.
+            # A bare ordinal may name a floor. In the absence of a written
+            # pause, require a linking verb and independent evidence of an item boundary.
+            if before[-1] not in ".,:;!?" and not (cue["link"] and (
+                len(cues) >= 3 or cue[0][0].isupper() or _LIST_LEAD_IN.search(intro)
+            )):
+                return text
         stop = cues[i + 1].start() if i + 1 < len(cues) else len(body)
         item = body[cue.end():stop].strip()
         if bullet_list and i == len(cues) - 1 and (boundary := _BULLET_CLOSING.search(item)):
@@ -233,7 +266,7 @@ def format_spoken_list(text, language=""):
             item = _PURCHASE.sub("", item)
         if _LITERAL_ORDINAL_ITEM.match(item):
             return text  # E.g. “first aid” or “third degree” may be literal content.
-        if not title and (len(item.split()) > 6 or re.match(
+        if not title and not point_list and (len(item.split()) > 6 or re.match(
             r"(?:I|we|you|he|she|it|they|is|was|are|were)\b", item, re.I,
         )):
             return text
@@ -242,7 +275,10 @@ def format_spoken_list(text, language=""):
             return text
         prefix = "- " if bullet_list else f"{i + 1}. "
         items.append(prefix + _item_case(item))
-    return (title + ":\n\n" if title else "") + "\n".join(items) + closing
+    # A sentence-initial "So" introduces the points; keep a complete phrase like "I think so".
+    intro = re.sub(r"(?:^|(?<=[.!?])\s+)so[, ]*$", "", intro, flags=re.I)
+    opening = intro + "\n\n" if intro else (title + ":\n\n" if title else "")
+    return opening + "\n".join(items) + closing
 
 
 def _list_preserves_words(raw, lines):
@@ -281,7 +317,7 @@ def _list_preserves_words(raw, lines):
                 cues.update(_NUMBER_CUES.get(number, ()))
             elif bullet_position and pos < len(starts):
                 # Match the source punctuation so "first-class" stays literal.
-                spoken = _BULLET_CUE.match(source, starts[pos])
+                spoken = _POINT_CUE.match(source, starts[pos])
                 if (spoken and _ORDINAL_VALUE[spoken[1]] == bullet_position
                         and not _LITERAL_ORDINAL_ITEM.match(source, spoken.end())):
                     ordinal_skip = len(re.findall(r"\w+", spoken[0]))
