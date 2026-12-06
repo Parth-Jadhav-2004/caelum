@@ -235,7 +235,7 @@ class Backend:
         title, detail = service_presentation(value if value["running"] else None)
         selected = self.switching_model or self.pending_model or config.stt.local_model
         progress = self.models.states.get(selected, {})
-        if value.get("state") in ("hidden", "success", "unrefined", "saved", "copied", "no_speech", "empty_result"):
+        if value.get("state") in ("hidden", "success", "unrefined", "saved", "copied", "ready_to_copy", "no_speech", "empty_result"):
             if self.switching_model:
                 title, detail = "Loading speech model", get_model(selected)["label"]
             elif progress.get("state") in ("queued", "downloading", "stalled", "verifying", "installing", "failed"):
@@ -598,12 +598,15 @@ class Backend:
                 target = None
                 if method == "practice" and params.get("insert") is True:
                     from .portable import backend_name
-                    if backend_name(config) == "hyprland" and config.desktop.auto_copy:
+                    if backend_name(config) == "hyprland":
                         from .linux import target_at_press
                         target = await target_at_press()
                         # Setup only inserts into the desktop window that owns this sidecar.
                         # If focus changed before capture began, return text to the UI instead.
-                        if target.pid != os.getppid():
+                        if target.pid == os.getppid():
+                            target.self_window = False  # Practice explicitly targets its own text box.
+                            await target.remember_field()
+                        else:
                             target = None
                 pcm = await asyncio.to_thread(
                     record_sample,

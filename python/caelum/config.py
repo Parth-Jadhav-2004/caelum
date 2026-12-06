@@ -74,7 +74,6 @@ class Cleanup:
 @dataclass
 class Desktop:
     history_enabled: bool = True
-    auto_copy: bool = False
     paste_formatted: bool = True
     check_updates: bool = True
     update_channel: str = "stable"
@@ -343,6 +342,8 @@ def _parse(text):
             values.pop("reduced_motion", None)  # Retired application preference.
             if "hotkey" not in values:
                 values["hotkey"] = default_hotkey(values.get("backend", "auto"))
+        if section == "desktop":
+            values.pop("auto_copy", None)  # Clipboard delivery is automatic.
         if section == "stt":
             # Ignore retired preview settings when upgrading; never execute them.
             for retired in ("local_binary", "local_model_path"):

@@ -41,7 +41,6 @@ export interface CleanupConfig {
 }
 export interface DesktopConfig {
   history_enabled: boolean
-  auto_copy: boolean
   paste_formatted: boolean
   check_updates: boolean
   update_channel: string

@@ -206,8 +206,6 @@ def service_presentation(status):
                     "Audio is sent to your provider.")
     if state == "error":
         if status.get("pending_audio"):
-            if status.get("error_kind") == "clipboard":
-                return "Awaiting retry", "Choose Retry to copy the finished text, then paste it in your app."
             guidance = {
                 "invalid_key": "Replace the key in Settings → Transcription → Manage keys, then retry.",
                 "missing_key": "Add the key in Settings → Transcription → Manage keys, then retry.",
@@ -255,7 +253,7 @@ def service_presentation(status):
             "Done · unrefined",
             "Transcription was sent to the original application.",
         ),
-        "copied": ("Copied", "Paste manually in the intended application."),
+        "copied": ("Copied", "The transcript is on the clipboard."),
         "ready_to_copy": ("Text wasn’t inserted", "The original input couldn’t accept the text. You can view the transcript on Home."),
         "saved": ("Saved", "Use Copy text below, then paste into your chosen app."),
         "empty_result": ("Nothing to insert", "Cleanup removed all the dictated text."),

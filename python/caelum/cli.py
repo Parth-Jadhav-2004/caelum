@@ -314,7 +314,7 @@ def main():
                             "refining",
                             "success",
                             "error",
-                            "copied",
+                            "ready_to_copy",
                             "no_speech",
                             "hidden",
                         )

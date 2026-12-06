@@ -51,7 +51,7 @@ LABELS = {
     "error": "Try again",
     "no_speech": "No speech",
     "empty_result": "Nothing to insert",
-    "copied": "Copied: paste with Ctrl V",
+    "copied": "Copied",
     "ready_to_copy": "Not inserted",
     "cancelled": "Cancelled",
 }
@@ -370,7 +370,7 @@ def run(high_contrast=False):
         elif (
             not win.get_visible()
             and previous == message["state"]
-            and previous in ("success", "unrefined", "error", "copied", "no_speech", "empty_result", "cancelled")
+            and previous in ("success", "unrefined", "error", "copied", "ready_to_copy", "no_speech", "empty_result", "cancelled")
         ):
             return
         state.update(message)
