@@ -4,7 +4,7 @@ Release notes, newest first.
 
 ## 0.5.7
 
-- Local dictation and online refinement keep the introduction and put spoken points such as “first point is … second is … third is …” on separate numbered lines.
+- Local dictation and online refinement keep the introduction and put spoken points such as “first point is … second is … third is …” on separate numbered lines. Past-tense cues such as “first point was” and “second was” also work.
 - Finished dictations are copied to the clipboard automatically, including on upgraded profiles. Supported fields receive each sentence in one insertion or paste.
 - The recording pill responds to microphone input. Desktop screens and controls update immediately, and the app no longer has a Reduce motion switch.
 - Formatted dictation can paste into the original browser or terminal input on native Hyprland, X11 and Windows. Recognized terminals receive a single line. Turn off **Paste formatted dictation** in Privacy & data to disable formatted pasting.

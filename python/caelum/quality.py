@@ -137,9 +137,9 @@ _ORDINAL = re.compile(
 _BULLET_POINTS = re.compile(r"\bbullet points\b", re.I)
 _POINT_CUE = re.compile(
     r"(?<![^\s,;:.])(?:(?:and|then)\s+)?(?:the\s+)?" + _ORDINAL_WORD
-    + r"(?=[\s,:;.]|$)(?:\s+(?:(?P<point>point)(?=\s+is\b|[,;:]|\.(?=\s|$))"
-    r"|one(?=[,;:]?\s+(?:is|I|we|you|the first point)\b)))?"
-    r"(?:\s+(?P<link>is)\b)?(?:[,:;.](?=\s|$))?[ \t]*", re.I,
+    + r"(?=[\s,:;.]|$)(?:\s+(?:(?P<point>point)(?=\s+(?:is|was)\b|[,;:]|\.(?=\s|$))"
+    r"|one(?=[,;:]?\s+(?:is|was|I|we|you|the first point)\b)))?"
+    r"(?:\s+(?P<link>is|was)\b)?(?:[,:;.](?=\s|$))?[ \t]*", re.I,
 )
 _LIST_LEAD_IN = re.compile(r"\b(?:so(?:[, ]+let['’]s say)?|let['’]s say)[, ]*$", re.I)
 # ASR may capitalize a new sentence without supplying the preceding period.
@@ -251,7 +251,7 @@ def format_spoken_list(text, language=""):
             if before.rsplit(None, 1)[-1].lower() in _MONTHS:
                 return text  # "July second is a holiday" is a date.
             # A bare ordinal may name a floor. In the absence of a written
-            # pause, require "is" and independent evidence of an item boundary.
+            # pause, require a linking verb and independent evidence of an item boundary.
             if before[-1] not in ".,:;!?" and not (cue["link"] and (
                 len(cues) >= 3 or cue[0][0].isupper() or _LIST_LEAD_IN.search(intro)
             )):
@@ -275,6 +275,8 @@ def format_spoken_list(text, language=""):
             return text
         prefix = "- " if bullet_list else f"{i + 1}. "
         items.append(prefix + _item_case(item))
+    # A sentence-initial "So" introduces the points; keep a complete phrase like "I think so".
+    intro = re.sub(r"(?:^|(?<=[.!?])\s+)so[, ]*$", "", intro, flags=re.I)
     opening = intro + "\n\n" if intro else (title + ":\n\n" if title else "")
     return opening + "\n".join(items) + closing
 
