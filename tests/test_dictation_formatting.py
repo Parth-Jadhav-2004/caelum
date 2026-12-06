@@ -78,6 +78,22 @@ async def test_numbered_points_after_intro(engine, model):
     respond.assert_not_called()
 
 
+@pytest.mark.parametrize("engine", ["local", "online"])
+async def test_past_tense_points_after_intro(engine):
+    raw = ("Here is the test result. So first point was to check the spacing in bullet points. "
+           "Second was to check the heading and third point was to review the dates.")
+    expected = ("Here is the test result.\n\n1. To check the spacing in bullet points"
+                "\n2. To check the heading\n3. To review the dates")
+    config = Config()
+    config.stt.engine = engine
+    config.cleanup.model = "configured"
+    respond = Mock(return_value=httpx.Response(200, json={"choices": [{"message": {"content": raw}}]}))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        provider = Providers(config, client, credential_resolver=lambda _: "test-key")
+        assert await provider.cleanup(raw) == (expected, engine == "online")
+    respond.assert_not_called()
+
+
 TEN_ITEM_LIST = (
     "shopping list first cheese second apples third onions fourth oil fifth flour "
     "sixth milk seventh eggs eighth salt ninth bread tenth rice"
@@ -220,6 +236,9 @@ def test_offline_spoken_list(raw, expected):
 @pytest.mark.parametrize("raw,expected", [
     (POINTS, NUMBERED_POINTS),
     (POINTS.lower(), NUMBERED_POINTS),
+    ("Bullet points: first point was tea, second one was coffee.", "Bullet points:\n\n- Tea\n- Coffee"),
+    ("I think so. The first point was speed. The second was accuracy.",
+     "I think so.\n\n1. Speed\n2. Accuracy"),
     ("First point is Tea Second is Coffee", "1. Tea\n2. Coffee"),
     ("The first point is opening the notes. The SECOND is checking the dates. Third is sending the draft.",
      NUMBERED_POINTS),
@@ -295,6 +314,8 @@ async def test_online_ordinal_limit_lets_the_provider_refine_the_complete_dictat
     "The first point of contact is the office and the second is the lab.",
     "The first point is still under discussion.",
     "First point is tea. Third is coffee.",
+    "The first point was that July second was a holiday.",
+    "We checked whether the first point was true and the second was accurate.",
     "Shopping list: rice and beans.",
 ])
 def test_ambiguous_speech_stays_prose(raw):
