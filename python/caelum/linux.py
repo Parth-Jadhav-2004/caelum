@@ -155,23 +155,22 @@ async def notify(message, actions=False):
 
 
 async def insert(text, target, *, auto_copy=True, paste_formatted=None):
-    if paste_formatted:
-        from .field_input import insert_field
-
-        if not await same_window(target) or not await target.same_paste_field():
-            if auto_copy:
-                from .portable import copy_private_result
-
-                await copy_private_result(text)
-            return False
-        if not auto_copy and target.field and await insert_field(text, target.field):
-            return True
-    elif paste_formatted is False and auto_copy:
+    if paste_formatted is False and auto_copy:
         from .field_input import insert_field
         from .portable import copy_private_result
 
-        await copy_private_result(text)
-        return bool(target.field and await same_window(target) and await insert_field(text, target.field))
+        if not target.field or not await same_window(target) or not await insert_field(text, target.field):
+            return False
+        with suppress(OSError, RuntimeError, TimeoutError):
+            await copy_private_result(text)
+        return True
+    if paste_formatted and not auto_copy:
+        from .field_input import insert_field
+
+        if not await same_window(target) or not await target.same_paste_field():
+            return False
+        if target.field and await insert_field(text, target.field):
+            return True
     elif not auto_copy:
         from .field_input import insert_field, probe_focused_field
         from .wayland_input import type_text
@@ -193,23 +192,20 @@ async def insert(text, target, *, auto_copy=True, paste_formatted=None):
     if target.terminal:
         safe_text = terminal_paste_text(text)
         if safe_text is None:
-            if auto_copy:
-                from .portable import copy_private_result
-
-                await copy_private_result(text)
             return False
         text = safe_text
-    await command("wl-copy", "--type", "text/plain;charset=utf-8", data=text.encode(), capture_output=False)
-    if not await target.same_paste_field(allow_unidentified=paste_formatted is None):
-        return False
-    current = await hypr_json("activewindow")
-    if (
-        not target.address
-        or current.get("address") != target.address
-        or current.get("pid") != target.pid
-    ):
-        return False
     if not re.fullmatch(r"0x[0-9a-fA-F]+", target.address):
+        return False
+
+    async def still_focused():
+        # Some Wayland editors expose only their compositor window. Use the same
+        # addressed paste for a list as for a sentence when neither probe sees a widget.
+        return await target.same_paste_field(allow_unidentified=auto_copy) and await same_window(target)
+
+    if not await still_focused():
+        return False
+    await command("wl-copy", "--type", "text/plain;charset=utf-8", data=text.encode(), capture_output=False)
+    if not await still_focused():
         return False
     # Addressed dispatch prevents a focus race from pasting into a different app.
     mods, key = ("CTRL SHIFT" if target.terminal else "CTRL"), "V"

@@ -82,8 +82,8 @@ async def test_record_transcribe_cleanup_save_search_export_delete(tmp_path, mon
         assert core.state == "listening"
         await core.handle("stop")
         await core.work
-        assert core.state == "copied"
-        bindings.copy_result.assert_awaited_once_with("A little less typing.")
+        assert core.state == "ready_to_copy"
+        bindings.copy_result.assert_not_awaited()
         assert core.pcm is None
         assert len(calls) == 2
         entries = history.read("less typing")

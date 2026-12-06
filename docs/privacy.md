@@ -14,9 +14,9 @@ On this computer, a downloaded model transcribes speech locally without credenti
 
 **Remember this correction** requests a finished transcript from the unlocked recording service or uses a selected History entry. Home status events carry only the finished session ID. The editor previews matches locally and saves the confirmed phrase and spelling to settings, including when history is off. Speech and refinement requests exclude saved replacement rules. Vocabulary entries are separate and can be sent to the speech provider.
 
-Caelum copies finished dictations to the system clipboard, including when history is off. This replaces the previous clipboard contents. If the original field loses focus, you can paste the result manually. Windows asks you to retry if another app changed the clipboard during recording.
+Automatic pasting replaces the system clipboard, including when history is off. If delivery fails, Caelum keeps the finished transcript available on Home until the next recording or cancellation. A focus change during paste preparation can leave the prepared text on the clipboard.
 
-**Paste formatted dictation** controls whether Caelum can send a paste shortcut for lists and tabbed text. Recognized terminals receive a single line with submission separators replaced by spaces. Other editors keep the original formatting. Turning off formatted paste still leaves the transcript available on the clipboard.
+**Paste formatted dictation** controls whether Caelum can send a paste shortcut for lists and tabbed text. Recognized terminals receive a single line with submission separators replaced by spaces. Other editors keep the original formatting. With formatted paste off, supported controls can still receive lists through direct text insertion.
 
 **Desktop clipboard managers, including Omarchy's clipboard manager, may retain copied text independently of Caelum.** Caelum does not disable or clear the user's clipboard manager.
 

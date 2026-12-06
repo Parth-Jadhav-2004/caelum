@@ -9,7 +9,7 @@ import pytest
 from caelum.linux import Bindings, control_command, insert, shortcut_keys
 
 
-async def test_focus_change_copies_without_paste(monkeypatch):
+async def test_focus_change_preserves_clipboard_without_paste(monkeypatch):
     command = AsyncMock(return_value="ok")
     monkeypatch.setattr("caelum.linux.command", command)
     monkeypatch.setattr(
@@ -17,8 +17,7 @@ async def test_focus_change_copies_without_paste(monkeypatch):
     )
     target = SimpleNamespace(address="0xabc", pid=1, terminal=False, same_paste_field=AsyncMock(return_value=True))
     assert await insert("words", target) is False
-    assert command.await_count == 1
-    assert command.call_args.args[0] == "wl-copy"
+    command.assert_not_awaited()
 
 
 @pytest.mark.parametrize(("terminal", "expected", "mods"), [
@@ -49,7 +48,7 @@ async def test_pid_change_rejects_reused_window_address(monkeypatch):
         "caelum.linux.hypr_json", AsyncMock(return_value={"address": "0xabc", "pid": 2})
     )
     assert not await insert("words", SimpleNamespace(address="0xabc", pid=1, terminal=False, same_paste_field=AsyncMock(return_value=True)))
-    assert command.await_count == 1
+    command.assert_not_awaited()
 
 
 def test_modifier_only_shortcut_covers_both_orders_and_sides():
@@ -148,7 +147,7 @@ async def test_formatted_paste_disabled_with_automatic_copy(monkeypatch):
     target = linux.Target("0xabc", 42, 0, "", terminal=True)
     text = "- First\n- Second"
     assert not await insert(text, target, auto_copy=True, paste_formatted=False)
-    clipboard.assert_awaited_once_with(text)
+    clipboard.assert_not_awaited()
     keyboard.assert_not_awaited()
 
 
@@ -175,3 +174,19 @@ def test_terminal_paste_text_flattens_separators_and_rejects_controls(text, expe
     from caelum.keyboard_text import terminal_paste_text
 
     assert terminal_paste_text(text) == expected
+
+
+async def test_focus_changes_while_clipboard_is_prepared(monkeypatch):
+    from caelum import linux
+    from caelum.field_input import FieldProbe
+
+    target = linux.Target("0xabc", 42, 0, "")
+    focus = AsyncMock(side_effect=[{"address": target.address, "pid": target.pid}, {"address": "0xdef", "pid": 43}])
+    monkeypatch.setattr(linux, "hypr_json", focus)
+    monkeypatch.setattr("caelum.field_input.probe_focused_field", AsyncMock(return_value=FieldProbe()))
+    command = AsyncMock()
+    monkeypatch.setattr(linux, "command", command)
+
+    assert not await insert("1. One\n2. Two", target, paste_formatted=True)
+    command.assert_awaited_once()
+    assert command.await_args.args[0] == "wl-copy"

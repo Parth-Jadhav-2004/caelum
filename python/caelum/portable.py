@@ -1,6 +1,6 @@
 """Desktop-neutral Linux recording with the optional GlobalShortcuts portal.
 
-Delivery copies the result and targets the original editable accessibility object when available.
+Delivery targets the original editable accessibility object when available.
 """
 
 import asyncio
@@ -103,14 +103,21 @@ class Bindings:
 
         can_paste = paste_formatted is not False and target.address and not os.environ.get("WAYLAND_DISPLAY")
         paste_text = terminal_paste_text(text) if can_paste and target.terminal else text
-        await self.copy_result(text if paste_text is None else paste_text)
         if await insert_field(text, target.field):
+            with suppress(OSError, RuntimeError, TimeoutError):
+                await self.copy_result(text)
             return True
         if not can_paste or paste_text is None:
             return False
         # Address the X11 window captured at shortcut press.
+        async def still_focused():
+            return await target.same_paste_field() and await command("xdotool", "getwindowfocus") == target.address
+
         try:
-            if not await target.same_paste_field() or await command("xdotool", "getwindowfocus") != target.address:
+            if not await still_focused():
+                return False
+            await self.copy_result(paste_text)
+            if not await still_focused():
                 return False
             chord = "ctrl+shift+v" if target.terminal else "ctrl+v"
             await command("xdotool", "key", "--window", target.address, chord)

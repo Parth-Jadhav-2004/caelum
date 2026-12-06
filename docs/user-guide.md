@@ -4,7 +4,7 @@
 2. Select your microphone and run the local mic test. Set your shortcut and try **Practice**. Online practice asks before uploading audio.
 3. Click in your editor, browser input or terminal prompt. Hold the configured shortcut, dictate, then release it. Keep the same field focused until your words appear. In toggle mode, press the shortcut again to finish.
 
-Caelum copies the finished transcript to your clipboard and inserts it into the original field when supported. If you see **Copied**, paste it where you want it. Lists keep their layout in editors. Automatic terminal pastes use one line. **Settings → Privacy & data → Paste formatted dictation** controls automatic pasting of lists and tabbed text.
+Focus the input before starting dictation. Caelum inserts the finished text there automatically. If delivery fails, **View transcript** on Home shows the result. Lists keep their layout in editors. Automatic terminal pastes use one line. **Settings → Privacy & data → Paste formatted dictation** controls automatic pasting of lists and tabbed text.
 
 The **Record** and **Finish recording** controls on Home also work without a shortcut. Starting from Home does not identify a field in another app. If delivery fails, open **View transcript** before recording again. History keeps a copy when saving is enabled.
 

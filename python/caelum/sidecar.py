@@ -235,7 +235,7 @@ class Backend:
         title, detail = service_presentation(value if value["running"] else None)
         selected = self.switching_model or self.pending_model or config.stt.local_model
         progress = self.models.states.get(selected, {})
-        if value.get("state") in ("hidden", "success", "unrefined", "saved", "copied", "no_speech", "empty_result"):
+        if value.get("state") in ("hidden", "success", "unrefined", "saved", "copied", "ready_to_copy", "no_speech", "empty_result"):
             if self.switching_model:
                 title, detail = "Loading speech model", get_model(selected)["label"]
             elif progress.get("state") in ("queued", "downloading", "stalled", "verifying", "installing", "failed"):

@@ -140,7 +140,8 @@ async def test_hyprland_respects_atspi_refusal_password_and_self_window(monkeypa
     typed.assert_not_awaited()
 
 
-async def test_probe_focused_field_detects_active_password_field(monkeypatch):
+@pytest.mark.parametrize("role, editable", [(fi.PASSWORD_TEXT, True), (61, False)])
+async def test_probe_blocks_password_and_noneditable_widgets(monkeypatch, role, editable):
     @asynccontextmanager
     async def connection():
         yield object()
@@ -155,7 +156,7 @@ async def test_probe_focused_field_detects_active_password_field(monkeypatch):
         if member == "GetItems":
             return [[
                 [(":1.9", "/win"), (":1.9", "/app"), (":1.9", "/app"), 0, 0, [fi.ACCESSIBLE], "", 23, "", [1 << fi.ACTIVE, 0]],
-                [(":1.9", "/pw"), (":1.9", "/app"), (":1.9", "/win"), 0, 0, [fi.ACCESSIBLE, fi.EDITABLE], "", fi.PASSWORD_TEXT, "", [(1 << fi.FOCUSED) | (1 << fi.EDITABLE_STATE), 0]],
+                [(":1.9", "/pw"), (":1.9", "/app"), (":1.9", "/win"), 0, 0, [fi.ACCESSIBLE, fi.EDITABLE], "", role, "", [(1 << fi.FOCUSED) | (int(editable) << fi.EDITABLE_STATE), 0]],
             ]]
         raise AssertionError(f"unexpected call: {member}")
 
@@ -263,3 +264,28 @@ async def test_hyprland_list_uses_one_paste_into_the_original_field(monkeypatch,
         assert all('mods="CTRL",key="V"' in call.args[-1] for call in command.await_args_list[1:])
     else:
         command.assert_not_awaited()
+
+
+async def test_numbered_points_reach_original_hyprland_window_without_atspi(monkeypatch, deliver_correction):
+    from types import SimpleNamespace
+
+    from caelum import linux
+
+    target = linux.Target("0xabc", 42, 0, "")
+    monkeypatch.setattr(fi, "probe_focused_field", AsyncMock(return_value=fi.FieldProbe()))
+    monkeypatch.setattr(linux, "hypr_json", AsyncMock(return_value={"address": target.address, "pid": target.pid}))
+    command = AsyncMock(return_value="ok")
+    monkeypatch.setattr(linux, "command", command)
+    await target.remember_field()
+
+    result = await deliver_correction(
+        "First point is going on a motorcycle ride Second is cleaning the bike Third is riding home.",
+        target, SimpleNamespace(), engine="local",
+    )
+
+    assert result == "inserted"
+    copy, down, up = command.await_args_list
+    assert copy.kwargs["data"].decode().splitlines() == [
+        "1. Going on a motorcycle ride", "2. Cleaning the bike", "3. Riding home",
+    ]
+    assert all("address:0xabc" in call.args[-1] for call in (down, up))
