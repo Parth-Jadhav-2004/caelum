@@ -94,11 +94,11 @@ async def desktop_delivery():
             assert win32gui.GetWindowText(edit) == "Unicode: café"
             original = await binding.target()
         with patch("caelum.windows_desktop.focused_target", return_value=None):
-            assert not await binding.insert("manual paste", original)
+            assert not await binding.insert("Changed focus", original)
             assert win32gui.GetWindowText(edit) == "Unicode: café"
             win32clipboard.OpenClipboard(hud.window)
             try:
-                assert win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT) == "manual paste"
+                assert win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT) == "Unicode: café"
             finally:
                 win32clipboard.CloseClipboard()
         focus = win32gui.GetForegroundWindow()

@@ -12,13 +12,13 @@ from caelum.config import Config, save
 from caelum.history import History
 from caelum.linux import Target
 from caelum.orchestrator import Orchestrator
+from caelum.portable import Bindings
 from caelum.providers import Providers
 
 
 async def test_record_transcribe_cleanup_save_search_export_delete(tmp_path, monkeypatch):
     config = Config()
     config.app.backend = "portable"
-    config.desktop.auto_copy = True  # Exercise the existing portable save/copy workflow.
     config.cleanup.model = "openai/gpt-oss-20b"
     path = tmp_path / "settings.toml"
     save(config, path)
@@ -61,12 +61,11 @@ async def test_record_transcribe_cleanup_save_search_export_delete(tmp_path, mon
 
     monkeypatch.setattr("caelum.orchestrator.Capture", Capture)
     monkeypatch.setattr("caelum.orchestrator.notify", AsyncMock())
-    bindings = SimpleNamespace(
-        save_only=True,
-        active=AsyncMock(),
-        locked=AsyncMock(return_value=False),
-        target=AsyncMock(return_value=Target("", -1, -1, "")),
-    )
+    bindings = Bindings("CTRL + ALT + V")
+    bindings.active = AsyncMock()
+    bindings.locked = AsyncMock(return_value=False)
+    bindings.target = AsyncMock(return_value=Target("", -1, -1, ""))
+    bindings.copy_result = AsyncMock()
     hud = SimpleNamespace(emit=AsyncMock())
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         provider = Providers(config, client, credential_resolver=lambda name: "test-only")
@@ -83,7 +82,8 @@ async def test_record_transcribe_cleanup_save_search_export_delete(tmp_path, mon
         assert core.state == "listening"
         await core.handle("stop")
         await core.work
-        assert core.state == "saved"
+        assert core.state == "ready_to_copy"
+        bindings.copy_result.assert_not_awaited()
         assert core.pcm is None
         assert len(calls) == 2
         entries = history.read("less typing")
