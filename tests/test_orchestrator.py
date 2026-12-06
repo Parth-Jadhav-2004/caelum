@@ -5,8 +5,9 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from caelum.config import Config
+from caelum.history import History
 from caelum.orchestrator import Orchestrator
-from caelum.providers import ProviderError
+from caelum.providers import ProviderError, Providers, Transcript
 
 
 class HUD:
@@ -58,6 +59,33 @@ async def test_completion_hook_runs_only_after_insertion(core, monkeypatch):
     assert completed[0][1] == "Private spoken words."
     assert completed[0][-1] is True
     assert core.pcm is None
+
+
+@pytest.mark.parametrize("terminal", [False, True], ids=["editor", "terminal"])
+async def test_spoken_points_reach_clipboard_and_history(core, monkeypatch, terminal):
+    heard = "Release notes. First point is check spelling Second is fix spacing Third is save."
+    expected = "Release notes.\n\n1. Check spelling\n2. Fix spacing\n3. Save"
+    core.config.stt.engine = "local"
+    core.provider = Providers(core.config, client=AsyncMock())
+    core.provider.stt = AsyncMock(return_value=Transcript(heard, []))
+    core.target = SimpleNamespace(address="0xabc", pid=42, output="eDP-1", terminal=terminal,
+                                  same_paste_field=AsyncMock(return_value=True))
+    command = AsyncMock(return_value="ok")
+    monkeypatch.setattr("caelum.linux.command", command)
+    monkeypatch.setattr("caelum.linux.hypr_json", AsyncMock(return_value={"address": "0xabc", "pid": 42}))
+    history = History()
+    core.on_completed = lambda session, text, metrics, refined, copied: history.record(
+        session, text, metrics, core.config, refined, copied,
+    )
+
+    await core.finalize(core.session)
+
+    assert core.state == "unrefined"
+    copy, down, up = command.await_args_list
+    assert copy.args[0] == "wl-copy"
+    assert copy.kwargs["data"].decode() == (expected.replace("\n", " ") if terminal else expected)
+    assert 'state="down"' in down.args[-1] and 'state="up"' in up.args[-1]
+    assert history.read()[0]["final_transcript"] == core.latest_text == expected
 
 
 async def test_pause_discards_pending_audio_and_resume(core):
