@@ -8,7 +8,8 @@ import tempfile
 from pathlib import Path
 
 APP_ID = "io.caelum.Dictation"
-COMMENT = "Dictation with native Hyprland paste or manual copy on other desktops"
+LEGACY_COMMENT = "Dictation with native Hyprland paste or manual copy on other desktops"
+COMMENT = "Dictate into your focused editor with local or online speech recognition"
 
 
 def entry_path(autostart=False):
@@ -50,7 +51,7 @@ def migrate_legacy_launcher():
         document.read_string(original)
         entry = document["Desktop Entry"]
         if (entry.get("Name"), entry.get("Type"), entry.get("Comment")) != (
-            "Caelum", "Application", COMMENT,
+            "Caelum", "Application", LEGACY_COMMENT,
         ):
             return False
         if entry.get("Icon") in ("audio-input-microphone", "audio-input-microphone-symbolic"):
@@ -58,8 +59,10 @@ def migrate_legacy_launcher():
         entry["StartupWMClass"] = APP_ID
         if not destination.exists() and not destination.is_symlink():
             output = io.StringIO()
+            entry["Comment"] = COMMENT
             document.write(output, space_around_delimiters=False)
             write_entry(destination, output.getvalue())
+            entry["Comment"] = LEGACY_COMMENT
         entry["NoDisplay"] = "true"
         output = io.StringIO()
         document.write(output, space_around_delimiters=False)

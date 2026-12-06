@@ -5,8 +5,9 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from caelum.config import Config
+from caelum.history import History
 from caelum.orchestrator import Orchestrator
-from caelum.providers import ProviderError
+from caelum.providers import ProviderError, Providers, Transcript
 
 
 class HUD:
@@ -49,8 +50,7 @@ async def test_final_insertion_once_and_no_transcript_in_hud(core, monkeypatch):
     assert core.recent_metrics[-1]["visible_insertion_observed"] is False
 
 
-async def test_completion_hook_runs_only_after_insertion(core, monkeypatch):
-    core.config.desktop.auto_copy = True
+async def test_completed_transcript_kept_when_insertion_is_unavailable(core, monkeypatch):
     completed = []
     core.on_completed = lambda *arguments: completed.append(arguments)
     monkeypatch.setattr("caelum.orchestrator.insert", AsyncMock(return_value=False))
@@ -59,6 +59,33 @@ async def test_completion_hook_runs_only_after_insertion(core, monkeypatch):
     assert completed[0][1] == "Private spoken words."
     assert completed[0][-1] is True
     assert core.pcm is None
+
+
+@pytest.mark.parametrize("terminal", [False, True], ids=["editor", "terminal"])
+async def test_spoken_points_reach_clipboard_and_history(core, monkeypatch, terminal):
+    heard = "Release notes. First point is check spelling Second is fix spacing Third is save."
+    expected = "Release notes.\n\n1. Check spelling\n2. Fix spacing\n3. Save"
+    core.config.stt.engine = "local"
+    core.provider = Providers(core.config, client=AsyncMock())
+    core.provider.stt = AsyncMock(return_value=Transcript(heard, []))
+    core.target = SimpleNamespace(address="0xabc", pid=42, output="eDP-1", terminal=terminal,
+                                  same_paste_field=AsyncMock(return_value=True))
+    command = AsyncMock(return_value="ok")
+    monkeypatch.setattr("caelum.linux.command", command)
+    monkeypatch.setattr("caelum.linux.hypr_json", AsyncMock(return_value={"address": "0xabc", "pid": 42}))
+    history = History()
+    core.on_completed = lambda session, text, metrics, refined, copied: history.record(
+        session, text, metrics, core.config, refined, copied,
+    )
+
+    await core.finalize(core.session)
+
+    assert core.state == "unrefined"
+    copy, down, up = command.await_args_list
+    assert copy.args[0] == "wl-copy"
+    assert copy.kwargs["data"].decode() == (expected.replace("\n", " ") if terminal else expected)
+    assert 'state="down"' in down.args[-1] and 'state="up"' in up.args[-1]
+    assert history.read()[0]["final_transcript"] == core.latest_text == expected
 
 
 async def test_pause_discards_pending_audio_and_resume(core):
@@ -100,73 +127,27 @@ async def test_storage_hook_failure_never_retries_insertion(core, monkeypatch):
     assert core.pcm is None
 
 
-async def test_clipboard_fallback_is_distinct(core, monkeypatch):
-    core.config.desktop.auto_copy = True
-    monkeypatch.setattr("caelum.orchestrator.insert", AsyncMock(return_value=False))
-    await core.finalize(core.session)
-    assert core.state == "copied"
-    assert core.pcm is None
-
-
-async def test_retry_copies_exact_finished_transcript_with_history_off(core):
-    core.config.desktop.auto_copy = True
-    from caelum.desktop_services import service_presentation
-    from caelum.orchestrator import notify
-
-    core.config.desktop.history_enabled = False
-    core.bindings.insert = AsyncMock(side_effect=RuntimeError("Clipboard changed"))
-    core.bindings.copy_result = AsyncMock(side_effect=[RuntimeError("Clipboard is busy"), None])
-    await core.finalize(core.session)
-    status = await core.handle("status")
-    assert status["error_kind"] == "clipboard"
-    assert "Retry to copy the finished text" in service_presentation(status)[1]
-    assert "spoken words" not in str(status)
-    await core.handle("retry")
-    await core.work
-    assert core.state == "error"
-    await core.handle("retry")
-    await core.work
-    assert core.state == "copied"
-    assert core.pending_copy is core.pcm is None
-    core.bindings.copy_result.assert_awaited_with("Private spoken words.")
-    core.bindings.insert.assert_awaited_once()
-    core.provider.stt.assert_awaited_once()
-    core.provider.cleanup.assert_awaited_once()
-    notify.assert_awaited_with("Text copied. Paste manually in the intended application.")
-
-
 @pytest.mark.parametrize("history", [False, True])
-@pytest.mark.parametrize("auto_copy", [False, True])
-async def test_in_app_clipboard_notice_survives_hud_changes(core, history, auto_copy):
+@pytest.mark.parametrize("failure", [False, RuntimeError("Dispatch interrupted")])
+async def test_undelivered_text_available_without_copy_prompt_or_replay(core, history, failure):
     from caelum.orchestrator import notify
 
-    core.in_app_notifications = True
     core.config.desktop.history_enabled = history
-    core.config.desktop.auto_copy = auto_copy
     core.on_completed = Mock()
-    core.bindings.insert = AsyncMock(return_value=False)  # Focus moved: no direct insertion.
+    core.bindings.insert = AsyncMock(side_effect=[failure])
     core.bindings.copy_result = AsyncMock()
     await core.finalize(core.session)
-    core.bindings.insert.assert_awaited_once_with("Private spoken words.", core.target, auto_copy=auto_copy)
-    assert core.state == ("copied" if auto_copy else "ready_to_copy")
-    if history:
-        core.on_completed.assert_called_once_with(core.session, "Private spoken words.", core.metrics, True, auto_copy)
-    else:
-        core.on_completed.assert_not_called()
-    await core.event("model_loading")
+    await core.handle("retry")
+
     status = await core.handle("status")
-    assert status["can_copy"] is (not auto_copy)
-    if auto_copy:
-        assert "copied to the clipboard" in status["notice"]
-    else:
-        assert "wasn’t inserted" in status["notice"]
-        assert "copied" not in status["notice"]
-        core.bindings.copy_result.assert_not_awaited()
-        await core.handle("copy")
-        core.bindings.copy_result.assert_awaited_once_with("Private spoken words.")
-        assert "copied to the clipboard" in (await core.handle("status"))["notice"]
-    assert ("Ctrl+V" in status["notice"]) is auto_copy
-    assert "spoken words" not in str(status)
+    assert status["state"] == "ready_to_copy"
+    assert status["can_copy"] and not status["pending_audio"]
+    assert "notice" not in status and "spoken words" not in str(status)
+    assert (await core.handle("transcript.latest", core.session))["text"] == "Private spoken words."
+    assert core.on_completed.call_count == int(history)
+    assert core.metrics["clipboard_fallback"] is False
+    core.bindings.insert.assert_awaited_once()
+    core.bindings.copy_result.assert_not_awaited()
     notify.assert_not_awaited()
 
 
@@ -183,25 +164,6 @@ async def test_in_app_retry_expiry_explains_discard_after_hud_hides(core):
     assert "expired" in status["notice"] and "record again" in status["notice"]
     notify.assert_not_awaited()
     recovery_notification.assert_not_called()
-
-
-@pytest.mark.parametrize("ending", ["cancel", "expire", "locked"])
-async def test_pending_transcript_discarded_on_cancel_expiry_or_lock(core, ending):
-    core.config.desktop.auto_copy = True
-    core.bindings.insert = AsyncMock(side_effect=RuntimeError("Clipboard unavailable"))
-    core.bindings.copy_result = AsyncMock()
-    await core.finalize(core.session)
-    if ending == "expire":
-        await core.expire(core.session, 0)
-    elif ending == "locked":
-        core.bindings.locked = AsyncMock(return_value=True)
-        await core.handle("retry")
-        await core.work
-    else:
-        await core.handle("cancel")
-    await core.handle("retry")
-    assert core.pending_copy is core.pcm is None
-    core.bindings.copy_result.assert_not_awaited()
 
 
 async def test_error_retains_audio_and_blocks_new_recording(core):
@@ -359,33 +321,23 @@ async def test_release_before_start_is_an_accidental_press(core, monkeypatch):
     assert "reordered" not in core.early_stops
 
 
-async def test_portable_delivery_waits_for_storage_and_never_injects(core, monkeypatch):
-    core.config.desktop.auto_copy = True
-    core.bindings.save_only = True
-    completed = AsyncMock(return_value=True)
-    core.on_completed = completed
-    insertion = AsyncMock()
-    monkeypatch.setattr("caelum.orchestrator.insert", insertion)
+@pytest.mark.parametrize("history", [True, False])
+async def test_portable_keeps_undelivered_transcript_with_or_without_history(core, monkeypatch, history):
+    from caelum.linux import Target
+    from caelum.portable import Bindings
+
+    core.bindings = Bindings("CTRL + ALT + V")
+    core.bindings.locked = AsyncMock(return_value=False)
+    core.bindings.copy_result = AsyncMock()
+    core.bindings.active = AsyncMock()
+    core.target = Target("", -1, -1, "")
+    core.config.desktop.history_enabled = history
+    core.on_completed = AsyncMock()
     await core.finalize(core.session)
-    insertion.assert_not_awaited()
-    completed.assert_awaited_once()
-    assert completed.call_args.args[-1] is False  # not claimed as clipboard recovery
-    assert core.state == "saved"
+    core.bindings.copy_result.assert_not_awaited()
+    assert core.state == "ready_to_copy"
+    assert core.on_completed.await_count == int(history)
     assert core.pcm is None
-    assert core.recent_metrics[-1]["manual_copy"]
-
-
-async def test_portable_storage_failure_keeps_audio_for_retry(core, monkeypatch):
-    core.config.desktop.auto_copy = True
-    core.bindings.save_only = True
-    core.on_completed = AsyncMock(return_value=False)
-    insertion = AsyncMock()
-    monkeypatch.setattr("caelum.orchestrator.insert", insertion)
-    await core.finalize(core.session)
-    assert core.state == "error"
-    assert core.pcm is not None
-    insertion.assert_not_awaited()
-    await core.cancel()
 
 
 async def test_toggle_stops_current_recording_inside_control_lock(core):
@@ -433,91 +385,22 @@ async def test_queued_retry_clicks_schedule_only_one_finalization(core, monkeypa
     insertion.assert_awaited_once()
 
 
-async def test_portable_history_off_copies_once_without_storage(core, monkeypatch):
-    core.config.desktop.auto_copy = True
-    core.config.desktop.history_enabled = False
-    core.bindings.save_only = True
-    copy = AsyncMock()
-    monkeypatch.setattr("caelum.portable.copy_private_result", copy)
-    core.on_completed = lambda *args: pytest.fail("private result reached history")
-    await core.finalize(core.session)
-    assert core.state == "copied"
-    assert core.pcm is None
-    await core.handle("retry")
-    copy.assert_awaited_once_with("Private spoken words.")
-    assert "Private spoken words" not in str(core.hud.events) + str(core.recent_metrics)
-
-
-@pytest.mark.parametrize("backend", ["hyprland", "portable", "windows-failed", "windows-inserted"])
-@pytest.mark.parametrize("history", [True, False])
-async def test_auto_copy_off_preserves_clipboard_and_manual_delivery(core, monkeypatch, backend, history):
-    core.config.desktop.auto_copy = False
-    core.config.desktop.history_enabled = history
-    core.on_completed = Mock()
-    clipboard = AsyncMock()
-    monkeypatch.setattr("caelum.portable.copy_private_result", clipboard)
-    # Exercise the actual Hyprland insertion path: it must not run wl-copy or dispatch paste.
-    command = AsyncMock()
-    monkeypatch.setattr("caelum.linux.command", command)
-    if backend == "portable":
-        core.bindings.save_only = True
-    elif backend.startswith("windows"):
-        core.bindings.insert = AsyncMock(return_value=True, side_effect=(
-            RuntimeError("Incomplete insertion") if backend == "windows-failed" else None
-        ))
-        core.bindings.copy_result = clipboard
-
-    await core.finalize(core.session)
-    status = await core.handle("status")
-    command.assert_not_awaited()
-    clipboard.assert_not_awaited()
-    if backend.startswith("windows"):
-        core.bindings.insert.assert_awaited_once_with("Private spoken words.", core.target, auto_copy=False)
-    assert core.state == ("success" if backend == "windows-inserted" else "ready_to_copy")
-    assert core.pcm is None
-    assert "Private spoken words." not in str(status) + str(core.hud.events)
-    if history:
-        core.on_completed.assert_called_once_with(core.session, "Private spoken words.", core.metrics, True, False)
-    else:
-        core.on_completed.assert_not_called()
-    if not history or backend != "windows-inserted":
-        assert status["can_copy"]
-        await core.handle("copy")
-        clipboard.assert_awaited_once_with("Private spoken words.")
-        core.provider.stt.assert_awaited_once()
-        await core.handle("pause")
-        assert not (await core.handle("status"))["can_copy"]
-
-
-async def test_portable_history_off_clipboard_failure_retains_retry_audio(core, monkeypatch):
-    core.config.desktop.auto_copy = True
-    core.config.desktop.history_enabled = False
-    core.bindings.save_only = True
-    monkeypatch.setattr("caelum.portable.copy_private_result", AsyncMock(side_effect=OSError()))
-    await core.finalize(core.session)
-    assert core.state == "error"
-    assert core.pcm is not None
-    await core.cancel(feedback=False)
-
-
-@pytest.mark.parametrize("portable", [False, True])
-async def test_default_delivery_inserts_directly_with_history_and_clipboard_off(core, monkeypatch, portable):
+async def test_portable_direct_insertion_also_copies(core, monkeypatch):
     from caelum.field_input import Field
     from caelum.linux import Target
+    from caelum.portable import Bindings
 
-    core.config.desktop.history_enabled = False
-    core.bindings.save_only = portable
-    core.target = Target("0xabc", 15, 0, "", field=Field("id", ":1.5", "/entry", "/win"))
-    direct, clipboard = AsyncMock(return_value=True), AsyncMock()
+    core.target = Target("", -1, -1, "", field=Field("id", ":1.5", "/entry", "/win"))
+    core.bindings = Bindings("CTRL + ALT + V")
+    core.bindings.locked = AsyncMock(return_value=False)
+    core.bindings.copy_result = AsyncMock()
+    core.bindings.active = AsyncMock()
+    direct = AsyncMock(return_value=True)
     monkeypatch.setattr("caelum.field_input.insert_field", direct)
-    monkeypatch.setattr("caelum.portable.copy_private_result", clipboard)
-    monkeypatch.setattr("caelum.linux.command", clipboard)
-    monkeypatch.setattr("caelum.linux.hypr_json", AsyncMock(return_value={"address": "0xabc", "pid": 15}))
     await core.finalize(core.session)
     direct.assert_awaited_once_with("Private spoken words.", core.target.field)
-    clipboard.assert_not_awaited()
+    core.bindings.copy_result.assert_awaited_once_with("Private spoken words.")
     assert core.state == "success"
-    assert not core.metrics.get("manual_copy")
 
 
 @pytest.mark.parametrize("ending", ["stop", "toggle", "cancel", "pause", "limit", "error", "silence"])
@@ -555,10 +438,8 @@ async def test_media_pauses_before_capture_and_resumes_when_capture_ends(core, m
     assert core.capture is None
 
 
-@pytest.mark.parametrize("auto_copy", [False, True])
-async def test_capture_starts_while_windows_field_lookup_is_pending(core, monkeypatch, auto_copy):
+async def test_capture_starts_while_windows_field_lookup_is_pending(core, monkeypatch):
     core.pcm = None
-    core.config.desktop.auto_copy = auto_copy
     core.bindings.target = AsyncMock(return_value=core.target)
     mic_started, lookup_started, finish_lookup = asyncio.Event(), asyncio.Event(), asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -711,7 +592,7 @@ async def test_remember_finished_correction_and_next_insertion(core, tmp_path, m
             await core.handle("transcript.latest", first)
         core.pcm = bytes(32000)
         await core.finalize(core.session)
-        core.bindings.insert.assert_awaited_with("Caelum", core.target, auto_copy=False)
+        core.bindings.insert.assert_awaited_with("Caelum", core.target)
         if history_enabled:
             assert [r["final_transcript"] for r in backend.history.read()] == ["Caelum", "sea lum"]
         else:
@@ -749,4 +630,4 @@ async def test_dictionary_preserves_formatting_only_delivery(core):
     core.provider.stt = AsyncMock(return_value=Transcript("new line", []))
     core.bindings.insert = AsyncMock(return_value=True)
     await core.finalize(core.session)
-    core.bindings.insert.assert_awaited_once_with("\n", core.target, auto_copy=False, paste_formatted=False)
+    core.bindings.insert.assert_awaited_once_with("\n", core.target, paste_formatted=False)
