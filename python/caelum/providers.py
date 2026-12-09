@@ -319,8 +319,8 @@ class Providers:
         message = self.local_message
         if self.local_state == "ready" and self.local_engine:
             device = getattr(self.local_engine, "active_device", None)
-            if device in ("cpu", "cuda"):
-                message = "Using NVIDIA CUDA" if device == "cuda" else "Using CPU"
+            message = {"cpu": "Using CPU", "cuda": "Using NVIDIA CUDA",
+                       "vulkan": "Using Vulkan GPU"}.get(device, message)
         return {"kind": "local", "model": cfg.local_model or None,
                 "state": self.local_state, "message": message}
 
@@ -410,15 +410,12 @@ class Providers:
     async def models(self, provider):
         if provider is self.config.stt and provider.engine == "local":
             if provider.local_model:
-                import importlib.util
-
-                from .models import EXTRA_MODULES, get_model, installed
+                from .models import get_model, installed, missing_component
 
                 if not installed(provider.local_model):
                     raise ProviderError("Speech model not downloaded", "missing_model")
                 model = get_model(provider.local_model)
-                extra = model["requires_extra"] or "local"
-                if importlib.util.find_spec(EXTRA_MODULES[extra]) is None:
+                if missing_component(model):
                     raise ProviderError("Needs an extra component.", "local_setup")
                 return [provider.local_model]
             raise ProviderError("Speech model not downloaded", "missing_model")

@@ -253,8 +253,12 @@ fn release_url(version: Option<&str>) -> Result<String, String> {
     }
 }
 #[tauri::command]
-fn open_model_help() -> Result<(), String> {
-    open_url("https://github.com/Parth-Jadhav-2004/caelum#optional-whisper-component")
+fn open_model_help(whisper: bool) -> Result<(), String> {
+    if whisper {
+        open_url("https://github.com/Parth-Jadhav-2004/caelum#optional-whisper-component")
+    } else {
+        open_url("https://github.com/Parth-Jadhav-2004/caelum/blob/dev/docs/desktop-reference.md#on-this-computer")
+    }
 }
 #[tauri::command]
 async fn quit_app(

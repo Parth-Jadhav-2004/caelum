@@ -16,8 +16,10 @@ from caelum.service import reload_settings
 from caelum.vad import Silero, pause_chunks
 
 
-@pytest.mark.parametrize("model_id,limit", [("cohere-transcribe", 35), ("whisper-turbo", 30),
-                                          ("parakeet-v3", 60)])
+@pytest.mark.parametrize("model_id,limit", [
+    ("cohere-transcribe", 35), ("cohere-transcribe-2.0", 35), ("cohere-transcribe-2.0-nano", 35),
+    ("whisper-turbo", 30), ("parakeet-v3", 60),
+])
 async def test_long_recordings_are_bounded_at_pauses_and_keep_offsets(monkeypatch, model_id, limit):
     monkeypatch.setattr("caelum.local_stt.installed", lambda *_, **__: True)
     lengths = []

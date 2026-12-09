@@ -62,8 +62,8 @@ export const testModels: ModelList = {
       ...base,
       id: "cohere-transcribe",
       tier: "accurate",
-      label: "Most accurate",
-      blurb: "Fewest mistakes. Needs 8 GB memory.",
+      label: "Cohere Transcribe (2026)",
+      blurb: "First-generation Cohere model. Needs 8 GB memory.",
       download_bytes: 1699791751,
     },
     {
