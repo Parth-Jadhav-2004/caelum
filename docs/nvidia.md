@@ -1,11 +1,12 @@
 # NVIDIA inference for packaged Caelum
 
-The default installation runs local speech models on CPU. An NVIDIA adapter in
-the model picker is a hardware hint. It does not mean either speech backend can
-use it. `nvidia-smi`'s CUDA version describes driver compatibility, not the
-libraries loaded by the app.
+The default installation can run local speech models on CPU. An NVIDIA adapter
+in the model picker is a hardware hint, not a guarantee of GPU inference.
+Cohere Transcribe 2 and Nano use the graphics driver's Vulkan support and do
+not need the CUDA setup below. For CUDA models, `nvidia-smi` describes driver
+compatibility, not the libraries loaded by the app.
 
-## Parakeet, Canary, Moonshine and Cohere (sherpa-onnx)
+## Parakeet, Canary, Moonshine and the original Cohere Transcribe (sherpa-onnx)
 
 Use x64 Linux (glibc 2.28+) or Windows x64, an AVX2 CPU and a CUDA 12.8/cuDNN 9
 compatible NVIDIA GPU with enough free VRAM for the model. The tested card is

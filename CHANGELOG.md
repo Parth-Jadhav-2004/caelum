@@ -2,6 +2,10 @@
 
 Release notes, newest first.
 
+## 0.5.8
+
+- Settings → Transcription offers Cohere Transcribe 2 and the smaller Nano model for offline dictation on CPU or Vulkan GPU. Download either model once to transcribe in 14 languages.
+
 ## 0.5.7
 
 - Local dictation and online refinement keep the introduction and put spoken points such as “first point is … second is … third is …” on separate numbered lines. Past-tense cues such as “first point was” and “second was” also work.

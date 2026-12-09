@@ -43,7 +43,8 @@ def main():
         run("uv", "build", "--wheel", "--out-dir", work)
         run("uv", "pip", "install", "--python", engine, "--target", site,
             "--no-deps", "--link-mode", "copy", next(work.glob("caelum*.whl")))
-    run(engine, "-I", "-c", "import sherpa_onnx, faster_whisper, sounddevice, caelum.windows_desktop; "
+    run(engine, "-I", "-c", "import sherpa_onnx, faster_whisper, transcribe_cpp, sounddevice, caelum.windows_desktop; "
+        "assert transcribe_cpp.backend_available('cpu'); "
         "from caelum.windows_input import automation_types; automation_types()")
     info = {**candidate_fields(),
             "version": tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"],
