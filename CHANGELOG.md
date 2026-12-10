@@ -5,6 +5,7 @@ Release notes, newest first.
 ## 0.5.8
 
 - Settings → Transcription offers Cohere Transcribe 2 and the smaller Nano model for offline dictation on CPU or Vulkan GPU. Download either model once to transcribe in 14 languages.
+- On Hyprland, the dictation shortcut can paste into focused custom editor surfaces and terminal panes such as Ghostty. Switching panes before transcription finishes keeps the text available on Home.
 
 ## 0.5.7
 
