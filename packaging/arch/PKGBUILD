@@ -2,7 +2,7 @@
 pkgname=caelum
 pkgver=0.5.8
 pkgrel=1
-_commit=2ebddbe18812621678423991b0205359a6d5233e
+_commit=cbeb40eeba5b792d59ab1169b54df195ae4ea9ae
 pkgdesc='Linux dictation with Tauri and local transcript history'
 arch=('x86_64')
 url='https://github.com/Parth-Jadhav-2004/caelum'
