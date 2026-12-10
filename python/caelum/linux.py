@@ -83,7 +83,7 @@ class Target:
             probe = await probe_focused_field(self.pid if self.pid > 0 else None)
             self.terminal = self.terminal or probe.terminal
             self.field = None if self.terminal else probe.field
-            self.paste_field = probe.paste_field
+            self.paste_field = probe.paste_field or (probe.field if self.terminal else None)
             self.blocked_field = probe.blocked
 
     async def same_paste_field(self, *, allow_unidentified=False):
@@ -94,7 +94,7 @@ class Target:
         probe = await probe_focused_field(self.pid if self.pid > 0 else None)
         if probe.blocked or (probe.terminal and not self.terminal):
             return False
-        if (probe.field, probe.paste_field) != (self.field, self.paste_field):
+        if (probe.field or probe.paste_field) != (self.field or self.paste_field):
             return False
         return bool(self.field or self.paste_field or self.terminal or allow_unidentified)
 
