@@ -2,6 +2,13 @@
 
 Release notes, newest first.
 
+## 0.5.8
+
+- Settings → Transcription offers Cohere Transcribe 2 and the smaller Nano model for offline dictation on CPU or Vulkan GPU. Download either model once to transcribe in 14 languages.
+- On Hyprland, the dictation shortcut can paste into focused custom editor surfaces and terminal panes such as Ghostty. Switching panes before transcription finishes keeps the text available on Home.
+- Chunked online dictation waits for speech before sending audio, so silent recordings stay on your device.
+- History and Settings warn that exported transcripts are unencrypted and remain on disk after you delete history.
+
 ## 0.5.7
 
 - Local dictation and online refinement keep the introduction and put spoken points such as “first point is … second is … third is …” on separate numbered lines. Past-tense cues such as “first point was” and “second was” also work.

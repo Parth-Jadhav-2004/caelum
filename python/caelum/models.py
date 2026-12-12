@@ -26,6 +26,17 @@ INDIAN_LANGUAGES = {
 }
 
 
+def missing_component(model):
+    runtime = model.get("runtime", "")
+    if runtime == "transcribe-cpp-cohere":
+        if any(importlib.util.find_spec(module) is None for module in
+               ("transcribe_cpp", "transcribe_cpp_native", "sherpa_onnx")):
+            return "local"
+        return None
+    extra = model["requires_extra"] or ("local" if runtime.startswith("sherpa-") else None)
+    return extra if extra and importlib.util.find_spec(EXTRA_MODULES[extra]) is None else None
+
+
 def recommend(hardware):
     from .hardware import local_support
 
@@ -256,12 +267,11 @@ class ModelManager:
 
             disabled = local_support(hardware)
             visible = model["tier"] != "more" and hardware.mem_total_mb >= model["min_mem_total_mb"]
-            extra = model["requires_extra"]
             if disabled:
                 pass
             elif hardware.mem_total_mb < model["min_mem_total_mb"]:
                 disabled = "Needs 8 GB memory"
-            elif importlib.util.find_spec(EXTRA_MODULES[extra or "local"]) is None:
+            elif missing_component(model):
                 disabled = "Needs an extra component."
             else:
                 needed = max(model["min_disk_free_mb"], model["download_bytes"] * 1.1 / 1e6 + 200)
@@ -406,10 +416,7 @@ class ModelManager:
             raise ModelError(reason, "unsupported")
         if hardware.mem_total_mb < model.get("min_mem_total_mb", 0):
             raise ModelError("Needs 8 GB memory", "memory")
-        extra = model["requires_extra"]
-        if extra is None and model.get("runtime", "").startswith("sherpa-"):
-            extra = "local"
-        if extra and importlib.util.find_spec(EXTRA_MODULES[extra]) is None:
+        if extra := missing_component(model):
             raise ModelError(
                 f"Needs an extra component. Install caelum-dictation[{extra}].", "missing_extra"
             )

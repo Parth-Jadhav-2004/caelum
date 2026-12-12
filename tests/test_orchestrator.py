@@ -4,10 +4,12 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from caelum.audio import BLOCK, RATE, Capture
 from caelum.config import Config
 from caelum.history import History
 from caelum.orchestrator import Orchestrator
 from caelum.providers import ProviderError, Providers, Transcript
+from caelum.segmenter import Chunker
 
 
 class HUD:
@@ -48,6 +50,67 @@ async def test_final_insertion_once_and_no_transcript_in_hud(core, monkeypatch):
     assert core.pcm is None
     assert not any("private" in str(event).casefold() for event in core.hud.events)
     assert core.recent_metrics[-1]["visible_insertion_observed"] is False
+
+
+async def test_long_silent_chunked_recording_never_uploads(core):
+    core.pcm = None
+    capture = Capture(core.config.app)
+    for _ in range(8 * RATE // BLOCK):
+        capture.callback(b"\0" * BLOCK * 2, BLOCK, None, None)
+    core.capture = capture
+    core.chunker = Chunker(core.provider, core.config.stt)
+    polled = asyncio.Event()
+    event = core.event
+
+    async def observe(*args):
+        await event(*args)
+        polled.set()
+
+    core.event = observe
+    poll = asyncio.create_task(core.poll())
+    await asyncio.wait_for(polled.wait(), 1)
+    await core.release()
+    await poll
+    core.provider.stt.assert_not_awaited()
+    assert core.state == "no_speech"
+    assert core.pcm is None
+
+
+async def test_late_speech_keeps_original_chunk_boundaries(core):
+    core.pcm = None
+    capture = Capture(core.config.app)
+    silence = b"\0" * BLOCK * 2
+    for _ in range(8 * RATE // BLOCK):
+        capture.callback(silence, BLOCK, None, None)
+    core.capture = capture
+    core.chunker = Chunker(core.provider, core.config.stt)
+    polled = asyncio.Event()
+    submitted = asyncio.Event()
+    event = core.event
+
+    async def observe(*args):
+        await event(*args)
+        polled.set()
+
+    async def transcribe(pcm, start=0, end=None):
+        submitted.set()
+        return Transcript("", [], start, end)
+
+    core.event = observe
+    core.provider.stt.side_effect = transcribe
+    poll = asyncio.create_task(core.poll())
+    try:
+        await asyncio.wait_for(polled.wait(), 1)
+        core.provider.stt.assert_not_awaited()
+        for _ in range(5):
+            capture.callback(b"\xe8\x03" * BLOCK, BLOCK, None, None)
+        await asyncio.wait_for(submitted.wait(), 1)
+        args = core.provider.stt.await_args.args
+        assert args[1:] == (0, 7 * RATE)
+        assert args[0] == silence * (7 * RATE // BLOCK)
+    finally:
+        await core.cancel()
+        await poll
 
 
 async def test_completed_transcript_kept_when_insertion_is_unavailable(core, monkeypatch):

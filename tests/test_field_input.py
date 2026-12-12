@@ -289,3 +289,75 @@ async def test_numbered_points_reach_original_hyprland_window_without_atspi(monk
         "1. Going on a motorcycle ride", "2. Cleaning the bike", "3. Riding home",
     ]
     assert all("address:0xabc" in call.args[-1] for call in (down, up))
+
+
+@pytest.mark.parametrize("destination", ["same-pane", "different-pane", "read-only", "button", "password"])
+async def test_local_dictation_rechecks_ghostty_render_surface(monkeypatch, deliver_correction, destination):
+    from types import SimpleNamespace
+
+    from caelum import linux
+
+    owner = ":1.8"
+    pane = "/com/mitchellh/ghostty/a11y/pane1"
+    focused = pane
+    role = 39  # Ghostty exposes its render surface as a panel.
+    read_only = 0
+    parent_role = 39
+
+    @asynccontextmanager
+    async def connection():
+        yield object()
+
+    async def call(bus, name, path, interface, member, signature="", body=None):
+        if member == "GetId":
+            return ["bus-1"]
+        if member == "GetChildren":
+            return [[(owner, fi.ROOT)]]
+        if member == "GetConnectionUnixProcessID":
+            return [42]
+        if member == "GetItems":
+            def row(path, parent, role, flags, upper_flags=0):
+                return [(owner, path), (owner, fi.ROOT), (owner, parent), 0, 0,
+                        [fi.ACCESSIBLE], "", role, "", [flags, upper_flags]]
+            return [[row("/win", fi.ROOT, 69, 1 << fi.ACTIVE),
+                     row("/parent", "/win", parent_role, 0),
+                     row(focused, "/parent", role, (1 << fi.FOCUSED) | (1 << fi.FOCUSABLE), read_only)]]
+        raise AssertionError(member)
+
+    monkeypatch.setattr(fi, "connection", connection)
+    monkeypatch.setattr(fi, "call", call)
+    target = linux.Target("0xabc", 42, 0, "", terminal=True)
+    await target.remember_field()
+    if destination == "different-pane":
+        focused = "/com/mitchellh/ghostty/a11y/pane2"
+    elif destination == "button":
+        role = 43
+    elif destination == "read-only":
+        read_only = 1 << (fi.READ_ONLY - 32)
+    elif destination == "password":
+        parent_role = fi.PASSWORD_TEXT
+    monkeypatch.setattr(linux, "same_window", AsyncMock(return_value=True))
+    command = AsyncMock(return_value="ok")
+    monkeypatch.setattr(linux, "command", command)
+    outcome = await deliver_correction("local test", target, SimpleNamespace(), engine="local")
+    if destination == "same-pane":
+        assert outcome == "inserted"
+        assert command.await_args_list[0].args[0] == "wl-copy"
+        assert '"CTRL SHIFT"' in command.await_args_list[1].args[2]
+    else:
+        assert outcome == "ready_to_copy"
+        command.assert_not_awaited()
+
+
+async def test_terminal_with_editable_interface_remembers_its_paste_destination(monkeypatch):
+    from caelum import linux
+
+    original = fi.Field("bus", ":1.8", "/pane1", "/window")
+    other = fi.Field("bus", ":1.8", "/pane2", "/window")
+    probe = AsyncMock(side_effect=[fi.FieldProbe(field=field) for field in (original, original, other)])
+    monkeypatch.setattr(fi, "probe_focused_field", probe)
+    target = linux.Target("0xabc", 42, 0, "", terminal=True)
+    await target.remember_field()
+    assert target.field is None and target.paste_field == original
+    assert await target.same_paste_field()
+    assert not await target.same_paste_field()
