@@ -25,6 +25,8 @@ import {
 } from "@/components/transcript";
 import { useApp } from "@/stores/app";
 import { Skeleton } from "@/components/ui/skeleton";
+const exportWarning =
+  "Exports contain unencrypted transcripts. Exported files remain after history deletion.";
 export const History = memo(function History({
   compact = false,
 }: {
@@ -128,35 +130,40 @@ export const History = memo(function History({
             >
               <Ellipsis className="size-4" aria-hidden="true" />
             </summary>
-            <div className="absolute right-0 z-10 flex rounded-lg border bg-popover p-2">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  void action(async () => {
-                    const path = await save({
-                      defaultPath: "caelum-history.jsonl",
-                      title: "Export history",
+            <div className="absolute right-0 z-10 w-72 rounded-lg border bg-popover p-3">
+              <p className="mb-3 text-meta text-muted-foreground">
+                {exportWarning}
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    void action(async () => {
+                      const path = await save({
+                        defaultPath: "caelum-history.jsonl",
+                        title: "Export unencrypted transcript history",
+                      });
+                      if (path) {
+                        await ipc("history.export", { path });
+                        return "exported";
+                      }
+                    }).then((result) => {
+                      if (result) void action(async () => {}, "Exported");
                     });
-                    if (path) {
-                      await ipc("history.export", { path });
-                      return "exported";
-                    }
-                  }).then((result) => {
-                    if (result) void action(async () => {}, "Exported");
-                  });
-                }}
-              >
-                <Download />
-                Export
-              </Button>
-              <Button
-                variant="ghost"
-                disabled={!history.data?.length}
-                onClick={() => setDeleting("all")}
-              >
-                <Trash2 />
-                Delete all
-              </Button>
+                  }}
+                >
+                  <Download />
+                  Export
+                </Button>
+                <Button
+                  variant="ghost"
+                  disabled={!history.data?.length}
+                  onClick={() => setDeleting("all")}
+                >
+                  <Trash2 />
+                  Delete all
+                </Button>
+              </div>
             </div>
           </details>
         </div>
@@ -270,31 +277,34 @@ export function HistoryTools() {
   const [deleting, setDeleting] = useState(false);
   const client = useQueryClient();
   return (
-    <div className="flex flex-wrap gap-2">
-      <Button
-        variant="outline"
-        onClick={() =>
-          void action(async () => {
-            const path = await save({
-              defaultPath: "caelum-history.jsonl",
-              title: "Export history",
-            });
-            if (path) {
-              await ipc("history.export", { path });
-              return true;
-            }
-          }).then((done) => {
-            if (done) void action(async () => {}, "Exported");
-          })
-        }
-      >
-        <Download />
-        Export
-      </Button>
-      <Button variant="ghost" onClick={() => setDeleting(true)}>
-        <Trash2 />
-        Delete all
-      </Button>
+    <div className="space-y-3">
+      <p className="text-meta text-muted-foreground">{exportWarning}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          onClick={() =>
+            void action(async () => {
+              const path = await save({
+                defaultPath: "caelum-history.jsonl",
+                title: "Export unencrypted transcript history",
+              });
+              if (path) {
+                await ipc("history.export", { path });
+                return true;
+              }
+            }).then((done) => {
+              if (done) void action(async () => {}, "Exported");
+            })
+          }
+        >
+          <Download />
+          Export
+        </Button>
+        <Button variant="ghost" onClick={() => setDeleting(true)}>
+          <Trash2 />
+          Delete all
+        </Button>
+      </div>
       <Confirm
         open={deleting}
         title="Delete all saved dictations?"

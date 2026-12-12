@@ -21,6 +21,11 @@ Diagnostics contain numeric metrics and fixed status fields only, retained for a
 Contributor model or endpoint names require explicit training consent in setup, saved for the exact refinement endpoint and model. Editing either invalidates that consent. Without matching consent, refinement sends no text and returns raw transcription. Custom aliases that hide a provider’s training tier cannot be detected: review custom provider policies before enabling them. When cleanup uses Meta Muse Spark Contributor, submitted prompts/transcripts and responses may be used to train future Meta models under [Contributor mode](https://dev.meta.ai/docs/pricing-rate-limits). Local history settings and `store=false` do not override this provider policy.
 
 
+Background chunking admits uploads only after the recording meets the local
+no-speech threshold. It retains the original audio boundaries to preserve quiet
+openings. Once uploads begin, cancellation cannot recall audio already received
+by a provider.
+
 ## First-launch setup
 
 Setup explains this data flow before practice uploads. Local microphone testing

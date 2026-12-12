@@ -220,7 +220,8 @@ class Orchestrator:
                             await self.release()
                     await notify("Recording reached its configured limit and was finalized.")
                     return
-                if self.chunker:
+                # Wait for the same speech threshold as release, keeping the original chunk boundaries.
+                if self.chunker and capture.speech_ms >= 80:
                     self.chunker.feed(capture.snapshot, capture.size // 2)
                 await self.event("recording" if capture.speaking else "listening")
                 await asyncio.sleep(1 / 30)
