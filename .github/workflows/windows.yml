@@ -16,6 +16,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: windows-installer-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   installer:
     runs-on: windows-2025
@@ -43,6 +47,15 @@ jobs:
           CAELUM_NIGHTLY_PUBLIC_KEY: ${{ vars.CAELUM_NIGHTLY_PUBLIC_KEY }}
       - run: src-tauri/windows-runtime/python.exe scripts/smoke_windows_engine.py
         timeout-minutes: 3
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target/release/deps
+            src-tauri/target/release/build
+            src-tauri/target/release/.fingerprint
+          key: windows-2025-nsis-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.lock') }}
       - run: npx --no-install tauri build --bundles nsis
       - name: Install and exercise the bundled engine
         timeout-minutes: 5

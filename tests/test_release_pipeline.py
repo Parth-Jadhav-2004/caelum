@@ -416,6 +416,27 @@ def test_local_runtime_is_vendored_by_default_and_has_size_budget(tmp_path):
         build_package.check_local_runtime(library)
 
 
+@pytest.mark.parametrize("visible", [True, False])
+def test_draft_visibility_retries_only_reads(release_candidate, monkeypatch, visible):
+    from unittest.mock import Mock
+
+    github = GitHub()
+    github.create = Mock(wraps=github.create)
+    github.release = Mock(side_effect=lambda tag: (
+        github.info if visible and github.release.call_count >= 3 else None
+    ))
+    delays = []
+    monkeypatch.setattr(publisher.time, "sleep", delays.append)
+    if visible:
+        promote(release_candidate, github)
+        assert github.publish_count == 1 and delays == [1]
+    else:
+        with pytest.raises(ValueError, match="Draft creation could not be verified"):
+            promote(release_candidate, github)
+        assert github.upload_count == 0 and delays == [1, 2, 4]
+    github.create.assert_called_once()
+
+
 def test_interrupted_publication_resumes_then_published_rerun_is_noop(release_candidate):
     github = GitHub()
     github.interrupt = True

@@ -397,8 +397,11 @@ async def test_retry_after_longer_than_deadline_does_not_retry_early(config):
     config.stt.timeout_seconds = 0.02
     respond = Mock(return_value=httpx.Response(429, headers={"Retry-After": "60"}))
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        # Keep thread-pool startup for credential lookup outside this 20 ms test.
+        provider = Providers(config, client)
+        provider.headers = AsyncMock(return_value={})
         with pytest.raises(ProviderError) as error:
-            await Providers(config, client).stt(b"\0" * 100)
+            await provider.stt(b"\0" * 100)
         assert error.value.kind == "timeout"
     assert respond.call_count == 1
 
