@@ -21,11 +21,13 @@ The website redistributes Newsreader under the [SIL Open Font License](website/f
 
 ## Optional local speech runtimes and models
 
-Native packages include sherpa-onnx by default. Python extras and the optional
-Whisper component use these runtimes:
+Native packages include sherpa-onnx and transcribe.cpp by default. Local
+transcription and the optional Whisper component use these runtimes:
 
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx): Apache-2.0.
 - [ONNX Runtime](https://onnxruntime.ai/docs/): MIT.
+- [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) and
+  [ggml](https://github.com/ggml-org/ggml): MIT. License texts accompany the native wheel.
 - [faster-whisper](https://github.com/SYSTRAN/faster-whisper): MIT.
 - [CTranslate2](https://github.com/OpenNMT/CTranslate2): MIT.
 
@@ -37,6 +39,8 @@ SHA-256, licence and attribution for every downloadable model:
   The quantized ONNX exports are by the sherpa-onnx project; Caelum does not
   modify those files. NVIDIA does not endorse Caelum.
 - Cohere Transcribe by Cohere, Apache 2.0.
+- Cohere Transcribe 2 and Cohere Transcribe 2 Nano by Cohere, Apache 2.0.
+  The Q8_0 GGUF conversions are by handy-computer.
 - Whisper by OpenAI, MIT; the catalog uses deepdml's CTranslate2 conversion.
 - Parakeet TDT 0.6B v2 and Canary 180M Flash by NVIDIA, CC BY 4.0.
 - Distil-Whisper by the Hugging Face team, MIT, based on Whisper by OpenAI;

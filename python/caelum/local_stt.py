@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from .audio import RATE
+from .cohere_stt import CohereV2
 from .cuda_runtime import SherpaCuda
 from .models import get_model, installed, models_dir
 from .providers import ProviderError, Transcript
@@ -137,6 +138,9 @@ def runtime_adapter(model, path, threads, language, vocabulary, prefer_cuda=True
     args = model, path, threads, language, vocabulary
     if model["runtime"] == "faster-whisper":
         return FasterWhisper(*args, prefer_cuda, device)
+    if model["runtime"] == "transcribe-cpp-cohere":
+        return CohereV2(model, path, threads, language,
+                        device="cpu" if device == "auto" and not prefer_cuda else device)
     if device == "gpu" or prefer_cuda and device == "auto":
         try:
             return SherpaCuda(*args, profile_dir=profile_dir)
@@ -229,7 +233,7 @@ class LocalEngine:
             new = (self.adapter_factory(*args) if self.adapter_factory
                    else runtime_adapter(*args, prefer_cuda=self.prefer_cuda, device=self.device,
                                         profile_dir=self.cuda_profile_dir))
-            if isinstance(self._adapter, SherpaCuda):
+            if isinstance(self._adapter, (SherpaCuda, CohereV2)):
                 self._adapter.close()
             self._adapter = new
             self.model_id = model_id
@@ -267,7 +271,9 @@ class LocalEngine:
 
             regions = self._speech_detector(samples)
             runtime = get_model(self.model_id)["runtime"]
-            limit = 35 if runtime == "sherpa-cohere" else 30 if runtime == "faster-whisper" else 60
+            limit = {
+                "sherpa-cohere": 35, "transcribe-cpp-cohere": 35, "faster-whisper": 30,
+            }.get(runtime, 60)
             texts, all_words, languages = [], [], set()
             for begin, stop in pause_chunks(regions, limit):
                 chunk = samples[begin:stop]
@@ -301,7 +307,7 @@ class LocalEngine:
         return getattr(self._adapter, "device", "cpu") if self._adapter is not None else None
 
     def _unload(self):
-        if isinstance(self._adapter, SherpaCuda):
+        if isinstance(self._adapter, (SherpaCuda, CohereV2)):
             self._adapter.close()
         self._adapter = None
         if not self._provided_detector:
