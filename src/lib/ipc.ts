@@ -116,6 +116,7 @@ export interface SpeechModel extends Omit<ModelProgress, "state"> {
     "ready" | "loading" | "error" | "missing" | "unloaded" | "failed";
   runtime_message?: string;
   reference_wait_ms?: number;
+  min_ram_available_mb?: number;
 }
 export interface ModelList {
   hardware: {

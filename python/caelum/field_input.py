@@ -16,8 +16,9 @@ ACCESSIBLE = ATSPI + "Accessible"
 TEXT = ATSPI + "Text"
 EDITABLE = ATSPI + "EditableText"
 # Stable AT-SPI StateType and Role values from atspi-constants.h.
-ACTIVE, EDITABLE_STATE, FOCUSED, READ_ONLY = 1, 7, 12, 43
+ACTIVE, EDITABLE_STATE, FOCUSABLE, FOCUSED, READ_ONLY = 1, 7, 11, 12, 43
 PASSWORD_TEXT, TERMINAL = 40, 60
+CUSTOM_SURFACE_ROLES = (6, 18, 39)  # canvas, drawing area, panel
 WINDOW_ROLES = (16, 23, 69)  # dialog, frame, window
 
 
@@ -74,6 +75,12 @@ def eligible(bits):
     return state(bits, FOCUSED) and state(bits, EDITABLE_STATE) and not state(bits, READ_ONLY)
 
 
+def paste_surface(role, bits):
+    # Custom editors and terminal panes can handle paste without exposing a Text interface.
+    return (role in CUSTOM_SURFACE_ROLES and state(bits, FOCUSED) and state(bits, FOCUSABLE)
+            and not state(bits, READ_ONLY))
+
+
 async def collection_field(bus, bus_id, owner, root, *, focused_pid=False):
     # ATK clients can expose Collection without implementing Cache.GetItems.
     # Terminals and password widgets may be focused without exposing EditableText.
@@ -90,6 +97,8 @@ async def collection_field(bus, bus_id, owner, root, *, focused_pid=False):
     terminal = False
     for _ in range(64):
         role, = await call(bus, owner, parent, ACCESSIBLE, "GetRole")
+        if parent == path:
+            focused_role = role
         if role == PASSWORD_TEXT:
             password = True
         elif role == TERMINAL:
@@ -111,6 +120,8 @@ async def collection_field(bus, bus_id, owner, root, *, focused_pid=False):
                     return FieldProbe(field=target)
                 if TEXT in interfaces:
                     return FieldProbe(paste_field=target)
+            if paste_surface(focused_role, flags):
+                return FieldProbe(paste_field=target)
             return FieldProbe(blocked=True)
         ref, = await call(bus, owner, parent, "org.freedesktop.DBus.Properties", "Get",
                           "ss", [ACCESSIBLE, "Parent"])
@@ -155,7 +166,7 @@ async def app_field(bus, bus_id, owner, root, pid):
                         matches.append(FieldProbe(terminal=True, paste_field=target))
                     elif is_editable:
                         matches.append(FieldProbe(field=target))
-                    elif eligible(row[-1]) and TEXT in row[-5]:
+                    elif (eligible(row[-1]) and TEXT in row[-5]) or paste_surface(row[-3], row[-1]):
                         matches.append(FieldProbe(paste_field=target))
                     else:
                         matches.append(FieldProbe(blocked=True))

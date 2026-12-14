@@ -483,7 +483,11 @@ export function ModelPicker({
                       variant="link"
                       size="sm"
                       onClick={() =>
-                        void action(() => invoke("open_model_help"))
+                        void action(() =>
+                          invoke("open_model_help", {
+                            whisper: model.requires_extra === "whisper",
+                          }),
+                        )
                       }
                     >
                       How to add it
@@ -509,25 +513,24 @@ export function ModelPicker({
                   <div>
                     <dt className="inline font-medium">Timing: </dt>
                     <dd className="inline">
-                      Reference timing uses 7–17 second English clips on an
-                      Intel i5-13450HX CPU. Your wait varies with hardware and
-                      recording length.
+                      {model.reference_wait_ms
+                        ? "Reference timing uses 7–17 second English clips on an Intel i5-13450HX CPU."
+                        : "This model has no reference timing yet."}{" "}
+                      Your wait varies with hardware and recording length.
                     </dd>
                   </div>
-                  <div>
-                    <dt className="inline font-medium">Memory: </dt>
-                    <dd className="inline">
-                      about{" "}
-                      {model.id === "cohere-transcribe"
-                        ? "3.5 GB"
-                        : model.id === "parakeet-110m"
-                          ? "0.4 GB"
-                          : model.requires_extra
-                            ? "2–4 GB"
-                            : "1.1 GB"}{" "}
-                      while Caelum is running
-                    </dd>
-                  </div>
+                  {!!model.min_ram_available_mb && (
+                    <div>
+                      <dt className="inline font-medium">Memory: </dt>
+                      <dd className="inline">
+                        Needs at least{" "}
+                        {model.min_ram_available_mb >= 1024
+                          ? `${model.min_ram_available_mb / 1024} GiB`
+                          : `${model.min_ram_available_mb} MiB`}{" "}
+                        free to load
+                      </dd>
+                    </div>
+                  )}
                   <div>
                     <dt className="inline font-medium">Licence: </dt>
                     <dd className="inline">
