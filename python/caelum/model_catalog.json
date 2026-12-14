@@ -87,9 +87,9 @@
     },
     {
       "id": "cohere-transcribe", "reference_wait_ms": 1331,
-      "label": "Most accurate",
+      "label": "Cohere Transcribe (2026)",
       "tier": "accurate",
-      "blurb": "Fewest mistakes. Needs 8 GB memory.",
+      "blurb": "First-generation Cohere model. Needs 8 GB memory.",
       "family": "cohere",
       "runtime": "sherpa-cohere",
       "languages": ["en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"],
@@ -121,6 +121,64 @@
         {"path": "encoder.int8.onnx.data", "bytes": 2731503072, "sha256": "bcf1b7148c8518ae52df1ad2d2fc2b4e89261ea23e6c874eef1d9f55bcbaa4a3", "role": "encoder_data"},
         {"path": "decoder.int8.onnx", "bytes": 153250705, "sha256": "8372ca6c8ff4db8b916ca3592f5c757a715e691b9edec751ba19b29fc854baf9", "role": "decoder"},
         {"path": "tokens.txt", "bytes": 207437, "sha256": "013ede043ae2480e3a9205cc34550d9686100cc682bacc90f702facdfbb93035", "role": "tokens"}
+      ]
+    },
+    {
+      "id": "cohere-transcribe-2.0-nano",
+      "label": "Cohere Transcribe 2 Nano",
+      "tier": "small",
+      "blurb": "The smaller, faster Transcribe 2 model. Supports 14 languages.",
+      "family": "cohere",
+      "runtime": "transcribe-cpp-cohere",
+      "languages": ["en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"],
+      "auto_language": true,
+      "licence": {
+        "id": "Apache-2.0",
+        "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano",
+        "attribution": "Cohere Transcribe 2 Nano by Cohere, Apache 2.0; GGUF by handy-computer"
+      },
+      "wer": {},
+      "download_bytes": 527797280,
+      "disk_bytes": 527797280,
+      "min_disk_free_mb": 800,
+      "min_ram_available_mb": 1536,
+      "min_mem_total_mb": 0,
+      "requires_extra": null,
+      "revision": "e964315c3683c5c767418452ccce0819f455ac11",
+      "sources": [
+        {"kind": "files", "base": "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/"}
+      ],
+      "files": [
+        {"path": "cohere-transcribe-2.0-nano-Q8_0.gguf", "bytes": 527797280, "sha256": "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89", "role": "model"}
+      ]
+    },
+    {
+      "id": "cohere-transcribe-2.0",
+      "label": "Cohere Transcribe 2",
+      "tier": "accurate",
+      "blurb": "The higher-accuracy Transcribe 2 model for 14 languages. Needs 8 GB memory.",
+      "family": "cohere",
+      "runtime": "transcribe-cpp-cohere",
+      "languages": ["en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"],
+      "auto_language": true,
+      "licence": {
+        "id": "Apache-2.0",
+        "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0",
+        "attribution": "Cohere Transcribe 2 by Cohere, Apache 2.0; GGUF by handy-computer"
+      },
+      "wer": {},
+      "download_bytes": 2352361856,
+      "disk_bytes": 2352361856,
+      "min_disk_free_mb": 2800,
+      "min_ram_available_mb": 4096,
+      "min_mem_total_mb": 8192,
+      "requires_extra": null,
+      "revision": "c5ee570b152bafdede71a08da15a10526d889209",
+      "sources": [
+        {"kind": "files", "base": "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209/"}
+      ],
+      "files": [
+        {"path": "cohere-transcribe-2.0-Q8_0.gguf", "bytes": 2352361856, "sha256": "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca", "role": "model"}
       ]
     },
     {

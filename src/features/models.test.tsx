@@ -158,7 +158,7 @@ it("exposes hidden models but disables hardware- and component-blocked downloads
   );
   expect(screen.getByText("Needs 8 GB memory")).toBeInTheDocument();
   expect(
-    screen.getByRole("button", { name: "Download Most accurate" }),
+    screen.getByRole("button", { name: "Download Cohere Transcribe (2026)" }),
   ).toBeDisabled();
   expect(
     screen.getByRole("button", { name: "Download Any language" }),
@@ -166,6 +166,21 @@ it("exposes hidden models but disables hardware- and component-blocked downloads
   expect(
     screen.getByRole("button", { name: "How to add it" }),
   ).toBeInTheDocument();
+});
+it.each([
+  ["cohere-transcribe-2.0-nano", "Cohere Transcribe 2 Nano", 527797280, 1536, "1.5 GiB"],
+  ["cohere-transcribe-2.0", "Cohere Transcribe 2", 2352361856, 4096, "4 GiB"],
+])("offers %s as a separate download without switching models", async (id, label, bytes, memory, display) => {
+  data.models = [{
+    ...data.models[0], id, label, download_bytes: bytes, disk_bytes: bytes,
+    total_bytes: bytes, min_ram_available_mb: memory, wer: {},
+  }];
+  mount();
+  await userEvent.click(await screen.findByText("Details"));
+  expect(screen.getByText(`Needs at least ${display} free to load`)).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: `Download ${label}` }));
+  expect(ipc).toHaveBeenCalledWith("models.download", { id });
+  expect(ipc).not.toHaveBeenCalledWith("models.use", expect.anything());
 });
 it("keeps jargon out of primary model views", async () => {
   data = structuredClone(testModels);
