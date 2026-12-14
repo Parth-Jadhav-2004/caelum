@@ -39,8 +39,9 @@ def corrupt_weights(path, *, preserve_mtime):
 def test_shipped_catalog_is_pinned_and_consistent():
     data = models.catalog()
     assert [model["id"] for model in data["models"]] == [
-        "parakeet-v3", "parakeet-110m", "cohere-transcribe", "whisper-turbo"
-        , "parakeet-v2", "canary-180m", "distil-large-v3.5", "whisper-large-v3", "moonshine-base"
+        "parakeet-v3", "parakeet-110m", "cohere-transcribe", "cohere-transcribe-2.0-nano",
+        "cohere-transcribe-2.0", "whisper-turbo", "parakeet-v2", "canary-180m",
+        "distil-large-v3.5", "whisper-large-v3", "moonshine-base",
     ]
     for model in data["models"]:
         assert model["disk_bytes"] == sum(item["bytes"] for item in model["files"])
