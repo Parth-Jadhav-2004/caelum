@@ -1,6 +1,6 @@
 # Build from the checked-out release tree; dependency payload is locked in uv.lock.
 pkgname=caelum
-pkgver=0.5.8
+pkgver=0.5.9
 pkgrel=1
 _commit=1ba39583e16367ca49d911d4dd9b80ccfcb4d3f4
 pkgdesc='Linux dictation with Tauri and local transcript history'

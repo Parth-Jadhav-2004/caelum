@@ -2,6 +2,12 @@
 
 Release notes, newest first.
 
+## 0.5.9
+
+- Updated desktop and Python dependencies, including fixes for reported security advisories.
+
+- Fixed Linux release package provenance checks and made stable publication retry when a new draft takes time to appear.
+
 ## 0.5.8
 
 - Settings → Transcription offers Cohere Transcribe 2 and the smaller Nano model for offline dictation on CPU or Vulkan GPU. Download either model once to transcribe in 14 languages.
