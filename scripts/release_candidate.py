@@ -54,7 +54,8 @@ def package_names(value):
 
 
 def source_identity():
-    subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=ROOT, check=True)
+    subprocess.run(["git", "diff", "--exit-code", "--name-status", "HEAD", "--"],
+                   cwd=ROOT, check=True)
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if os.environ.get("GITHUB_SHA", sha) != sha:
         raise ValueError("Checkout differs from the candidate workflow commit")
