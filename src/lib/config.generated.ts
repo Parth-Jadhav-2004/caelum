@@ -56,6 +56,8 @@ export const localRuntimes: Record<string, string> = {
   "parakeet-v3": "sherpa-transducer",
   "parakeet-110m": "sherpa-transducer",
   "cohere-transcribe": "sherpa-cohere",
+  "cohere-transcribe-2.0-nano": "transcribe-cpp-cohere",
+  "cohere-transcribe-2.0": "transcribe-cpp-cohere",
   "whisper-turbo": "faster-whisper",
   "parakeet-v2": "sherpa-transducer",
   "canary-180m": "sherpa-canary",

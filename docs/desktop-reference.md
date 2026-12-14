@@ -168,8 +168,9 @@ stays literal.
 ### On this computer
 
 Settings → Transcription offers **On this computer | Online**. The local
-picker shows Parakeet, Small and quick, Most accurate (on ≥8 GB machines), and
-Any language, with five alternatives under **Show all models**. Hardware and
+picker includes Parakeet, Cohere Transcribe 2 Nano (528 MB), Cohere Transcribe 2
+(2.4 GB, for machines with at least 8 GB RAM), the original Cohere Transcribe,
+and Whisper. Use **Show all models** to see additional options. Hardware and
 language guide the recommendation; Hindi and other Indian languages are pointed
 to Online for now. Downloads are resumable, verified against pinned SHA-256
 values, and never start without your action.
@@ -197,8 +198,12 @@ uv sync --locked --extra dev --extra local --extra whisper
   --output /tmp/opencode/benchmark-results-parakeet-v3.json
 ```
 
-`local` installs sherpa-onnx for Parakeet, Cohere, Canary and Moonshine. `whisper` is optional and
-installs faster-whisper for `whisper-turbo`. With pip, use
+`local` installs sherpa-onnx for Parakeet, the original Cohere Transcribe,
+Canary and Moonshine, and transcribe.cpp for Cohere Transcribe 2 and Nano.
+Both Transcribe 2 variants accept an explicit language or can transcribe in
+Auto across 14 languages. They provide word timestamps but do not report a
+detected language code. `whisper` also installs faster-whisper for
+`whisper-turbo`. With pip, use
 `pip install 'caelum-dictation[local,whisper]'` from a version containing this preview.
 Speech models are never included in the wheel or downloaded by runtime initialization.
 The small MIT-licensed Silero voice detector is bundled for offline silence detection.
@@ -222,8 +227,9 @@ Dictionary replacements without uploading text.
 Settings → Transcription offers Auto, GPU and CPU execution and an idle unload
 period (five minutes by default; Never keeps the model resident). The base install
 includes CPU inference. For Parakeet and other sherpa models, see
-[optional NVIDIA setup and platform verification](nvidia.md). Auto checks
-the selected backend; GPU requires it to activate CUDA. Settings reports the
+[optional NVIDIA setup and platform verification](nvidia.md). GPU mode uses
+Vulkan for Cohere Transcribe 2 and Nano and requires CUDA for the other backends.
+Transcribe 2 Auto can use CPU without any GPU setup. Settings reports the
 loaded device. x86-64 processors without AVX2 are directed to Online before native
 runtimes are imported.
 
@@ -233,8 +239,8 @@ a local model is missing or cannot load; unclear speech and decode failures do
 not upload audio. History records the engine, model, and selected or detected
 language (Auto when an engine cannot report detection).
 
-New downloads record verified file sizes and modified times. Startup and loading
-use these quick checks; Check files still performs full SHA-256 verification.
+New downloads record verified file sizes and modified times. Model listings
+use these quick checks. Loading a model and **Check files** verify its full SHA-256.
 Old receipts receive a one-time verification to populate the cache.
 Local inference is serialized; cancellation discards its result, though an
 in-progress native decode must finish before the worker can unload.

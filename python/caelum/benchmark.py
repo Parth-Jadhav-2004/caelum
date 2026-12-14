@@ -216,7 +216,7 @@ async def local_benchmark(config, manifest, repeat, output, model_id, threads=0)
         waits = [row["release_to_ready_ms"] for row in successful]
         wers = [row["raw_wer"] for row in successful if row["raw_wer"] is not None]
         versions = {}
-        for name in ("sherpa-onnx", "faster-whisper", "ctranslate2", "numpy"):
+        for name in ("sherpa-onnx", "transcribe-cpp", "faster-whisper", "ctranslate2", "numpy"):
             try:
                 versions[name] = importlib.metadata.version(name)
             except importlib.metadata.PackageNotFoundError:
