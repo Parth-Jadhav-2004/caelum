@@ -24,6 +24,31 @@ def test_model_list_contract_hardware_gate_and_extra(tmp_path, monkeypatch):
     assert manager.list(Config(), replace(hardware, mem_total_mb=16384))["recommended"]["id"] == "parakeet-110m"
 
 
+def test_cohere_v2_variants_require_the_packaged_runtime_and_list_separately(tmp_path, monkeypatch):
+    modules = {"sherpa_onnx", "transcribe_cpp"}
+    monkeypatch.setattr("caelum.models.importlib.util.find_spec",
+                        lambda name: object() if name in modules else None)
+    manager = ModelManager(tmp_path)
+    hardware = Hardware(mem_total_mb=4096, arch="x86_64", avx2=True, disk_free_mb=10000)
+
+    def entries():
+        result = manager.list(Config(), hardware)
+        return {model["id"]: model for model in result["models"]}
+
+    nano = "cohere-transcribe-2.0-nano"
+    full = "cohere-transcribe-2.0"
+    assert entries()[nano]["disabled_reason"] == "Needs an extra component."
+    assert entries()[full]["disabled_reason"] == "Needs 8 GB memory"
+    modules.add("transcribe_cpp_native")
+    assert entries()[nano]["visible"] and entries()[nano]["disabled_reason"] is None
+    hardware.mem_total_mb = 8192
+    models = entries()
+    assert models[full]["visible"] and models[full]["disabled_reason"] is None
+    assert models[full]["download_bytes"] > models[nano]["download_bytes"]
+    assert all(models[model]["auto_language"] and len(models[model]["languages"]) == 14
+               for model in (nano, full))
+
+
 async def test_fresh_bootstrap_and_language_recommendations_leave_model_directory_empty(tmp_path, monkeypatch):
     path = tmp_path / "config.toml"
     save(Config(), path)

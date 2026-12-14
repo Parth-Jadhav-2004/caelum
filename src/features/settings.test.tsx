@@ -529,6 +529,8 @@ it.each([
   ["parakeet-110m", "unsupported characters"],
   ["canary-180m", "without vocabulary hints"],
   ["cohere-transcribe", "without vocabulary hints"],
+  ["cohere-transcribe-2.0", "without vocabulary hints"],
+  ["cohere-transcribe-2.0-nano", "without vocabulary hints"],
   ["moonshine-base", "without vocabulary hints"],
 ])("shows the hint support for %s and its configured fallback", (model, hint) => {
   render(<Dictionary config={{ ...testConfig, stt: {
