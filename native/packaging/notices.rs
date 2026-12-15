@@ -28,6 +28,12 @@ pub fn collect(
             dir.join(Path::new(path).file_name().unwrap()),
         )?;
     }
+    if os == "linux" {
+        fs::copy(
+            repo.join("native/assets/NotoSans-OFL-1.1.txt"),
+            dir.join("NotoSans-OFL-1.1.txt"),
+        )?;
+    }
     let mut sources = BTreeMap::new();
     for folder in [static_licenses, Path::new("packaging/notices")] {
         for path in files(folder)? {

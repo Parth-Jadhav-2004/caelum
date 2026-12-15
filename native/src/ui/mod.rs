@@ -742,16 +742,32 @@ impl Workspace {
     }
 }
 
+const INTER: &[u8] = include_bytes!("../../assets/Inter.ttf");
+
+// gpui-component probes a deliberately missing family during init. Inter is
+// our UI face, but only Noto Sans is in GPUI's built-in fallback list. A
+// minimal Linux image can have no installed member of that list.
+#[cfg(target_os = "linux")]
+fn register_linux_fonts(cx: &App) -> Result<()> {
+    cx.text_system().add_fonts(vec![
+        Cow::Borrowed(INTER),
+        Cow::Borrowed(include_bytes!("../../assets/NotoSans-Regular.ttf")),
+    ])
+}
+
 pub fn run(profile: Profile, background: bool) {
     gpui_platform::application()
         .with_assets(Assets)
         .run(move |cx: &mut App| {
+            #[cfg(target_os = "linux")]
+            if let Err(error) = register_linux_fonts(cx) {
+                eprintln!("Could not load desktop fonts: {error}");
+                cx.quit();
+                return;
+            }
             gpui_component::init(cx);
-            let _ = cx
-                .text_system()
-                .add_fonts(vec![Cow::Borrowed(include_bytes!(
-                    "../../assets/Inter.ttf"
-                ))]);
+            #[cfg(not(target_os = "linux"))]
+            let _ = cx.text_system().add_fonts(vec![Cow::Borrowed(INTER)]);
             let bounds = Bounds::centered(None, size(px(1100.), px(780.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

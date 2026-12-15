@@ -36,6 +36,17 @@ grep -qx 'fallback = "none"' "$config"
 "${app[@]}" models list >"$out/models.txt"
 grep -q 'parakeet-110m' "$out/models.txt"
 
+# Linux must be able to resolve a fallback even without a font package.
+# Keep the test configuration private to the test process.
+if [[ ${CAELUM_TEST_NO_SYSTEM_FONTS:-0} == 1 ]]; then
+    mkdir "$scratch/empty-fonts" "$scratch/font-cache"
+    export FONTCONFIG_FILE="$scratch/fonts.conf"
+    printf '<fontconfig><dir>%s</dir><cachedir>%s</cachedir></fontconfig>\n' \
+        "$scratch/empty-fonts" "$scratch/font-cache" >"$FONTCONFIG_FILE"
+    fc-list >"$out/system-fonts.txt"
+    [[ ! -s "$out/system-fonts.txt" ]]
+fi
+
 # Start a fresh X server. Never search the user's open windows or use live input.
 env -u WAYLAND_DISPLAY xvfb-run -a -s '-screen 0 1240x840x24 -nolisten tcp' \
     bash -s -- "$out" "${app[@]}" <<'DISPLAY_TEST'

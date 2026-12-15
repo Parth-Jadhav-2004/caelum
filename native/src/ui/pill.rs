@@ -156,6 +156,12 @@ impl Workspace {
 /// Replay the three active states without opening any desktop or audio services.
 pub fn demo(seconds: f64, high_contrast: bool) {
     gpui_platform::application().run(move |cx: &mut App| {
+        #[cfg(target_os = "linux")]
+        if let Err(error) = register_linux_fonts(cx) {
+            eprintln!("Could not load indicator fonts: {error}");
+            cx.quit();
+            return;
+        }
         let pill = Pill::create(Phase::Starting, high_contrast, cx);
         let attach = pill.clone();
         let opts = options(Phase::Starting, cx);

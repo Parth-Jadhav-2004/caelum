@@ -123,7 +123,7 @@ bash scripts/smoke-native-linux.sh /usr/bin/caelum \
   /tmp/caelum-smoke /usr/share/applications/io.caelum.Dictation.desktop
 ```
 
-The script creates and removes its own temporary profile, leaving the supplied model directory untouched. It opens setup on a private X server, checks the control socket and shutdown, verifies the copied weights, and replays the recording through the local CPU benchmark. It requires zero word errors and zero HTTP calls. Inspect `setup.xwd` for a readable first frame. Check the ordinary AppImage mount and the `APPIMAGE_EXTRACT_AND_RUN=1` path separately. Interactive tests of shortcuts, the tray, recording and focused-field delivery require a separate disposable session and the [desktop checklist](acceptance.md).
+The script creates and removes its own temporary profile, leaving the supplied model directory untouched. It opens setup on a private X server, checks the control socket and shutdown, verifies the copied weights, and replays the recording through the local CPU benchmark. It requires zero word errors and zero HTTP calls. Inspect `setup.xwd` for a readable first frame. Repeat with `CAELUM_TEST_NO_SYSTEM_FONTS=1` and a fresh results directory to check the embedded fallback with an empty fontconfig directory. This mode needs `fc-list`. Also check a clean dependency-only Arch installation so fonts pulled in by the QA tools cannot mask missing dependencies. Check the ordinary AppImage mount and the `APPIMAGE_EXTRACT_AND_RUN=1` path separately. Interactive tests of shortcuts, the tray, recording and focused-field delivery require a separate disposable session and the [desktop checklist](acceptance.md).
 
 ## Measurement and cutover
 

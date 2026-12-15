@@ -19,7 +19,10 @@ both are published alongside the font in [`website/fonts/OFL.txt`](website/fonts
 
 The native executable embeds a subset of Inter 4.001 from Google Fonts.
 [Font provenance and reproduction](native/assets/README.md) describe the
-upright variable face and the retained script coverage.
+upright variable face and the retained script coverage. Linux bundles Noto Sans
+Regular as a fallback, copyright 2012 Google Inc., under the
+[SIL Open Font License 1.1](native/assets/NotoSans-OFL-1.1.txt). Its complete
+notice ships in `licenses/NotoSans-OFL-1.1.txt`.
 
 The native distribution contains GPUI and Rust dependencies, Lucide icons
 from gpui-kit-assets, the Silero speech detector and the CPU speech runtimes.
