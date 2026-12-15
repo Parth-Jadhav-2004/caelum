@@ -77,7 +77,12 @@ fn text<W: Write>(archive: &mut Builder<W>, name: &str, value: &str, epoch: u64)
     Ok(())
 }
 
-fn payload<W: Write>(archive: &mut Builder<W>, stage: &Path, epoch: u64) -> Result<()> {
+fn payload<W: Write>(
+    archive: &mut Builder<W>,
+    stage: &Path,
+    epoch: u64,
+    target: &str,
+) -> Result<()> {
     ensure!(
         stage.join("lib/caelum/caelum").is_file(),
         "Missing desktop executable."
@@ -105,7 +110,13 @@ fn payload<W: Write>(archive: &mut Builder<W>, stage: &Path, epoch: u64) -> Resu
         if !dir.as_os_str().is_empty() {
             let mut h = header(epoch, 0o755, 0);
             h.set_entry_type(EntryType::Directory);
-            archive.append_data(&mut h, dir, io::empty())?;
+            // Pacman includes the trailing slash in its directory lookup.
+            // Missing it skips the directory's metadata during extraction.
+            let mut path = dir.to_owned();
+            if target == "arch" {
+                path.push("");
+            }
+            archive.append_data(&mut h, path, io::empty())?;
         }
     }
     for (dest, path) in entries {
@@ -191,7 +202,7 @@ fn deb(target: &str, stage: &Path, work: &Path, size: u64, epoch: u64) -> Result
     let control = metadata.into_inner()?.finish()?;
     let mut tmp = tempfile::tempfile_in(work)?;
     let mut tar = Builder::new(GzEncoder::new(&mut tmp, Compression::default()));
-    payload(&mut tar, stage, epoch)?;
+    payload(&mut tar, stage, epoch, target)?;
     tar.into_inner()?.finish()?;
     let name = format!("caelum_{VERSION}-1_{target}_amd64.deb");
     let mut out = File::create(work.join(&name))?;
@@ -248,7 +259,7 @@ license = MIT
     let source = work.join("package.tar");
     let mut tar = Builder::new(File::create(&source)?);
     text(&mut tar, ".PKGINFO", &info, epoch)?;
-    payload(&mut tar, stage, epoch)?;
+    payload(&mut tar, stage, epoch, "arch")?;
     drop(tar.into_inner()?);
     let name = format!("caelum-{VERSION}-1-x86_64.pkg.tar.zst");
     run(Command::new("zstd")
@@ -319,21 +330,27 @@ cp -a -- "$CAELUM_PAYLOAD/." "$RPM_BUILD_ROOT/"
     Ok(name)
 }
 
+#[cfg(unix)]
+fn appdir_entries(root: &Path) -> Result<()> {
+    use std::os::unix::fs::symlink;
+    symlink(EXECUTABLE, root.join("AppRun"))?;
+    symlink(
+        format!("usr/share/applications/{DESKTOP}"),
+        root.join(DESKTOP),
+    )?;
+    // The desktop still has the scalable icon in hicolor. File managers
+    // reading the AppDir thumbnail expect a PNG, including via symlinks.
+    fs::write(
+        root.join("caelum.png"),
+        include_bytes!("../../src-tauri/icons/128x128.png"),
+    )?;
+    symlink("caelum.png", root.join(".DirIcon"))?;
+    Ok(())
+}
+
 fn appimage(root: &Path, work: &Path) -> Result<String> {
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::symlink;
-        symlink(EXECUTABLE, root.join("AppRun"))?;
-        symlink(
-            format!("usr/share/applications/{DESKTOP}"),
-            root.join(DESKTOP),
-        )?;
-        symlink(
-            "usr/share/icons/hicolor/scalable/apps/caelum.svg",
-            root.join("caelum.svg"),
-        )?;
-        symlink("caelum.svg", root.join(".DirIcon"))?;
-    }
+    appdir_entries(root)?;
     let name = format!("Caelum-{VERSION}-x86_64.AppImage");
     run(Command::new(work.join("appimagetool"))
         .env("ARCH", "x86_64")
@@ -357,7 +374,7 @@ pub fn build(target: &str, stage: &Path, work: &Path, size: u64) -> Result<Strin
         "fedora-43" | "appimage" => {
             let mut payload_file = tempfile::tempfile_in(work)?;
             let mut archive = Builder::new(&mut payload_file);
-            payload(&mut archive, stage, epoch)?;
+            payload(&mut archive, stage, epoch, target)?;
             archive.into_inner()?;
             io::Seek::rewind(&mut payload_file)?;
             let root = work.join("AppDir");
@@ -378,6 +395,51 @@ mod tests {
     use flate2::read::GzDecoder;
     use std::collections::BTreeMap;
     use std::io::Read;
+
+    #[cfg(unix)]
+    #[test]
+    fn appimage_exposes_the_launcher_and_a_png_thumbnail() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let desktop = root.join("usr/share/applications").join(DESKTOP);
+        fs::create_dir_all(desktop.parent().unwrap())?;
+        fs::write(
+            &desktop,
+            include_bytes!("../../packaging/io.caelum.Dictation.desktop"),
+        )?;
+        appdir_entries(root)?;
+        assert_eq!(fs::read_link(root.join("AppRun"))?, Path::new(EXECUTABLE));
+        let entry = fs::read_to_string(root.join(DESKTOP))?;
+        assert!(!entry.contains('\r'));
+        assert!(entry.lines().any(|line| line == "Icon=caelum"));
+        let icon = fs::read(root.join(".DirIcon"))?;
+        assert!(icon.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert_eq!(&icon[16..24], &[0, 0, 0, 128, 0, 0, 0, 128]);
+        Ok(())
+    }
+
+    #[test]
+    fn pacman_directory_entries_end_in_slashes() -> Result<()> {
+        let stage = tempfile::tempdir()?;
+        fs::create_dir_all(stage.path().join("lib/caelum"))?;
+        fs::write(stage.path().join("lib/caelum/caelum"), b"binary")?;
+        let mut output = Builder::new(Vec::new());
+        payload(&mut output, stage.path(), 12, "arch")?;
+        let tar = output.into_inner()?;
+        let mut saw_bin = false;
+        for item in tar::Archive::new(&tar[..]).entries()? {
+            let item = item?;
+            let path = item.path_bytes();
+            let dir = item.header().entry_type().is_dir();
+            assert_eq!(path.ends_with(b"/"), dir, "{}", item.path()?.display());
+            if dir {
+                assert_eq!(item.header().mode()?, 0o755);
+                saw_bin |= path.as_ref() == b"opt/caelum/bin/";
+            }
+        }
+        assert!(saw_bin);
+        Ok(())
+    }
 
     #[test]
     fn debian_archive_has_one_executable_and_relocatable_launchers() -> Result<()> {
