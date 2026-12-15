@@ -1,0 +1,338 @@
+use super::*;
+
+pub(super) fn bytes(n: u64) -> String {
+    if n >= 1_000_000_000 {
+        format!("{:.1} GB", n as f64 / 1e9)
+    } else {
+        format!("{} MB", n.div_ceil(1_000_000))
+    }
+}
+impl Workspace {
+    pub(super) fn refresh_models(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let p = self.profile.clone();
+        background(
+            w,
+            cx,
+            move || {
+                let mut installed = BTreeMap::new();
+                let mut partial = BTreeMap::new();
+                for model in models::catalog() {
+                    installed.insert(model.id.clone(), model.installed(&p, false));
+                    partial.insert(model.id.clone(), model.partial(&p));
+                }
+                let available = fs2::available_space(&p.data).unwrap_or(u64::MAX);
+                Ok((
+                    installed,
+                    partial,
+                    models::storage_bytes(&p),
+                    models::timings(&p),
+                    available,
+                ))
+            },
+            |v, result, w, cx| {
+                if let Ok((installed, partial, storage, decode, available)) = result {
+                    v.library.installed = installed;
+                    v.library.partial = partial;
+                    v.library.storage_bytes = storage;
+                    v.library.decode = decode;
+                    v.library.available = available;
+                    v.try_pending_model(w, cx);
+                    if !v.progress.complete {
+                        v.arm_practice(w);
+                    }
+                }
+            },
+        );
+    }
+    fn start_next(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.library.active.is_some() {
+            return;
+        }
+        let Some(id) = self.library.queue.pop_front() else {
+            return;
+        };
+        let Some(model) = models::find(&id) else {
+            return;
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = async_channel::unbounded();
+        self.library.active = Some(Transfer {
+            id: id.clone(),
+            stop: stop.clone(),
+            cancel: false,
+            progress: models::Download {
+                status: "Starting",
+                received: 0,
+                total: model.download_bytes,
+            },
+        });
+        let p = self.profile.clone();
+        let task = cx.background_executor().spawn(async move {
+            model.download(&p, &stop, |event| {
+                let _ = tx.try_send(event);
+            })
+        });
+        cx.spawn_in(w, async move |weak, cx| {
+            while let Ok(event) = rx.recv().await {
+                if weak
+                    .update(cx, |view, cx| {
+                        if let Some(active) = &mut view.library.active {
+                            active.progress = event;
+                        }
+                        if view.page == Page::Settings && view.tab == Tab::Speech
+                            || !view.progress.complete
+                        {
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let result = task.await;
+            let _ = weak.update_in(cx, |view, w, cx| {
+                let Some(active) = view.library.active.take() else {
+                    return;
+                };
+                if active.cancel {
+                    if let Err(e) = model.cancel(&view.profile) {
+                        view.error(e.to_string());
+                    } else {
+                        view.info("Download cancelled.");
+                    }
+                } else if result.is_ok() {
+                    view.library.errors.remove(&model.id);
+                    view.library.installed.insert(model.id.clone(), true);
+                    if view.library.pending.as_ref() == Some(&model.id) {
+                        view.try_pending_model(w, cx);
+                    } else {
+                        view.info(format!(
+                            "{} is downloaded and verified. Select it to use it.",
+                            model.label
+                        ));
+                    }
+                } else if active.stop.load(Ordering::Acquire) {
+                    view.info("Download paused. You can resume it later.");
+                } else if let Err(error) = result {
+                    view.library
+                        .errors
+                        .insert(model.id.clone(), error.to_string());
+                    view.error(error.to_string());
+                }
+                view.refresh_models(w, cx);
+                view.start_next(w, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    pub(super) fn model_action(
+        &mut self,
+        verb: &str,
+        id: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let m = models::find(id).context("Unknown model.")?;
+        if verb != "menu" {
+            self.close_model_menu(w, cx);
+        }
+        match verb {
+            "choose" => {
+                self.library.selected = Some(id.into());
+                self.notice = None;
+                w.focus(&self.library.radios[id].focus, cx);
+            }
+            "all" => self.library.expanded = !self.library.expanded,
+            "menu" => self.toggle_model_menu(id, w.last_input_was_keyboard(), w, cx),
+            "ask-remove" => {
+                self.can_edit()?;
+                self.ask(
+                    format!("Remove {}?", m.label),
+                    format!(
+                        "This frees {}. You can download it again anytime.",
+                        bytes(m.disk_bytes)
+                    ),
+                    Cmd::Model("remove", id.to_owned()),
+                    w,
+                    cx,
+                );
+            }
+            "download" | "download-use" => {
+                if verb == "download-use" {
+                    self.library.pending = Some(id.into());
+                }
+                self.library.errors.remove(id);
+                ensure!(
+                    !self.library.queue.contains(&m.id)
+                        && self.library.active.as_ref().is_none_or(|a| a.id != id),
+                    "Download already queued."
+                );
+                self.library.queue.push_back(m.id.clone());
+                self.notice = None;
+                self.start_next(w, cx);
+            }
+            "cancel" | "pause" => {
+                if verb == "cancel" && self.library.pending.as_deref() == Some(id) {
+                    self.library.pending = None;
+                }
+                if let Some(active) = &mut self.library.active
+                    && active.id == id
+                {
+                    active.cancel = verb == "cancel";
+                    active.stop.store(true, Ordering::Release);
+                } else if let Some(i) = self.library.queue.iter().position(|v| v == id) {
+                    self.library.queue.remove(i);
+                } else if verb == "cancel" {
+                    m.cancel(&self.profile)?;
+                    self.refresh_models(w, cx);
+                }
+            }
+            "details" => {
+                self.library.detail =
+                    (self.library.detail.as_deref() != Some(id)).then(|| id.into());
+            }
+            "use" => {
+                self.can_edit()?;
+                self.flush(w, cx)?;
+                self.library.pending = Some(id.into());
+                self.try_pending_model(w, cx);
+            }
+            "remove" | "verify" => {
+                self.can_edit()?;
+                let profile = self.profile.clone();
+                let selected = if self.cfg.stt.engine == "local" || self.cfg.stt.fallback == "local"
+                {
+                    self.cfg.stt.local_model.clone()
+                } else {
+                    String::new()
+                };
+                let remove = verb == "remove";
+                self.notice = None;
+                self.busy = Some(if remove {
+                    "Removing model…"
+                } else {
+                    "Checking all model files…"
+                });
+                background(
+                    w,
+                    cx,
+                    move || {
+                        if remove {
+                            m.remove(&profile, &selected)?;
+                        }
+                        Ok(remove || m.installed(&profile, true))
+                    },
+                    move |v, result, w, cx| {
+                        v.busy = None;
+                        match result {
+                            Ok(true) => {
+                                v.library.errors.remove(&m.id);
+                                if remove {
+                                    v.info("Model removed.");
+                                }
+                            }
+                            Ok(false) => {
+                                v.library.errors.insert(
+                                    m.id.clone(),
+                                    format!(
+                                        "Some files are damaged. Download them again ({}).",
+                                        bytes(m.download_bytes)
+                                    ),
+                                );
+                            }
+                            Err(e) => {
+                                v.library.errors.insert(m.id.clone(), e.to_string());
+                                v.error(e.to_string());
+                            }
+                        }
+                        v.refresh_models(w, cx);
+                    },
+                );
+            }
+            _ => bail!("Unknown model request."),
+        }
+        Ok(())
+    }
+    /// Only publish the candidate id after the decoder has been constructed.
+    /// A download may finish while setup is testing the microphone.
+    pub(super) fn try_pending_model(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.library.pending.clone() else {
+            return;
+        };
+        if self.busy.is_some()
+            || self.phase.busy()
+            || self.library.loading.is_some()
+            || self.library.installed.get(&id) != Some(&true)
+        {
+            return;
+        }
+        if self.cfg.stt.engine != "local" && self.cfg.stt.fallback != "local" {
+            self.library.pending = None;
+            return;
+        }
+        let mut speech = self.cfg.stt.clone();
+        let previous = speech.clone();
+        speech.local_model = id.clone();
+        self.library.loading = Some(id.clone());
+        let engine = self.engine.clone();
+        background(
+            w,
+            cx,
+            move || {
+                engine
+                    .local
+                    .prepare(&speech, Arc::new(AtomicBool::new(false)))?;
+                Ok(())
+            },
+            move |v, r, w, cx| {
+                v.library.loading = None;
+                if v.library.pending.as_ref() != Some(&id) {
+                    v.try_pending_model(w, cx);
+                    return;
+                }
+                v.library.pending = None;
+                if v.cfg.stt != previous {
+                    return;
+                }
+                match r.and_then(|()| {
+                    let mut cfg = v.cfg.clone();
+                    cfg.stt.local_model = id.clone();
+                    v.store_settings(cfg, w, cx)
+                }) {
+                    Ok(()) => {
+                        v.library.errors.remove(&id);
+                        v.draft.stt.local_model = id.clone();
+                        v.library.selected = Some(id);
+                        if v.cfg.stt.engine == "local" {
+                            v.checked("provider");
+                        }
+                        if v.progress.complete {
+                            v.info("Local dictation is ready.");
+                        } else {
+                            v.arm_practice(w);
+                        }
+                    }
+                    Err(e) => {
+                        v.library.errors.insert(id, e.to_string());
+                        v.error(e.to_string());
+                    }
+                }
+            },
+        );
+    }
+    pub(super) fn selected_model(&self, language: &str) -> Option<&'static models::Model> {
+        self.library
+            .selected
+            .as_deref()
+            .and_then(models::find)
+            .or_else(|| self.library.pending.as_deref().and_then(models::find))
+            .or_else(|| models::find(&self.draft.stt.local_model))
+            .or_else(|| {
+                (!self.progress.complete)
+                    .then(|| models::recommend(language).and_then(models::find))
+                    .flatten()
+            })
+    }
+}

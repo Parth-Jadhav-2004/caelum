@@ -9,7 +9,7 @@ commands in the [desktop development reference](docs/desktop-reference.md#develo
 Run relevant tests before opening a change. For IPC changes, regenerate both
 contracts and add a failure-path test; see [docs/ipc.md](docs/ipc.md).
 
-Keep capture/provider/history logic in Python and UI components in React/shadcn.
+For the shipping desktop, keep capture, provider and history logic in Python and UI components in React/shadcn. The separate [GPUI port](docs/gpui-port.md) keeps these paths in Rust. Use isolated test profiles and compare the same recordings and models on both paths before changing speech behavior.
 Use semantic theme tokens, real recording state, accessible labels, keyboard
 controls, and reduced motion. Use one short CHANGELOG bullet per user-visible outcome. Group related fixes and put test evidence in the PR or release qualification issue.
 Do not add fabricated waveform activity, transcript telemetry, or credentials

@@ -4,6 +4,10 @@ For downloads and first dictation, see the [project README](../README.md). Run s
 
 ## Development
 
+For the [Rust and GPUI desktop](gpui-port.md), start in `native/`. Its build, replay and packaging commands are independent of the shipping Tauri build below. Run only one build against a given profile at a time.
+
+### Shipping Tauri build
+
 To try the native app on a clean checkout with a fresh profile, follow [Try dev on Linux](try-dev.md).
 
 Requires Node 24+, the repository's pinned Rust toolchain, uv, Python 3.11–3.14, PortAudio, WebKitGTK 4.1,

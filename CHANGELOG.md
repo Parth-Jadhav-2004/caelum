@@ -4,6 +4,7 @@ Release notes, newest first.
 
 ## 0.5.9
 
+- A separate Rust and GPUI preview runs dictation without a webview or Python runtime and shows a click-through level meter while recording.
 - With **Start at login** enabled on Windows, Caelum starts in the system tray. Open it from the tray or Start menu when you need the window.
 - The Windows and Hyprland recording pill shows Starting, live microphone levels and Transcribing, then closes. Clicks pass through to the app underneath.
 - Updated desktop and Python dependencies, including fixes for reported security advisories.

@@ -1,0 +1,5 @@
+# Keep the embedded prompt identical in Windows and Unix checkouts.
+src/cleanup-prompt.txt text eol=lf
+
+# Redistribute the vendor's original CRLF notice without normalization.
+packaging/notices/intel-openmp-License.txt -text whitespace=-trailing-space,-cr-at-eol

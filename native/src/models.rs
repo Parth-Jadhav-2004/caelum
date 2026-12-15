@@ -1,0 +1,690 @@
+//! The committed catalog is the only source of paths, URLs, lengths and hashes.
+mod inspect;
+#[cfg(feature = "local")]
+pub mod nvidia;
+use crate::profile::{Profile, private_dir};
+use anyhow::{Context, Result, bail, ensure};
+use chrono::Utc;
+use reqwest::{blocking::Client, header};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashSet,
+    fs::{self, File, OpenOptions},
+    io::{BufReader, Read, Write},
+    path::{Component, Path, PathBuf},
+    sync::{
+        LazyLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant, SystemTime},
+};
+
+#[derive(Deserialize)]
+struct Catalog {
+    version: u32,
+    models: Vec<Model>,
+}
+#[derive(Deserialize)]
+pub struct Model {
+    pub id: String,
+    pub label: String,
+    pub blurb: String,
+    pub runtime: String,
+    pub languages: Vec<String>,
+    pub auto_language: bool,
+    pub tier: String,
+    pub licence: Licence,
+    pub revision: String,
+    pub files: Vec<Weight>,
+    pub sources: Vec<Source>,
+    pub download_bytes: u64,
+    pub disk_bytes: u64,
+    pub min_disk_free_mb: u64,
+    #[serde(default)]
+    pub min_mem_total_mb: u64,
+    pub min_ram_available_mb: u64,
+    pub reference_wait_ms: Option<u64>,
+    pub wer: WordErrors,
+}
+#[derive(Deserialize)]
+pub struct WordErrors {
+    pub open_asr_latest: Option<f64>,
+    pub open_asr_v1_1: Option<f64>,
+}
+#[derive(Deserialize)]
+pub struct Licence {
+    pub id: String,
+    pub attribution: String,
+    pub url: String,
+}
+#[derive(Serialize, Deserialize, Debug)]
+pub struct Weight {
+    pub role: String,
+    pub path: String,
+    pub bytes: u64,
+    pub sha256: String,
+}
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Source {
+    Files {
+        base: String,
+    },
+    Archive {
+        url: String,
+        bytes: u64,
+        sha256: String,
+        strip: usize,
+    },
+}
+static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../python/caelum/model_catalog.json"))
+        .expect("Checked-in model catalog")
+});
+pub fn catalog() -> &'static [Model] {
+    &CATALOG.models
+}
+pub fn find(id: &str) -> Option<&'static Model> {
+    catalog().iter().find(|m| m.id == id)
+}
+/// A previous model's timings still belong to it after idle eviction.
+pub fn timings(profile: &Profile) -> std::collections::BTreeMap<String, f64> {
+    let data = crate::profile::read_private(&profile.data.join("models/stats.json"), true)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let values: Value = serde_json::from_slice(&data).unwrap_or_default();
+    catalog()
+        .iter()
+        .filter_map(|m| {
+            let ms = values[&m.id]["decode_ms"].as_f64()?;
+            (ms.is_finite() && ms > 0.).then(|| (m.id.clone(), ms))
+        })
+        .collect()
+}
+
+pub fn storage_bytes(profile: &Profile) -> u64 {
+    fn size(path: &Path, depth: u8) -> u64 {
+        if depth > 12 || path.is_symlink() {
+            return 0;
+        }
+        let Ok(entries) = fs::read_dir(path) else {
+            return 0;
+        };
+        entries
+            .flatten()
+            .filter_map(|e| {
+                let ty = e.file_type().ok()?;
+                if ty.is_file() {
+                    Some(e.metadata().ok()?.len())
+                } else if ty.is_dir() {
+                    Some(size(&e.path(), depth + 1))
+                } else {
+                    None
+                }
+            })
+            .fold(0u64, u64::saturating_add)
+    }
+    size(&profile.data.join("models"), 0)
+}
+pub fn logical_cores() -> usize {
+    std::thread::available_parallelism().map_or(1, usize::from)
+}
+
+#[cfg(windows)]
+pub(crate) fn peak_rss_mb() -> Option<f64> {
+    use windows_sys::Win32::System::{
+        ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
+        Threading::GetCurrentProcess,
+    };
+    let size = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    let mut counters = PROCESS_MEMORY_COUNTERS {
+        cb: size,
+        ..Default::default()
+    };
+    // The kernel fills only the supplied structure for this process.
+    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, size) };
+    (ok != 0).then_some(counters.PeakWorkingSetSize as f64 / 1048576.)
+}
+#[cfg(unix)]
+pub(crate) fn peak_rss_mb() -> Option<f64> {
+    let stats = fs::read_to_string("/proc/self/status").ok()?;
+    stats
+        .lines()
+        .find(|s| s.starts_with("VmHWM:"))?
+        .split_whitespace()
+        .nth(1)?
+        .parse::<f64>()
+        .ok()
+        .map(|kb| kb / 1024.)
+}
+
+pub fn memory_mb() -> (u64, u64) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut stats = MEMORYSTATUSEX {
+            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as _,
+            ..Default::default()
+        };
+        if unsafe { GlobalMemoryStatusEx(&mut stats) } != 0 {
+            return (stats.ullTotalPhys >> 20, stats.ullAvailPhys >> 20);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    if let Ok(info) = fs::read_to_string("/proc/meminfo") {
+        let mb = |key: &str| {
+            info.lines()
+                .find_map(|l| {
+                    l.strip_prefix(key)?
+                        .split_whitespace()
+                        .next()?
+                        .parse::<u64>()
+                        .ok()
+                })
+                .unwrap_or(0)
+                / 1024
+        };
+        return (mb("MemTotal:"), mb("MemAvailable:"));
+    }
+    (0, 0)
+}
+
+pub fn supported() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        std::is_x86_feature_detected!("avx2")
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        true
+    }
+}
+pub fn recommend(language: &str) -> Option<&'static str> {
+    let language = language.split(['-', '_']).next().unwrap_or_default();
+    if !supported()
+        || matches!(
+            language,
+            "hi" | "mr"
+                | "bn"
+                | "ta"
+                | "te"
+                | "gu"
+                | "kn"
+                | "ml"
+                | "pa"
+                | "or"
+                | "ur"
+                | "as"
+                | "ne"
+                | "sa"
+        )
+    {
+        return None;
+    }
+    let (total, available) = memory_mb();
+    let matches = |id| find(id).unwrap().languages.iter().any(|l| l == language);
+    if !language.is_empty() && !matches("parakeet-v3") {
+        return Some(if matches("cohere-transcribe") && total >= 8192 {
+            "cohere-transcribe"
+        } else {
+            "whisper-turbo"
+        });
+    }
+    if total < 6144 || available < 2500 || logical_cores() < 4 {
+        if language == "en" || language.is_empty() {
+            return Some("parakeet-110m");
+        }
+        if available < 2048 {
+            return None;
+        }
+    }
+    Some("parakeet-v3")
+}
+
+pub fn sha256(path: &Path) -> Result<String> {
+    let mut hash = Sha256::new();
+    let mut reader = BufReader::with_capacity(256 * 1024, File::open(path)?);
+    std::io::copy(&mut reader, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+fn regular(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file() && !meta.is_symlink())
+}
+fn matches(path: &Path, bytes: u64, expected: &str, full: bool) -> bool {
+    regular(path)
+        && fs::metadata(path).is_ok_and(|m| m.len() == bytes)
+        && (!full || sha256(path).is_ok_and(|s| s == expected))
+}
+fn stats(dir: &Path, model: &Model) -> Result<Value> {
+    let mut result = json!({});
+    for w in &model.files {
+        let md = dir.join(&w.path).symlink_metadata()?;
+        ensure!(
+            md.is_file() && md.len() == w.bytes,
+            "Missing or incomplete model file."
+        );
+        let ns = md
+            .modified()?
+            .duration_since(SystemTime::UNIX_EPOCH)?
+            .as_nanos() as u64;
+        result[&w.path] = json!({"size":md.len(),"mtime_ns":ns});
+    }
+    Ok(result)
+}
+impl Model {
+    pub fn path(&self, p: &Profile) -> PathBuf {
+        p.data.join("models").join(&self.id)
+    }
+    pub fn file(&self, dir: &Path, role: &str) -> Result<PathBuf> {
+        Ok(dir.join(
+            &self
+                .files
+                .iter()
+                .find(|f| f.role == role)
+                .context("Missing model file role.")?
+                .path,
+        ))
+    }
+    pub fn installed(&self, p: &Profile, full: bool) -> bool {
+        self.verify_dir(&self.path(p), full).is_ok()
+    }
+    fn verify_dir(&self, dir: &Path, full: bool) -> Result<()> {
+        let receipt = dir.join("receipt.json");
+        ensure!(
+            !dir.is_symlink() && regular(&receipt),
+            "Download this model first."
+        );
+        let data: Value = serde_json::from_reader(File::open(receipt)?.take(1_048_576))?;
+        ensure!(
+            data["id"] == self.id
+                && data["catalog_version"] == CATALOG.version
+                && data["revision"] == self.revision
+                && data["files"] == json!(self.files),
+            "Model version or file list changed."
+        );
+        let current = stats(dir, self)?;
+        ensure!(
+            data.get("file_stats").is_none_or(|s| s == &current),
+            "Model file times changed."
+        );
+        if full {
+            for w in &self.files {
+                ensure!(
+                    sha256(&dir.join(&w.path))? == w.sha256,
+                    "Model file verification failed."
+                );
+            }
+        }
+        Ok(())
+    }
+    pub fn partial(&self, p: &Profile) -> u64 {
+        let dir = p.data.join("models/.download").join(&self.id);
+        let length = |path: PathBuf| {
+            path.symlink_metadata()
+                .ok()
+                .filter(|m| m.is_file())
+                .map_or(0, |m| m.len())
+        };
+        let files = self
+            .files
+            .iter()
+            .map(|w| {
+                length(dir.join("install").join(&w.path))
+                    .max(length(dir.join(format!("{}.part", w.path))))
+            })
+            .sum::<u64>();
+        files.max(length(dir.join("archive.tar.bz2.part")))
+    }
+    fn lock(&self, p: &Profile) -> Result<File> {
+        let root = p.data.join("models");
+        private_dir(&root)?;
+        let path = root.join(".lock");
+        ensure!(!path.is_symlink(), "Invalid model lock file.");
+        let lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(path)?;
+        fs2::FileExt::try_lock_exclusive(&lock).context("Another model operation is running.")?;
+        Ok(lock)
+    }
+    pub fn remove(&self, p: &Profile, active: &str) -> Result<()> {
+        ensure!(
+            active != self.id,
+            "Select another speech model before removing this one."
+        );
+        let _lock = self.lock(p)?;
+        let path = self.path(p);
+        if path.exists() {
+            self.verify_dir(&path, false)
+                .context("Cannot remove an unrecognized model folder.")?;
+            fs::remove_dir_all(path)?;
+        }
+        Ok(())
+    }
+    pub fn cancel(&self, p: &Profile) -> Result<()> {
+        let _lock = self.lock(p)?;
+        let dir = p.data.join("models/.download");
+        private_dir(&dir)?;
+        let path = dir.join(&self.id);
+        ensure!(!path.is_symlink(), "Invalid staging folder.");
+        if path.exists() {
+            self.restore(p, &path)?;
+            fs::remove_dir_all(path)?;
+        }
+        Ok(())
+    }
+    fn restore(&self, p: &Profile, work: &Path) -> Result<()> {
+        let previous = work.join("previous");
+        if previous.exists() && !self.path(p).exists() {
+            ensure!(!previous.is_symlink(), "Invalid model backup.");
+            fs::rename(previous, self.path(p))?;
+        }
+        Ok(())
+    }
+
+    pub fn download(
+        &self,
+        p: &Profile,
+        stop: &AtomicBool,
+        mut on_progress: impl FnMut(Download),
+    ) -> Result<()> {
+        ensure!(
+            supported(),
+            "This processor does not support local speech recognition."
+        );
+        ensure!(
+            memory_mb().0 >= self.min_mem_total_mb,
+            "This model needs more system memory."
+        );
+        let _lock = self.lock(p)?;
+        let root = p.data.join("models/.download");
+        private_dir(&root)?;
+        let work = root.join(&self.id);
+        private_dir(&work)?;
+        self.restore(p, &work)?;
+        if self.installed(p, true) {
+            return Ok(());
+        }
+        let dest = self.path(p);
+        ensure!(!dest.is_symlink(), "Invalid model folder.");
+        if dest.exists() {
+            let receipt = dest.join("receipt.json");
+            ensure!(
+                regular(&receipt),
+                "An unrelated folder occupies the model destination."
+            );
+            let record: Value = serde_json::from_reader(File::open(receipt)?.take(1_048_576))?;
+            ensure!(
+                record["id"] == self.id,
+                "An unrelated folder occupies the model destination."
+            );
+        }
+        let stage = work.join("install");
+        private_dir(&stage)?;
+        let client = Client::builder()
+            .https_only(true)
+            .timeout(Duration::from_secs(3600))
+            .connect_timeout(Duration::from_secs(10))
+            .build()?;
+        let mut last = anyhow::anyhow!("This model has no download source.");
+        for source in &self.sources {
+            let total = match source {
+                Source::Files { .. } => self.files.iter().map(|f| f.bytes).sum(),
+                Source::Archive { bytes, .. } => *bytes,
+            };
+            let mut transfer = Transfer {
+                client: &client,
+                stop,
+                report: &mut on_progress,
+                total,
+                done: 0,
+                last: Instant::now() - Duration::from_secs(1),
+            };
+            let needed = total.saturating_sub(self.partial(p))
+                + 200_000_000
+                + if matches!(source, Source::Archive { .. }) {
+                    self.disk_bytes
+                } else {
+                    0
+                };
+            ensure!(
+                fs2::available_space(&work)? >= needed,
+                "Free at least {:.1} GB to download this model.",
+                needed as f64 / 1e9
+            );
+            let result = match source {
+                Source::Files { base } => self.files.iter().try_for_each(|w| -> Result<()> {
+                    transfer.check()?;
+                    let path = stage.join(&w.path);
+                    if matches(&path, w.bytes, &w.sha256, true) {
+                        transfer.done += w.bytes;
+                        return Ok(());
+                    }
+                    let part = work.join(format!("{}.part", w.path));
+                    transfer.fetch(&format!("{base}{}", w.path), &part, w.bytes, &w.sha256)?;
+                    fs::rename(part, path)?;
+                    Ok(())
+                }),
+                Source::Archive {
+                    url,
+                    bytes,
+                    sha256,
+                    strip,
+                } => {
+                    let part = work.join("archive.tar.bz2.part");
+                    transfer.fetch(url, &part, *bytes, sha256).and_then(|_| {
+                        transfer.state("Unpacking", 0);
+                        self.extract(&part, &stage, *strip, stop)
+                    })
+                }
+            };
+            transfer.check()?;
+            if let Err(e) = result {
+                last = e;
+                continue;
+            }
+            transfer.state("Verifying", 0);
+            for w in &self.files {
+                transfer.check()?;
+                ensure!(
+                    matches(&stage.join(&w.path), w.bytes, &w.sha256, true),
+                    "Downloaded files failed verification."
+                );
+            }
+            let receipt = json!({"id":self.id,"catalog_version":CATALOG.version,"revision":self.revision,"files":self.files,
+                "file_stats":stats(&stage,self)?,"verified_at":Utc::now().to_rfc3339(),"source":source});
+            crate::profile::write_private(
+                &stage.join("receipt.json"),
+                &serde_json::to_vec(&receipt)?,
+            )?;
+            transfer.check()?;
+            transfer.state("Installing", 0);
+            let previous = work.join("previous");
+            if dest.exists() {
+                ensure!(
+                    !previous.exists(),
+                    "An earlier model backup needs recovery."
+                );
+                fs::rename(&dest, &previous)?;
+            }
+            if let Err(e) = fs::rename(&stage, &dest) {
+                self.restore(p, &work)?;
+                return Err(e.into());
+            }
+            let _ = fs::remove_dir_all(&work);
+            return Ok(());
+        }
+        Err(last)
+    }
+    fn extract(&self, path: &Path, stage: &Path, strip: usize, stop: &AtomicBool) -> Result<()> {
+        let stream = bzip2::read::BzDecoder::new(BufReader::new(File::open(path)?));
+        let mut tar = tar::Archive::new(stream);
+        let mut seen = HashSet::new();
+        for e in tar.entries()? {
+            let mut e = e?;
+            ensure!(!stop.load(Ordering::Relaxed), "Download paused.");
+            let name = e.path()?;
+            ensure!(
+                name.components()
+                    .all(|c| matches!(c, Component::Normal(_) | Component::CurDir)),
+                "Invalid archive path."
+            );
+            if e.header().entry_type().is_dir() {
+                continue;
+            }
+            ensure!(e.header().entry_type().is_file(), "Invalid archive entry.");
+            let relative = name.components().skip(strip).collect::<PathBuf>();
+            let Some(w) = self.files.iter().find(|w| Path::new(&w.path) == relative) else {
+                continue;
+            };
+            ensure!(
+                seen.insert(&w.path) && e.size() == w.bytes,
+                "Invalid model archive length."
+            );
+            let mut tmp = tempfile::NamedTempFile::new_in(stage)?;
+            ensure!(
+                std::io::copy(&mut e, &mut tmp)? == w.bytes,
+                "Incomplete model archive."
+            );
+            tmp.persist(stage.join(&w.path))?;
+        }
+        ensure!(
+            seen.len() == self.files.len(),
+            "The archive is missing files."
+        );
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Download {
+    pub status: &'static str,
+    pub received: u64,
+    pub total: u64,
+}
+struct Transfer<'a> {
+    client: &'a Client,
+    stop: &'a AtomicBool,
+    report: &'a mut dyn FnMut(Download),
+    total: u64,
+    done: u64,
+    last: Instant,
+}
+impl Transfer<'_> {
+    fn check(&self) -> Result<()> {
+        ensure!(!self.stop.load(Ordering::Relaxed), "Download paused.");
+        Ok(())
+    }
+    fn state(&mut self, status: &'static str, offset: u64) {
+        (self.report)(Download {
+            status,
+            received: self.done + offset,
+            total: self.total,
+        });
+        self.last = Instant::now();
+    }
+    fn fetch(&mut self, url: &str, path: &Path, size: u64, expected: &str) -> Result<()> {
+        ensure!(
+            !path.is_symlink() && (!path.exists() || regular(path)),
+            "Invalid download file."
+        );
+        let mut offset = path.metadata().map_or(0, |m| m.len());
+        if offset == size && matches(path, size, expected, true) {
+            self.done += size;
+            return Ok(());
+        }
+        if offset >= size {
+            fs::remove_file(path)?;
+            offset = 0;
+        }
+        self.check()?;
+        let mut res = self
+            .client
+            .get(inspect::source_url(url)?)
+            .header(header::RANGE, format!("bytes={offset}-"))
+            .header(header::ACCEPT_ENCODING, "identity")
+            .send()
+            .map_err(|_| anyhow::anyhow!("Download stopped. Check your connection."))?;
+        match res.status().as_u16() {
+            200 => offset = 0,
+            206 => ensure!(
+                res.headers()
+                    .get(header::CONTENT_RANGE)
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|v| v.starts_with(&format!("bytes {offset}-"))),
+                "Could not resume this file."
+            ),
+            _ => bail!("Download server returned HTTP {}.", res.status().as_u16()),
+        }
+        let mut out = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .append(offset != 0)
+            .truncate(offset == 0)
+            .open(path)?;
+        let mut buf = vec![0; 128 * 1024];
+        loop {
+            self.check()?;
+            let n = res.read(&mut buf).context("Download interrupted.")?;
+            if n == 0 {
+                break;
+            }
+            offset += n as u64;
+            ensure!(offset <= size, "The server exceeded the pinned file size.");
+            out.write_all(&buf[..n])?;
+            if self.last.elapsed() >= Duration::from_millis(120) {
+                self.state("Downloading", offset);
+            }
+        }
+        out.sync_all()?;
+        drop(out);
+        ensure!(offset == size, "Download interrupted. Resume to continue.");
+        if sha256(path)? != expected {
+            fs::remove_file(path)?;
+            bail!("Download failed its SHA-256 check.")
+        }
+        self.done += size;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn catalog_has_flat_unique_files_and_pinned_https_sources() {
+        let raw: Value =
+            serde_json::from_str(include_str!("../../python/caelum/model_catalog.json")).unwrap();
+        let mut ids = HashSet::new();
+        assert_eq!(catalog().len(), 11);
+        for (m, original) in catalog().iter().zip(raw["models"].as_array().unwrap()) {
+            assert!(ids.insert(&m.id));
+            assert_eq!(json!(m.files), original["files"]);
+            assert!(
+                m.id.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
+                    && !m.id.starts_with('.')
+            );
+            for w in &m.files {
+                assert!(
+                    w.bytes > 0
+                        && w.sha256.len() == 64
+                        && Path::new(&w.path).file_name().unwrap() == w.path.as_str()
+                );
+            }
+            for s in &m.sources {
+                let url = match s {
+                    Source::Files { base } => base,
+                    Source::Archive { url, .. } => url,
+                };
+                assert!(url.starts_with("https://"));
+            }
+        }
+        assert!(recommend("hi-IN").is_none());
+    }
+}

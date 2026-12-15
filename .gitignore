@@ -6,6 +6,7 @@ __pycache__/
 .env*
 !.env.example
 config.toml
+!native/.cargo/config.toml
 environment
 *.pem
 !python/caelum/update-public.pem
@@ -34,6 +35,7 @@ docs/product-page-components.html
 
 node_modules/
 src-tauri/target/
+native/target/
 src-tauri/gen/schemas/
 src-tauri/binaries/
 src-tauri/windows-runtime/
