@@ -426,7 +426,8 @@ def test_draft_visibility_retries_only_reads(release_candidate, monkeypatch, vis
         github.info if visible and github.release.call_count >= 3 else None
     ))
     delays = []
-    monkeypatch.setattr(publisher.time, "sleep", delays.append)
+    # Subprocess waits can sleep too. Observe only the publisher's backoff.
+    monkeypatch.setattr(publisher, "time", Mock(sleep=delays.append))
     if visible:
         promote(release_candidate, github)
         assert github.publish_count == 1 and delays == [1]
