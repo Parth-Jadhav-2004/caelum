@@ -237,11 +237,28 @@ struct Recording {
     capture: Option<Capture>,
     media: Option<Box<dyn Media>>,
     chunks: Option<Chunks>,
+    preparing: bool,
+    missing_model: bool,
     pcm: Option<Arc<Vec<i16>>>,
     stop: Arc<AtomicBool>,
     expires: Option<Instant>,
     released: Instant,
 }
+impl Recording {
+    fn should_prepare(&self, kind: Kind, level: Level) -> bool {
+        !self.preparing
+            && kind == Kind::Dictation
+            // Only prepare strictly local recordings. Decisions about
+            // fallback providers must be made on the completed recording.
+            && self.cfg.stt.engine == "local"
+            && self.cfg.stt.fallback == "none"
+            && !self.cfg.stt.local_model.is_empty()
+            && !level.full
+            && level.duration_ms() >= self.cfg.app.minimum_recording_ms as usize
+            && level.audible()
+    }
+}
+
 impl Drop for Recording {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
@@ -300,7 +317,15 @@ impl Session {
         self.emit(Event::Phase(phase, self.kind));
     }
     fn clear(&mut self) {
-        self.task = None;
+        // A live recording always finishes with the settings captured at
+        // press. Apply a later model or device change only after it ends.
+        if self
+            .task
+            .take()
+            .is_some_and(|task| task.cfg.stt != self.cfg.stt)
+        {
+            self.engine.local.configure(&self.cfg.stt);
+        }
         self.held = false;
         self.gestures.current = None;
         self.generation = self.generation.wrapping_add(1);
@@ -384,8 +409,22 @@ impl Session {
         use Action::*;
         match action {
             Configure { cfg, enabled } => {
-                if self.cfg.stt != cfg.stt {
+                if !self.phase.busy() && self.cfg.stt != cfg.stt {
                     self.engine.local.configure(&cfg.stt);
+                }
+                // Only a missing local model permits repairing the decoder
+                // choice for retained audio. Never change where it can be sent.
+                if self.phase == Phase::Retry
+                    && let Some(task) = &mut self.task
+                    && task.missing_model
+                    && task.cfg.stt.engine == "local"
+                    && cfg.stt.engine == "local"
+                    && !cfg.stt.local_model.is_empty()
+                {
+                    Arc::make_mut(&mut task.cfg)
+                        .stt
+                        .local_model
+                        .clone_from(&cfg.stt.local_model);
                 }
                 self.cfg = cfg;
                 self.enabled = enabled;
@@ -561,6 +600,8 @@ impl Session {
             capture: Some(capture),
             media,
             chunks,
+            preparing: false,
+            missing_model: false,
             pcm: None,
             stop: Arc::new(AtomicBool::new(false)),
             expires: None,
@@ -594,6 +635,10 @@ impl Session {
         };
         if let Some(chunks) = &mut task.chunks {
             chunks.feed(level, |start, end| mic.chunk(start, end));
+        }
+        if task.should_prepare(self.kind, level) {
+            task.preparing = true;
+            self.engine.local.begin_recording(&task.cfg.stt, &task.stop);
         }
         self.emit(Event::Meter(level));
         if level.full {
@@ -669,6 +714,7 @@ impl Session {
                 return;
             }
             Err(error) if self.kind == Kind::Dictation => {
+                task.missing_model = error == Failure::MissingModel;
                 task.expires.get_or_insert_with(|| {
                     Instant::now() + Duration::from_secs(task.cfg.app.retry_expiry_seconds.into())
                 });
@@ -816,6 +862,8 @@ mod tests {
             capture: None,
             media: None,
             chunks: None,
+            preparing: false,
+            missing_model: false,
             pcm: Some(Arc::new(vec![100; 16000])),
             stop: Arc::new(AtomicBool::new(false)),
             expires: None,
@@ -842,6 +890,62 @@ mod tests {
         };
         (root, session, rx, touched)
     }
+    #[test]
+    fn prepare_only_during_eligible_local_dictation() {
+        let (_root, mut session, _events, _) = harness();
+        let task = session.task.as_mut().unwrap();
+        let cfg = Arc::make_mut(&mut task.cfg);
+        cfg.app.minimum_recording_ms = 200;
+        cfg.stt.engine = "local".into();
+        cfg.stt.fallback = "none".into();
+        cfg.stt.local_model = "parakeet-110m".into();
+        let speech = Level {
+            samples: crate::audio::RATE / 5,
+            speech: crate::audio::SPEECH,
+            ..Level::default()
+        };
+        assert!(!task.should_prepare(Kind::Microphone, speech));
+        assert!(!task.should_prepare(Kind::Practice, speech));
+        assert!(!task.should_prepare(
+            Kind::Dictation,
+            Level {
+                speech: 0,
+                ..speech
+            }
+        ));
+        assert!(!task.should_prepare(
+            Kind::Dictation,
+            Level {
+                speech: speech.speech - 1,
+                ..speech
+            }
+        ));
+        assert!(!task.should_prepare(
+            Kind::Dictation,
+            Level {
+                samples: speech.samples - 1,
+                ..speech
+            }
+        ));
+        assert!(!task.should_prepare(
+            Kind::Dictation,
+            Level {
+                full: true,
+                ..speech
+            }
+        ));
+        assert!(task.should_prepare(Kind::Dictation, speech));
+        task.preparing = true;
+        assert!(!task.should_prepare(Kind::Dictation, speech));
+        task.preparing = false;
+        Arc::make_mut(&mut task.cfg).stt.fallback = "online".into();
+        assert!(!task.should_prepare(Kind::Dictation, speech));
+        let cfg = Arc::make_mut(&mut task.cfg);
+        cfg.stt.engine = "online".into();
+        cfg.stt.fallback = "local".into();
+        assert!(!task.should_prepare(Kind::Dictation, speech));
+    }
+
     fn result() -> Response {
         Ok(Entry {
             id: "fixture".into(),
@@ -951,6 +1055,36 @@ mod tests {
         session.act(Action::StartService);
         assert_eq!(session.phase, Phase::Idle);
         assert!(!touched.load(Ordering::Acquire));
+    }
+    #[test]
+    fn only_a_missing_model_retry_can_adopt_a_new_local_model() {
+        for (failure, mode, expected) in [
+            (Failure::MissingModel, "local", "parakeet-110m"),
+            (Failure::MissingModel, "online", "old"),
+            (Failure::Timeout, "local", "old"),
+        ] {
+            let (_root, mut session, _rx, _) = harness();
+            let task = session.task.as_mut().unwrap();
+            let stt = &mut Arc::make_mut(&mut task.cfg).stt;
+            stt.engine = "local".into();
+            stt.local_model = "old".into();
+            stt.fallback = "none".into();
+            session.finish(Err(failure));
+            let mut new = (*session.cfg).clone();
+            new.stt.engine = mode.into();
+            new.stt.local_model = "parakeet-110m".into();
+            new.stt.fallback = "online".into();
+            session.act(Action::Configure {
+                cfg: Arc::new(new),
+                enabled: true,
+            });
+            let task = session.task.as_ref().unwrap();
+            assert_eq!(task.cfg.stt.local_model, expected);
+            assert_eq!(task.cfg.stt.engine, "local");
+            assert_eq!(task.cfg.stt.fallback, "none");
+            assert_eq!(task.pcm.as_ref().unwrap().len(), 16000);
+            assert_eq!(session.phase, Phase::Retry);
+        }
     }
     #[test]
     fn failed_retry_cannot_extend_the_first_deadline() {

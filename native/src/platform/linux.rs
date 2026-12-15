@@ -159,13 +159,13 @@ impl Endpoint {
                 continue;
             }
             let mut line = String::new();
-            if (&stream).take(257).read_to_string(&mut line).is_ok() && line.len() <= 256 {
-                if stream
+            if (&stream).take(257).read_to_string(&mut line).is_ok()
+                && line.len() <= 256
+                && stream
                     .set_write_timeout(Some(Duration::from_millis(80)))
                     .is_ok()
-                {
-                    let _ = stream.write_all(dispatch(&line).as_bytes());
-                }
+            {
+                let _ = stream.write_all(dispatch(&line).as_bytes());
             }
         }
     }

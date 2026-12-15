@@ -86,6 +86,32 @@ static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
 pub fn catalog() -> &'static [Model] {
     &CATALOG.models
 }
+/// The previous desktop app records a setup choice separately from the
+/// active configuration. Restoring it must never initiate a network request.
+#[cfg(any(feature = "desktop", test))]
+pub fn pending_selection(profile: &Profile) -> Result<Option<String>> {
+    let path = profile.data.join("models/pending-use.json");
+    let Some(bytes) = crate::profile::read_private(&path, true)? else {
+        return Ok(None);
+    };
+    Ok(serde_json::from_slice::<Value>(&bytes)
+        .ok()
+        .and_then(|value| value["id"].as_str().and_then(find))
+        .map(|model| model.id.clone()))
+}
+
+#[cfg(any(feature = "desktop", test))]
+pub fn save_pending_selection(profile: &Profile, id: Option<&str>) -> Result<()> {
+    let path = profile.data.join("models/pending-use.json");
+    if let Some(id) = id {
+        ensure!(find(id).is_some(), "Unknown speech model.");
+        crate::profile::write_private(&path, &serde_json::to_vec(&json!({"id": id}))?)?;
+    } else if crate::profile::open_private(&path, true)?.is_some() {
+        fs::remove_file(&path)?;
+    }
+    Ok(())
+}
+
 pub fn find(id: &str) -> Option<&'static Model> {
     catalog().iter().find(|m| m.id == id)
 }
@@ -250,6 +276,15 @@ pub fn sha256(path: &Path) -> Result<String> {
     std::io::copy(&mut reader, &mut hash)?;
     Ok(format!("{:x}", hash.finalize()))
 }
+// Parse from a bounded buffer. A JSON reader on a bare File issues a
+// separate operating-system read for each byte of every model receipt.
+fn read_receipt<T: serde::de::DeserializeOwned>(path: &Path, limit: u64) -> Result<T> {
+    let mut bytes = Vec::new();
+    File::open(path)?.take(limit + 1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() as u64 <= limit, "Model receipt is too large.");
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
 fn regular(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file() && !meta.is_symlink())
 }
@@ -297,7 +332,7 @@ impl Model {
             !dir.is_symlink() && regular(&receipt),
             "Download this model first."
         );
-        let data: Value = serde_json::from_reader(File::open(receipt)?.take(1_048_576))?;
+        let data: Value = read_receipt(&receipt, 1_048_576)?;
         ensure!(
             data["id"] == self.id
                 && data["catalog_version"] == CATALOG.version
@@ -418,7 +453,7 @@ impl Model {
                 regular(&receipt),
                 "An unrelated folder occupies the model destination."
             );
-            let record: Value = serde_json::from_reader(File::open(receipt)?.take(1_048_576))?;
+            let record: Value = read_receipt(&receipt, 1_048_576)?;
             ensure!(
                 record["id"] == self.id,
                 "An unrelated folder occupies the model destination."
@@ -656,6 +691,65 @@ impl Transfer<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn setup_choice_survives_restart_without_queuing_a_download() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let open = || Profile::open(Some(dir.path().to_owned()));
+        let p = open()?;
+        let path = p.data.join("models/pending-use.json");
+        assert_eq!(pending_selection(&p)?, None);
+        save_pending_selection(&p, Some("parakeet-110m"))?;
+        assert_eq!(
+            pending_selection(&open()?)?.as_deref(),
+            Some("parakeet-110m")
+        );
+        assert!(save_pending_selection(&p, Some("../unknown")).is_err());
+        assert_eq!(
+            pending_selection(&open()?)?.as_deref(),
+            Some("parakeet-110m")
+        );
+        assert!(!p.data.join("models/.download").exists());
+        save_pending_selection(&p, None)?;
+        save_pending_selection(&p, None)?;
+        assert!(!path.exists());
+        for invalid in [r#"{"id":"../unknown"}"#, r#"{"id":true}"#, "incomplete"] {
+            crate::profile::write_private(&path, invalid.as_bytes())?;
+            assert_eq!(pending_selection(&open()?)?, None);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn verification_revokes_a_damaged_receipt_and_can_repair_it() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let p = Profile::open(Some(root.path().to_owned()))?;
+        let mut raw: Value =
+            serde_json::from_str(include_str!("../../python/caelum/model_catalog.json"))?;
+        let mut model: Model = serde_json::from_value(raw["models"][0].take())?;
+        model.files = vec![Weight {
+            role: "model".into(),
+            path: "test.bin".into(),
+            bytes: 3,
+            sha256: format!("{:x}", Sha256::digest(b"abc")),
+        }];
+        let dir = model.path(&p);
+        private_dir(&dir)?;
+        fs::write(dir.join("test.bin"), b"bad")?;
+        let receipt = json!({
+            "id":model.id,"catalog_version":CATALOG.version,"revision":model.revision,
+            "files":model.files, "file_stats":stats(&dir, &model)?,
+        });
+        fs::write(dir.join("receipt.json"), serde_json::to_vec(&receipt)?)?;
+        assert!(model.installed(&p, false));
+        assert_eq!(model.verify(&p)?["ok"], false);
+        assert!(!model.installed(&p, false));
+        assert!(dir.join("receipt.json").is_file());
+        fs::write(dir.join("test.bin"), b"abc")?;
+        assert_eq!(model.verify(&p)?["ok"], true);
+        assert!(model.installed(&p, true));
+        Ok(())
+    }
+
     #[test]
     fn catalog_has_flat_unique_files_and_pinned_https_sources() {
         let raw: Value =

@@ -52,7 +52,7 @@ fn receipt(root: &Path) -> Result<Receipt> {
         !root.is_symlink() && regular(&file),
         "Not a Caelum runtime."
     );
-    let data: Receipt = serde_json::from_reader(File::open(file)?.take(128 * 1024))?;
+    let data: Receipt = read_receipt(&file, 128 * 1024)?;
     ensure!(
         data.version == VERSION
             && data

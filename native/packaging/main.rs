@@ -201,6 +201,9 @@ fn main() -> Result<()> {
             &label,
         ]))?;
         if let Some(target) = distro {
+            if target == "appimage" {
+                runtime::appimage_tools(&work, tmp.path())?;
+            }
             let package = linux::build(target, &stage, tmp.path(), size)?;
             publish(tmp.path(), &output, &package)?;
         }

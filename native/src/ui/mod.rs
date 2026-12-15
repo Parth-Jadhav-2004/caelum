@@ -216,6 +216,7 @@ struct Workspace {
     host: platform::Host,
     tray_state: Option<platform::TrayState>,
     tray_notice: Option<(&'static str, bool)>,
+    retry_missing_model: bool,
     last_fallback: bool,
     engine: Engine,
     tray: bool,
@@ -298,6 +299,7 @@ impl Workspace {
             host,
             tray_state: None,
             tray_notice: None,
+            retry_missing_model: false,
             last_fallback: false,
             engine,
             invalid,
@@ -386,6 +388,7 @@ impl Workspace {
         view.sync_tray();
         cx.observe_self(|view, _| view.sync_tray()).detach();
         view.refresh_devices(window, cx);
+        view.restore_pending_model();
         view.refresh_models(window, cx);
         view.key_info();
         view.autostart = platform::autostart(&view.profile);
@@ -479,6 +482,9 @@ impl Workspace {
         }
         match event {
             Event::Phase(phase, kind) => {
+                if phase != Phase::Retry {
+                    self.retry_missing_model = false;
+                }
                 self.phase = phase;
                 self.kind = kind;
                 self.host.status(phase, kind);
@@ -537,6 +543,8 @@ impl Workspace {
                 return;
             }
             Event::RetryProblem(error) => {
+                self.retry_missing_model = error == online::Failure::MissingModel;
+                self.try_pending_model(window, cx);
                 self.tray_notice = Some(("Awaiting retry", error != online::Failure::MissingModel));
                 self.result_detail = Some(error.retry_guidance());
                 if self.hidden {

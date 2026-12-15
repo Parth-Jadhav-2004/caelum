@@ -8,7 +8,7 @@ use crate::{
 use std::{
     sync::atomic::AtomicBool,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         mpsc::{self, Sender},
     },
     time::Duration,
@@ -73,11 +73,58 @@ fn idle_timeout(cfg: &Speech) -> Option<Duration> {
     (cfg.local_idle_seconds > 0).then(|| Duration::from_secs(cfg.local_idle_seconds.into()))
 }
 
+enum Completion {
+    // This request has neither samples nor access to a provider. The first
+    // normal decode for the same recording consumes the outcome.
+    Warm,
+    Reply {
+        recording: Weak<AtomicBool>,
+        tx: Sender<Result<Transcript>>,
+    },
+}
+
+#[derive(Default)]
+struct Preparation {
+    // A recording gets a fresh cancellation flag. A Weak pointer identifies
+    // that one recording without extending its lifetime or retaining audio.
+    recording: Weak<AtomicBool>,
+    failure: Option<Failure>,
+}
+impl Preparation {
+    fn active(&self) -> bool {
+        self.failure.is_none()
+            && self
+                .recording
+                .upgrade()
+                .is_some_and(|cancelled| check(&cancelled).is_ok())
+    }
+    fn begin(&mut self, completion: &Completion, stop: &AtomicBool) -> Result<()> {
+        // A reply can time out while its warm-up is still running. The
+        // original recording stays alive for Retry, so release its reservation
+        // first, even when the queued worker request has been cancelled.
+        let prepared = match completion {
+            Completion::Warm => Ok(()),
+            Completion::Reply { recording, .. } => self.consume(recording),
+        };
+        check(stop)?;
+        prepared
+    }
+    fn consume(&mut self, recording: &Weak<AtomicBool>) -> Result<()> {
+        if self.recording.ptr_eq(recording) {
+            let initial = std::mem::take(self);
+            if let Some(problem) = initial.failure {
+                return Err(problem);
+            }
+        }
+        Ok(())
+    }
+}
+
 struct Request {
     cfg: Speech,
     clip: Option<Clip>,
     stop: Arc<AtomicBool>,
-    reply: Sender<Result<Transcript>>,
+    completion: Completion,
 }
 struct Clip {
     samples: Arc<Vec<i16>>,
@@ -116,10 +163,12 @@ impl Local {
         std::thread::spawn(move || {
             let mut decoder: Option<Decoder> = None;
             let mut idle = None;
+            let mut preparation = Preparation::default();
             loop {
                 let message = match idle {
                     Some(timeout) => match rx.recv_timeout(timeout) {
                         Ok(message) => message,
+                        Err(mpsc::RecvTimeoutError::Timeout) if preparation.active() => continue,
                         Err(mpsc::RecvTimeoutError::Timeout) => WorkerMessage::Unload,
                         Err(_) => break,
                     },
@@ -138,6 +187,7 @@ impl Local {
                         continue;
                     }
                     WorkerMessage::Configure(_) | WorkerMessage::Unload => {
+                        preparation = Preparation::default();
                         decoder = None;
                         worker.release();
                         idle = None;
@@ -148,10 +198,10 @@ impl Local {
                     cfg,
                     clip,
                     stop,
-                    reply,
+                    completion,
                 } = request;
                 let result = (|| {
-                    check(&stop)?;
+                    preparation.begin(&completion, &stop)?;
                     if cfg.local_model.is_empty() {
                         return Err(Failure::MissingModel);
                     }
@@ -180,7 +230,17 @@ impl Local {
                     worker.publish(loaded);
                     Ok(t)
                 })();
-                let _ = reply.send(result);
+                match completion {
+                    Completion::Warm => {
+                        preparation = Preparation {
+                            recording: Arc::downgrade(&stop),
+                            failure: result.err(),
+                        };
+                    }
+                    Completion::Reply { tx, .. } => {
+                        let _ = tx.send(result);
+                    }
+                }
             }
         });
         Self {
@@ -211,6 +271,17 @@ impl Local {
             _ => None,
         }
     }
+    /// Verification and model loading can overlap live speech on the
+    /// existing worker. Neither a failure nor cancellation starts a retry.
+    pub(crate) fn begin_recording(&self, cfg: &Speech, stop: &Arc<AtomicBool>) {
+        let _ = self.sender.send(WorkerMessage::Run(Box::new(Request {
+            cfg: cfg.clone(),
+            clip: None,
+            stop: stop.clone(),
+            completion: Completion::Warm,
+        })));
+    }
+
     pub fn prepare(&self, cfg: &Speech, stop: Arc<AtomicBool>) -> Result<()> {
         self.request(cfg, None, stop).map(|_| ())
     }
@@ -243,7 +314,10 @@ impl Local {
                 cfg: cfg.clone(),
                 clip,
                 stop: worker_stop.clone(),
-                reply,
+                completion: Completion::Reply {
+                    recording: Arc::downgrade(&stop),
+                    tx: reply,
+                },
             })))
             .map_err(|_| Failure::LocalSetup)?;
         loop {
@@ -1009,6 +1083,65 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn warming_survives_the_idle_timer_only_until_release_or_cancel() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let other = Arc::new(AtomicBool::new(false));
+        let mut prepared = Preparation {
+            recording: Arc::downgrade(&stop),
+            failure: None,
+        };
+        assert!(prepared.active());
+        prepared.consume(&Arc::downgrade(&other)).unwrap();
+        assert!(prepared.active());
+        prepared.consume(&Arc::downgrade(&stop)).unwrap();
+        assert!(!prepared.active());
+        prepared.recording = Arc::downgrade(&stop);
+        stop.store(true, std::sync::atomic::Ordering::Release);
+        assert!(!prepared.active());
+        prepared.recording = Arc::downgrade(&other);
+        drop(other);
+        assert!(!prepared.active());
+    }
+
+    #[test]
+    fn timed_out_reply_releases_a_late_warm_up_before_retry() {
+        for failure in [None, Some(Failure::NoMemory)] {
+            let owner = Arc::new(AtomicBool::new(false));
+            let recording = Arc::downgrade(&owner);
+            let (tx, _rx) = mpsc::channel();
+            let reply = Completion::Reply {
+                recording: recording.clone(),
+                tx,
+            };
+            let mut prepared = Preparation { recording, failure };
+            assert_eq!(
+                prepared.begin(&reply, &AtomicBool::new(true)),
+                Err(Failure::Cancelled)
+            );
+            assert!(!prepared.active());
+            assert_eq!(prepared.begin(&reply, &AtomicBool::new(false)), Ok(()));
+            assert_eq!(Arc::strong_count(&owner), 1);
+        }
+    }
+
+    #[test]
+    fn failed_preparation_belongs_to_one_recording_and_never_to_a_retry() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let other = Arc::new(AtomicBool::new(false));
+        let mut failed = Preparation {
+            recording: Arc::downgrade(&stop),
+            failure: Some(Failure::NoMemory),
+        };
+        assert!(!failed.active());
+        assert_eq!(failed.consume(&Arc::downgrade(&other)), Ok(()));
+        assert_eq!(
+            failed.consume(&Arc::downgrade(&stop)),
+            Err(Failure::NoMemory)
+        );
+        assert_eq!(failed.consume(&Arc::downgrade(&stop)), Ok(()));
     }
 
     #[test]

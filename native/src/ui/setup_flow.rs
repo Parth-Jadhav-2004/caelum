@@ -159,12 +159,12 @@ impl Workspace {
             } else if self.library.active.as_ref().is_some_and(|a| a.id == m.id)
                 || self.library.queue.contains(&m.id)
             {
-                self.library.pending = Some(m.id.clone());
+                self.queue_selection(Some(&m.id))?;
             } else {
                 self.model_action("download-use", &m.id, w, cx)?;
             }
         } else {
-            self.library.pending = None;
+            self.queue_selection(None)?;
         }
         self.setup_step(2, w, cx)
     }

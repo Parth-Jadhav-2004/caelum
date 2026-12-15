@@ -2,6 +2,37 @@
 
 These results apply to the [Rust port](gpui-port.md). The reference for UI and speech behavior is `main` at `e46127c32dff4be1fecfa4c98b76fa3ca4d41f29`. The implementation starts at `dev` commit `1af6d36`. The recording overlay follows the requested exception to the reference. During recording, it contains only the live meter. The reference and replacement ran with separate disposable profiles.
 
+## Windows package and performance
+
+The optimized x64 package at `08009bd` contains **212,211,666 bytes** across 32 files, 56.8% smaller than the installed 0.5.9 application and engine measured on this computer (491,728,399 bytes). Both figures exclude profiles, speech weights, optional NVIDIA components, installer bookkeeping and caches. The base contains the executable, inference libraries, CPU and Vulkan backends, and distribution notices. It needs neither the Python environment nor a browser process.
+
+The installer measured 39,736,999 bytes and the ZIP measured 73,841,780 bytes. Both passed archive integrity and SHA-256 checks. Extracting the installer in portable mode yielded the same 32 file hashes as the ZIP and staging directory. A smoke test with a fresh profile and Windows-only search path listed all eleven models. A second run refused to overwrite a nonempty, unrelated directory and left its test file intact. The package is an unsigned development build. A registered installation, signed update and rollback still require the release-host checks.
+
+### Launch and idle measurements
+
+On a Windows 11 laptop with an i5-13450HX, 16 GiB of RAM and an RTX 3050, the following values are medians of six process launches per case. For the welcome screen, the order alternated between builds. Both displayed the same setup step at 1100 × 780 logical pixels, 125% scale, with separate test profiles. The timer stopped when the window painted the expected content. The first reference launch took 4,939 ms and remains in the results. The six native launches ranged from 225 to 257 ms.
+
+| Desktop and fixture | First visible content | Working set | Private commit | Processes |
+| --- | ---: | ---: | ---: | ---: |
+| Original, welcome | 1,075 ms | 430.4 MiB | 711.9 MiB | 9 |
+| GPUI, welcome | 251 ms | 68.7 MiB | 62.4 MiB | 1 |
+| GPUI, Home with 24 entries | 228 ms | 66.0 MiB | 60.5 MiB | 1 |
+
+The original used a release build of `dev` with a distinct application identifier and the installed 0.5.9 engine in a private copy. Process counts include its WebView2 and Python children. Working sets summed over processes can count shared pages more than once. Private commit measures private allocations, some of which may be paged out. Samples were taken about five seconds after the first frame, with no speech model loaded. These are private desktop launch tests with normal filesystem caching, without rebooting or clearing caches between runs. The separate Home result has no paired reference here.
+
+### CPU speech timing
+
+This short timing comparison used the installed 0.5.9 CLI and the optimized native CLI with the same model files, four CPU threads and three public WAVs. Each program ran twice per model, reversing launch order on the second pass. Each process recognized the three recordings three times. The table gives the median after model preparation over all 18 recognitions, the two separate preparation times and the largest measured process working set.
+
+| Model | Build | Audio ready to recognition result | Preparation, first and second passes | Peak working set |
+| --- | --- | ---: | ---: | ---: |
+| Parakeet 110M | Original | 164.5 ms | 1.70 s, 1.08 s | 441 MiB |
+| Parakeet 110M | GPUI | 142.6 ms | 1.48 s, 0.85 s | 409 MiB |
+| Cohere Transcribe 2 Nano | Original | 492.0 ms | 3.92 s, 0.66 s | 768 MiB |
+| Cohere Transcribe 2 Nano | GPUI | 447.0 ms | 3.07 s, 0.54 s | 735 MiB |
+
+Per-clip word error rates agreed, with no failed or empty results. The two medians fell by about 13% and 9%, respectively. Preparation time varied with filesystem caching. These measurements exclude microphone capture, online cleanup and paste latency. The disk budget and memory needed to run speech models are separate.
+
 ## Speech accuracy
 
 **The first full CPU comparison found five cases with additional errors.** A lower total error count does not resolve an individual loss. Keep the original run and repeat any disputed utterance on both programs. Record the runtime, model receipt, device, thread count and clip order. Compare raw decoding first, then the final words after formatting, validation and replacements.

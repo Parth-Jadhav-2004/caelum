@@ -21,7 +21,7 @@ impl ksni::Tray for Tray {
         // StatusNotifierItem transports ARGB channels in network order.
         // An icon name would take precedence over this live artwork.
         let mut data = self.state.mark.rgba().to_vec();
-        for pixel in data.chunks_exact_mut(4) {
+        for pixel in data.as_chunks_mut::<4>().0 {
             pixel.rotate_right(1);
         }
         vec![ksni::Icon {

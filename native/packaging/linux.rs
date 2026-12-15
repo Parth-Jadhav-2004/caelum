@@ -335,9 +335,11 @@ fn appimage(root: &Path, work: &Path) -> Result<String> {
         symlink("caelum.svg", root.join(".DirIcon"))?;
     }
     let name = format!("Caelum-{VERSION}-x86_64.AppImage");
-    run(Command::new("appimagetool")
+    run(Command::new(work.join("appimagetool"))
         .env("ARCH", "x86_64")
-        .env("APPIMAGE_EXTRACT_AND_RUN", "1")
+        .arg("--appimage-extract-and-run")
+        .arg("--runtime-file")
+        .arg(work.join("runtime-x86_64"))
         .arg(root)
         .arg(work.join(&name)))?;
     Ok(name)

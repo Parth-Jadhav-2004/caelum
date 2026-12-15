@@ -34,14 +34,24 @@ impl Model {
             .filter(|w| !matches(&dir.join(&w.path), w.bytes, &w.sha256, true))
             .map(|w| &w.path)
             .collect::<Vec<_>>();
-        if bad.is_empty()
-            && let Some(stats_before) = before
+        if !bad.is_empty() {
+            // Keep the matching receipt as proof that a repair download can
+            // replace this directory. Invalidate its fast path even if the
+            // corrupted file still has its original length and timestamps.
+            let path = dir.join("receipt.json");
+            if regular(&path) {
+                let mut receipt: Value = read_receipt(&path, 1_048_576)?;
+                if receipt["id"] == self.id {
+                    receipt["file_stats"] = Value::Null;
+                    crate::profile::write_private(&path, &serde_json::to_vec(&receipt)?)?;
+                }
+            }
+        } else if let Some(stats_before) = before
             && stats_before == stats(&dir, self)?
         {
             let path = dir.join("receipt.json");
             if regular(&path) {
-                let mut receipt: Value =
-                    serde_json::from_reader(File::open(&path)?.take(1_048_576))?;
+                let mut receipt: Value = read_receipt(&path, 1_048_576)?;
                 if receipt["id"] == self.id
                     && receipt["revision"] == self.revision
                     && receipt["catalog_version"] == CATALOG.version
@@ -164,6 +174,16 @@ fn measure(mut stream: impl Read, limit: u64, mut out: impl Write) -> Result<(u6
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_valid_receipt_prefix_cannot_hide_trailing_data() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("receipt.json");
+        fs::write(&path, b"{}").unwrap();
+        assert_eq!(read_receipt::<Value>(&path, 2).unwrap(), json!({}));
+        fs::write(&path, b"{} ").unwrap();
+        assert!(read_receipt::<Value>(&path, 2).is_err());
+    }
+
     #[test]
     fn read_only_pinning_enforces_limits() {
         let mut output = vec![];

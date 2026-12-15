@@ -85,6 +85,18 @@ impl Workspace {
             )?;
             return Err(error);
         }
+        if (self.cfg.stt.engine != next.stt.engine
+            || self.cfg.stt.local_model != next.stt.local_model)
+            && (next.stt.engine == "online" || !next.stt.local_model.is_empty())
+        {
+            // Only retire the deferred choice after both files were saved.
+            self.library.pending = None;
+            if let Err(e) = models::save_pending_selection(&self.profile, None) {
+                self.error(format!(
+                    "The pending model choice could not be cleared. {e}"
+                ));
+            }
+        }
         let channel_changed = self.cfg.desktop.update_channel != next.desktop.update_channel;
         if channel_changed {
             self.reset_updates();
@@ -340,6 +352,8 @@ impl Workspace {
         self.key_info();
         self.invalid = None;
         self.notice = None;
+        self.restore_pending_model();
+        self.refresh_models(w, cx);
         self.restore(w, cx);
         w.focus(
             if self.progress.complete {

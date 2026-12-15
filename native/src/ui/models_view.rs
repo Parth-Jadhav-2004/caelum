@@ -8,6 +8,29 @@ pub(super) fn bytes(n: u64) -> String {
     }
 }
 impl Workspace {
+    pub(super) fn restore_pending_model(&mut self) {
+        self.library.pending = None;
+        if self.invalid.is_none() && self.cfg.stt.engine == "local" {
+            match models::pending_selection(&self.profile) {
+                Ok(selection) => self.library.pending = selection,
+                Err(e) => self.error(format!("Could not restore the pending model. {e}")),
+            }
+        }
+    }
+
+    pub(super) fn queue_selection(&mut self, id: Option<&str>) -> Result<()> {
+        models::save_pending_selection(&self.profile, id)?;
+        self.library.pending = id.map(str::to_owned);
+        Ok(())
+    }
+
+    fn can_switch_model(&self) -> bool {
+        self.busy.is_none()
+            && !self.phase.busy()
+            && (self.phase != Phase::Retry
+                || (self.retry_missing_model && self.cfg.stt.engine == "local"))
+    }
+
     pub(super) fn refresh_models(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let p = self.profile.clone();
         background(
@@ -160,22 +183,22 @@ impl Workspace {
                 );
             }
             "download" | "download-use" => {
-                if verb == "download-use" {
-                    self.library.pending = Some(id.into());
-                }
-                self.library.errors.remove(id);
                 ensure!(
                     !self.library.queue.contains(&m.id)
                         && self.library.active.as_ref().is_none_or(|a| a.id != id),
                     "Download already queued."
                 );
+                if verb == "download-use" {
+                    self.queue_selection(Some(id))?;
+                }
+                self.library.errors.remove(id);
                 self.library.queue.push_back(m.id.clone());
                 self.notice = None;
                 self.start_next(w, cx);
             }
             "cancel" | "pause" => {
                 if verb == "cancel" && self.library.pending.as_deref() == Some(id) {
-                    self.library.pending = None;
+                    self.queue_selection(None)?;
                 }
                 if let Some(active) = &mut self.library.active
                     && active.id == id
@@ -195,6 +218,10 @@ impl Workspace {
             }
             "use" => {
                 self.can_edit()?;
+                ensure!(
+                    self.can_switch_model(),
+                    "Retry or discard the last recording before switching models."
+                );
                 self.flush(w, cx)?;
                 self.library.pending = Some(id.into());
                 self.try_pending_model(w, cx);
@@ -222,7 +249,7 @@ impl Workspace {
                         if remove {
                             m.remove(&profile, &selected)?;
                         }
-                        Ok(remove || m.installed(&profile, true))
+                        Ok(remove || m.verify(&profile)?["ok"] == true)
                     },
                     move |v, result, w, cx| {
                         v.busy = None;
@@ -261,8 +288,7 @@ impl Workspace {
         let Some(id) = self.library.pending.clone() else {
             return;
         };
-        if self.busy.is_some()
-            || self.phase.busy()
+        if !self.can_switch_model()
             || self.library.loading.is_some()
             || self.library.installed.get(&id) != Some(&true)
         {
@@ -292,14 +318,23 @@ impl Workspace {
                     v.try_pending_model(w, cx);
                     return;
                 }
-                v.library.pending = None;
-                if v.cfg.stt != previous {
+                if !v.can_switch_model() || v.cfg.stt != previous {
+                    // Capture can start while a decoder is being prepared.
+                    // Keep the queued selection and recheck it when idle.
+                    v.engine.local.configure(&v.cfg.stt);
+                    v.try_pending_model(w, cx);
                     return;
                 }
+                v.library.pending = None;
                 match r.and_then(|()| {
                     let mut cfg = v.cfg.clone();
                     cfg.stt.local_model = id.clone();
-                    v.store_settings(cfg, w, cx)
+                    let unchanged = v.cfg.stt.local_model == id;
+                    v.store_settings(cfg, w, cx)?;
+                    if unchanged {
+                        v.queue_selection(None)?;
+                    }
+                    Ok(())
                 }) {
                     Ok(()) => {
                         v.library.errors.remove(&id);

@@ -1,4 +1,14 @@
 {
+  "appimage-runtime": {
+    "bytes": 944632,
+    "sha256": "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46",
+    "url": "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64"
+  },
+  "appimage-tool": {
+    "bytes": 15133176,
+    "sha256": "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03",
+    "url": "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+  },
   "linux-ctranslate2": {
     "bytes": 28287472,
     "sha256": "649808ad11c3c21b8fe6679b15a01960260c34f0e977d076222f0ec098dd2769",

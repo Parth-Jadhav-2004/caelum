@@ -262,11 +262,38 @@ fn link_sonames(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn prepare(work: &Path, ct2: &Path) -> Result<Runtime> {
+fn cache_dir(work: &Path) -> Result<PathBuf> {
     let cache = env::var_os("CAELUM_PACKAGE_CACHE")
         .map(PathBuf::from)
         .unwrap_or_else(|| work.join("cache"));
     fs::create_dir_all(&cache)?;
+    Ok(cache)
+}
+
+/// Use the same verified builder and Type 2 runtime as the existing AppImage.
+/// Neither tool is part of the portable payload or the installed packages.
+pub fn appimage_tools(work: &Path, temp: &Path) -> Result<()> {
+    let cache = cache_dir(work)?;
+    let manifest: BTreeMap<String, Archive> =
+        serde_json::from_str(include_str!("../assets/runtimes.json"))?;
+    for (id, name) in [
+        ("appimage-tool", "appimagetool"),
+        ("appimage-runtime", "runtime-x86_64"),
+    ] {
+        let source = manifest.get(id).context("Missing AppImage dependency.")?;
+        let path = fetch(&cache, source)?;
+        fs::copy(path, temp.join(name))?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(temp.join("appimagetool"), fs::Permissions::from_mode(0o755))?;
+    }
+    Ok(())
+}
+
+pub fn prepare(work: &Path, ct2: &Path) -> Result<Runtime> {
+    let cache = cache_dir(work)?;
     let manifest: BTreeMap<String, Archive> =
         serde_json::from_str(include_str!("../assets/runtimes.json"))?;
     let platform = std::env::consts::OS;
