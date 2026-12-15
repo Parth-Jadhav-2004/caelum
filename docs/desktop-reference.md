@@ -178,7 +178,7 @@ values, and never start without your action.
 Local dictations do not upload audio or refinement text. Fallback is **off by
 default**. “Use Online instead” explicitly authorizes uploading a dictation only
 if a local model is missing or cannot load. Unclear speech is never uploaded. “When you’re offline” can opt into a downloaded model
-when Online fails with a connection, timeout, or quota error. The HUD and history
+when Online fails with a connection, timeout, or quota error. Home and history
 record the engine actually used. Update checks remain controlled separately.
 
 Existing configs without an engine remain Online. The old `cloud` spelling

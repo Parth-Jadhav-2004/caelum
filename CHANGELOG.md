@@ -4,8 +4,9 @@ Release notes, newest first.
 
 ## 0.5.9
 
+- With **Start at login** enabled on Windows, Caelum starts in the system tray. Open it from the tray or Start menu when you need the window.
+- The Windows and Hyprland recording pill shows Starting, live microphone levels and Transcribing, then closes. Clicks pass through to the app underneath.
 - Updated desktop and Python dependencies, including fixes for reported security advisories.
-
 - Fixed Linux release package provenance checks and made stable publication retry when a new draft takes time to appear.
 
 ## 0.5.8

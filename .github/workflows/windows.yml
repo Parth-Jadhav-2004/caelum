@@ -71,9 +71,11 @@ jobs:
           $env:CAELUM_SMOKE_TEST = "1"
           $log = "$env:RUNNER_TEMP\caelum-stderr.txt"
           $gui = Get-ChildItem "$dest\*.exe" | Where-Object { $_.BaseName -in 'caelum-desktop', 'Caelum' } | Select-Object -First 1
-          $app = Start-Process $gui.FullName -RedirectStandardError $log -PassThru
+          $app = Start-Process $gui.FullName -ArgumentList '--background' -RedirectStandardError $log -PassThru
           try {
             for ($i = 0; $i -lt 60; $i++) {
+              $app.Refresh()
+              if ($app.MainWindowHandle -ne 0) { throw "Login launch opened the main window" }
               if (Select-String -Path $log -Pattern 'CAELUM_FRONTEND_READY_V1' -Quiet) { break }
               if ($app.HasExited) { throw "Installed app exited during startup" }
               Start-Sleep -Seconds 1
@@ -81,6 +83,16 @@ jobs:
             if (-not (Select-String -Path $log -Pattern 'CAELUM_FRONTEND_READY_V1' -Quiet)) {
               throw "Installed WebView2 frontend did not become ready"
             }
+            Start-Process $gui.FullName -ArgumentList '--background' -Wait
+            $app.Refresh()
+            if ($app.MainWindowHandle -ne 0) { throw "Repeated login launch opened the main window" }
+            Start-Process $gui.FullName -Wait
+            for ($i = 0; $i -lt 10; $i++) {
+              $app.Refresh()
+              if ($app.MainWindowHandle -ne 0) { break }
+              Start-Sleep -Milliseconds 200
+            }
+            if ($app.MainWindowHandle -eq 0) { throw "Manual launch did not open the main window" }
           } finally {
             if (-not $app.HasExited) { $app.Kill() }
           }
