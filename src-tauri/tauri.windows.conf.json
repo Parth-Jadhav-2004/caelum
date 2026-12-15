@@ -6,6 +6,11 @@
     "resources": {
       "windows-runtime/": "engine/"
     },
-    "windows": { "nsis": { "installMode": "currentUser" } }
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "windows-hooks.nsh"
+      }
+    }
   }
 }

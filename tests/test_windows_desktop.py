@@ -17,6 +17,45 @@ win32gui = desktop.win32gui
 TEXT = "Dictation \u0928\U0001f680"
 
 
+def test_only_startup_shortcut_requests_background_launch(monkeypatch):
+    import pythoncom
+    from caelum import launcher
+    from win32com.shell import shell
+
+    monkeypatch.setenv("CAELUM_DESKTOP_EXE", sys.executable)
+    for startup, arguments in ((False, ""), (True, "--background")):
+        shortcut = launcher.install(None, autostart=startup)
+        pythoncom.CoInitialize()
+        try:
+            link = pythoncom.CoCreateInstance(
+                shell.CLSID_ShellLink, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_IShellLink
+            )
+            link.QueryInterface(pythoncom.IID_IPersistFile).Load(str(shortcut))
+            assert link.GetArguments() == arguments
+        finally:
+            pythoncom.CoUninitialize()
+    launcher.install(None, autostart=True, enabled=False)
+    assert not launcher.entry_path(True).exists()
+    assert launcher.entry_path().exists()
+
+
+async def test_pill_paints_active_states_without_focus_or_clicks_then_closes():
+    hud = desktop.HUD(SimpleNamespace(high_contrast=False))
+    await hud.start()
+    try:
+        focus = win32gui.GetForegroundWindow()
+        for state in ("starting", "listening", "recording", "processing", "refining"):
+            await hud.emit({"state": state, "history": [0.0] * 17})
+            assert win32gui.IsWindowVisible(hud.window)
+            assert win32gui.GetForegroundWindow() == focus
+            assert win32gui.GetWindowLong(hud.window, win32con.GWL_EXSTYLE) & win32con.WS_EX_TRANSPARENT
+            assert not ctypes.windll.user32.GetUpdateRect(hud.window, None, False)
+        await hud.emit({"state": "success"})
+        assert not win32gui.IsWindowVisible(hud.window)
+    finally:
+        await hud.close()
+
+
 @pytest.mark.parametrize(("window_class", "terminal"), [
     ("CASCADIA_HOSTING_WINDOW_CLASS", True),
     ("ConsoleWindowClass", True),

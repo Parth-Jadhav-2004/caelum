@@ -379,8 +379,22 @@ fn frontend_ready() {
 }
 fn main() {
     graphics::configure();
+    let mut context = tauri::generate_context!();
+    // Configure visibility before WebView creation so login never flashes the window.
+    if cfg!(windows) && std::env::args_os().any(|arg| arg == "--background") {
+        for window in &mut context.config_mut().app.windows {
+            if window.label == "main" {
+                window.visible = false;
+                window.focus = false;
+            }
+        }
+    }
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !cfg!(windows) || !args.iter().any(|arg| arg == "--background") {
+                show(app);
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             backend,
@@ -538,7 +552,7 @@ fn main() {
                 }
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Failed to initialize Caelum")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
