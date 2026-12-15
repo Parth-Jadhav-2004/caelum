@@ -4,19 +4,19 @@ These results apply to the [Rust port](gpui-port.md). The reference for UI and s
 
 ## Windows package and performance
 
-The optimized x64 package at `08009bd` contains **212,211,666 bytes** across 32 files, 56.8% smaller than the installed 0.5.9 application and engine measured on this computer (491,728,399 bytes). Both figures exclude profiles, speech weights, optional NVIDIA components, installer bookkeeping and caches. The base contains the executable, inference libraries, CPU and Vulkan backends, and distribution notices. It needs neither the Python environment nor a browser process.
+The optimized x64 package at `4289012` contains **212,112,300 bytes** across 32 files, 56.9% smaller than the installed 0.5.9 application and engine measured on this computer (491,728,399 bytes). Both figures exclude profiles, speech weights, optional NVIDIA components, installer bookkeeping and caches. The base contains the executable, inference libraries, CPU and Vulkan backends, and distribution notices. It needs neither the Python environment nor a browser process.
 
-The installer measured 39,736,999 bytes and the ZIP measured 73,841,780 bytes. Both passed archive integrity and SHA-256 checks. Extracting the installer in portable mode yielded the same 32 file hashes as the ZIP and staging directory. A smoke test with a fresh profile and Windows-only search path listed all eleven models. A second run refused to overwrite a nonempty, unrelated directory and left its test file intact. The package is an unsigned development build. A registered installation, signed update and rollback still require the release-host checks.
+The installer measured 39,708,110 bytes and the ZIP measured 73,806,373 bytes. Both passed archive integrity and SHA-256 checks. Extracting the installer in portable mode yielded the same 32 file hashes as the ZIP and staging directory. A smoke test with a fresh profile and Windows-only search path listed all eleven models. A second run refused to overwrite a nonempty, unrelated directory and left its test file intact. The package is an unsigned development build. A registered installation, signed update and rollback still require the release-host checks.
 
 ### Launch and idle measurements
 
-On a Windows 11 laptop with an i5-13450HX, 16 GiB of RAM and an RTX 3050, the following values are medians of six process launches per case. For the welcome screen, the order alternated between builds. Both displayed the same setup step at 1100 × 780 logical pixels, 125% scale, with separate test profiles. The timer stopped when the window painted the expected content. The first reference launch took 4,939 ms and remains in the results. The six native launches ranged from 225 to 257 ms.
+On a Windows 11 laptop with an i5-13450HX, 16 GiB of RAM and an RTX 3050, the following values are medians of six process launches per case. For the welcome screen, the order alternated between builds. Both displayed the same setup step at 1100 × 780 logical pixels, 125% scale, with separate test profiles. The timer stopped when the window painted the expected content. The first reference launch took 3,609 ms and remains in the results. The six native launches ranged from 260 to 318 ms.
 
 | Desktop and fixture | First visible content | Working set | Private commit | Processes |
 | --- | ---: | ---: | ---: | ---: |
-| Original, welcome | 1,075 ms | 430.4 MiB | 711.9 MiB | 9 |
-| GPUI, welcome | 251 ms | 68.7 MiB | 62.4 MiB | 1 |
-| GPUI, Home with 24 entries | 228 ms | 66.0 MiB | 60.5 MiB | 1 |
+| Original, welcome | 1,040 ms | 429.9 MiB | 714.6 MiB | 9 |
+| GPUI, welcome | 284.5 ms | 68.7 MiB | 62.3 MiB | 1 |
+| GPUI, Home with 24 entries | 257.5 ms | 66.5 MiB | 60.6 MiB | 1 |
 
 The original used a release build of `dev` with a distinct application identifier and the installed 0.5.9 engine in a private copy. Process counts include its WebView2 and Python children. Working sets summed over processes can count shared pages more than once. Private commit measures private allocations, some of which may be paged out. Samples were taken about five seconds after the first frame, with no speech model loaded. These are private desktop launch tests with normal filesystem caching, without rebooting or clearing caches between runs. The separate Home result has no paired reference here.
 
@@ -26,14 +26,24 @@ This short timing comparison used the installed 0.5.9 CLI and the optimized nati
 
 | Model | Build | Audio ready to recognition result | Preparation, first and second passes | Peak working set |
 | --- | --- | ---: | ---: | ---: |
-| Parakeet 110M | Original | 164.5 ms | 1.70 s, 1.08 s | 441 MiB |
-| Parakeet 110M | GPUI | 142.6 ms | 1.48 s, 0.85 s | 409 MiB |
-| Cohere Transcribe 2 Nano | Original | 492.0 ms | 3.92 s, 0.66 s | 768 MiB |
-| Cohere Transcribe 2 Nano | GPUI | 447.0 ms | 3.07 s, 0.54 s | 735 MiB |
+| Parakeet 110M | Original | 187.0 ms | 1.70 s, 1.08 s | 442.5 MiB |
+| Parakeet 110M | GPUI | 171.5 ms | 0.93 s, 0.86 s | 398.4 MiB |
+| Cohere Transcribe 2 Nano | Original | 469.0 ms | 1.55 s, 0.70 s | 767.1 MiB |
+| Cohere Transcribe 2 Nano | GPUI | 467.3 ms | 10.39 s, 0.58 s | 726.5 MiB |
 
-Per-clip word error rates agreed, with no failed or empty results. The two medians fell by about 13% and 9%, respectively. Preparation time varied with filesystem caching. These measurements exclude microphone capture, online cleanup and paste latency. The disk budget and memory needed to run speech models are separate.
+Per-clip word error rates agreed, with no failed or empty results. After preparation, the Parakeet median fell by 8.3%. The Nano medians were within 0.4% of one another. The first Nano load took 10.39 seconds in the port, significantly longer than in the reference. The next load took 0.58 seconds. Both results are included. These measurements exclude microphone capture, online cleanup and paste latency. The disk budget and memory needed to run speech models are separate.
+
+### Time after releasing the shortcut
+
+During local-only recording, Caelum starts loading the selected recognizer on its speech worker after 80 ms of activity. The original buffered samples are passed to recognition when recording ends. A prepared recognizer stays available through the recording, even when the configured idle timeout is shorter than the clip.
+
+A separate test ran the 6.625-second, 18-word Parakeet 110M sample six times through the app. It used four CPU threads, a two-second idle timeout and alternating cold and already-loaded starts. The median time from release to result was **187.8 ms** from a cold start and **185.9 ms** with the model already loaded. Before the change, the GPUI build at `08009bd` took 1,115 ms and 1,104 ms respectively. These figures include recognition after release and exclude time spent speaking. The test used recorded audio with delivery disabled.
+
+All six results and two more after lifecycle checks had the same final text as the earlier build. The test verified that short taps, silence and cancellation produced no rows. Changing the device released the old decoder, and switching to a missing model held the recording for retry. Private commit started at 67.8 MiB and fell to 84.7 MiB when the recognizer unloaded. A separate download test rejected damaged weights with the expected byte count and timestamp, retained the previous model, and switched only after verification. Retrying the retained audio then produced the expected 18 words.
 
 ## Speech accuracy
+
+### Initial CPU comparison before the Whisper feature fix
 
 **The first full CPU comparison found five cases with additional errors.** A lower total error count does not resolve an individual loss. Keep the original run and repeat any disputed utterance on both programs. Record the runtime, model receipt, device, thread count and clip order. Compare raw decoding first, then the final words after formatting, validation and replacements.
 
@@ -86,7 +96,7 @@ The first attempt to load Whisper Large v3 in Rust ended before decoding while a
 
 - With the same 16 kHz input, the main capture callback and native buffer agreed on PCM and active-frame counts across the 73 recordings. Fragmented input and whole-clip silence checks matched on 5,002 decisions over 82 input variants. A 44.1 or 48 kHz device can change a transcription during resampling. Prefer the original 16 kHz mono signed-16 input where the device offers it.
 - Silero detected the same 630 spans and 675 packed windows in 193 cases. The pause packer matched 30,150 generated and boundary cases at 30, 35 and 60 seconds.
-- A loopback provider received identical audio bytes and retry decisions on 20 single and chunked tests, including uncertain joins, early and late speech and a transient failure. Both programs made 43 requests. Another 48 refinement cases matched all 93 requests and final words. A provider can still introduce meaning changes that pass both programs’ existing validation.
+- With the optimized package, a loopback provider received identical audio bytes and retry decisions on 20 single and chunked tests, including uncertain joins, early and late speech and a transient failure. Both programs made 43 requests. Another 48 refinement cases matched all 93 requests and final words. A provider can still introduce meaning changes that pass both programs’ existing validation.
 - Tests against the reference covered 1,668 timestamp joins, 2,451 prompt, Unicode and repetition cases, and 9,228 formatting, cleanup and layout cases. Separate rule-order checks covered equal-length, case-insensitive replacements. The editable order survived saving, deletion, updates and reloading.
 - Twelve isolated app replays exercised speech, pauses, silence, numbers, corrections and dictation up to 71.8 seconds. Silence produced no new history entry.
 
@@ -96,12 +106,28 @@ Four temporary profiles covered current setup, both values of the retired motion
 
 ## Windows desktop checks
 
+The optimized candidate passed 121 Rust tests on Windows, including six provider tests. A later packaging run also passed the new Pacman archive check on Windows. All three packaging tests passed on Debian, including the Unix-only AppImage check. The Windows selection of the original Python suite reported 243 passes, three skips and one failure. The OS denied `CreateWindowStation` for the private clipboard test, so this run cannot confirm that path. No live clipboard or account permissions were changed to work around the restriction.
+
 The comparison covered setup, Home, History, Insights, Dictionary, the seven Settings groups, model management, a collapsed sidebar, dialogs and keyboard navigation, using 11 client widths from 480 through 1366 logical pixels. Checks included the six light/dark and accent combinations, high contrast, old theme names and multilingual text. The 42 palette entries and 70 sampled Home colors matched. Font hinting and wrapping can differ. Crowded settings and recovery rows reflow to keep labels and actions readable.
 
 - Two isolated profiles running concurrently passed 18 control-state checks covering background launch, a second launch, pause, resume, retry, cancel, stale and duplicated gesture tokens, shutdown during recording and a settings reload. These runs used sample audio and no external target.
 - On the seven-second idle test with Parakeet 110M, process-private memory went from 69 MiB cold to 316 MiB loaded, then 83 MiB after eviction. The next recording reloaded the model to 320 MiB and returned to 85 MiB. Both recordings gave the same 18 words. The device description updated without input, cancelling saved nothing and the previous recovery text remained readable after eviction.
 - The meter showed 13 bars and no symbols. All 30 hit probes in ordinary and high contrast mode reached the underlying test window. The indicator disappeared after processing. The six tray entries and four icon variants were checked independently of the user's tray.
 - Disposable settings and storage failures exercised retry, recovery, failed saves and successful repairs. Synthetic update state and credential-status fixtures exercised notices and navigation without installing anything or changing a real key.
+
+## Linux packages
+
+The 64-bit Linux staging tree contained 37 files and 277,324,534 bytes of code, native dependencies, launcher assets and notices. All formats used the same stripped x86-64 executable from `4289012` (SHA-256 `8e8a722bd14b229f4e4631303e03fed5c0cc90d6650b6f99b3d3192d19541cb7`). The Windows checkout initially supplied carriage returns in the desktop entry. `desktop-file-validate` caught this before the AppImage build. The replacement uses the LF-only entry from Git. Commit `4dc501a` preserves that line ending in Windows checkouts. Checks against the first archive verified that no other payload file changed.
+
+These tests used disposable x86-64 QEMU guests with software CPU emulation. Xvfb and nested Wayland compositors exercise window creation, rendering and input paths with virtual devices. Guest timings do not represent native Linux performance.
+
+The Debian 12, Ubuntu 24.04 and Ubuntu 26.04 packages installed through APT in independent, fresh userspaces. The two Ubuntu distributions produced the same package bytes. Each installed tree matched the 37 files and four symbolic links. All three passed launcher validation, opened setup on X11 and Wayland, and completed a native purge. On Debian, the purge removed all 41 package-owned files and links while retaining the 23 files in the isolated user profile. The first Ubuntu attempts exposed unsafe permissions from copying a model receipt through NTFS. Recopying the fixtures with owner-only access fixed both runs. The application’s file checks were unchanged.
+
+The offline test used Parakeet 110M on CPU with a 6.625 s public recording. It checked both the raw and the final 18 words, word timings, HTTP calls and uploaded bytes. Executing the benchmark exercises local recognition and cleanup. It does not test global shortcut registration, capture or insertion into another application.
+
+Wayland testing requires an input seat. A headless Weston server that supplied no `wl_seat` caused a GPUI initialization panic. With input support on the nested compositor, both Ubuntu sessions created native Wayland surfaces with content. Debian's native surface also responded to Tab and displayed a focus ring.
+
+The portable tarball and AppImage ran on a fresh Debian 12 guest without a system Caelum package. [The offline package check](../scripts/smoke-native-linux.sh) opened each through its normal launcher. Both setup captures showed the same complete 1024 × 722 view, control requests succeeded, and shutdown completed. Each run returned 18 word timings, zero raw and final word errors, and zero HTTP requests or uploads. The AppImage used a direct FUSE mount for these checks. The alternate extraction path also reported the right version. Comparing the unpacked files with the staging tree confirmed the executable and library bytes. The [pinned Type 2 runtime](../native/assets/runtimes.json) matched outside the builder's 16-byte embedded digest field. The root thumbnail uses Caelum's 128 px PNG and the system launcher keeps its scalable icon.
 
 ## Desktop acceptance
 

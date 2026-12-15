@@ -36,7 +36,7 @@ Work in `native/` on a 64-bit Windows or Linux host. Install Rust through rustup
 The packaged [Whisper extractor](../native/src/whisper.rs) uses the same single-threaded float32 mel projection as the reference. Both CPU and GPU decoding start with those features. On first use it verifies the [private libraries](../native/src/blas.rs) beside the executable and loads [OpenBLAS](https://github.com/OpenMathLib/OpenBLAS) by absolute path. No system BLAS is required. Retain the publisher's original Linux library names and `$ORIGIN` paths. The smaller `portable-whisper` development configuration uses different math kernels and is unsuitable for the paired accuracy check. Use the packaged binary for that comparison.
 
 - **Windows.** Open an x64 Developer PowerShell with MSVC, Windows SDK and the C++ tools on PATH. Release shaders use `fxc.exe`. Set `GPUI_FXC_PATH` to its full path if the SDK is not discovered. Install NSIS 3 and put `makensis.exe` on PATH or point `MAKENSIS` to it. Append `--no-installer` to make just the unpacked directory and ZIP. The [Cargo configuration](../native/.cargo/config.toml) selects the dynamic MSVC C runtime for the C++ bindings.
-- **Linux.** Install the [GPUI development packages](https://gpui.rs/docs/platforms/linux/) for both Wayland and X11. Supply ALSA development headers, the PulseAudio client library, patchelf, a C++ standard library, pkg-config and GNU tar. A graphical session and functioning graphics driver are needed to run the UI. Desktop integration depends on the compositor, session bus, tray host, accessibility and shortcut services available on the machine.
+- **Linux.** Install the [GPUI development packages](https://gpui.rs/docs/platforms/linux/) for both Wayland and X11. Supply ALSA development headers, the PulseAudio client library, patchelf, a C++ standard library, pkg-config and GNU tar. The UI needs a graphical session and a functioning graphics driver. For Wayland, the compositor must advertise a `wl_seat`. When testing with Weston, use a nested backend with input support. A headless compositor with no seat fails during GPUI initialization. Desktop integration depends on the compositor, session bus, tray host, accessibility and shortcut services available on the machine.
 
 ```sh
 cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --test
@@ -50,7 +50,7 @@ The outer Cargo command builds the [Rust packaging tool](../native/packaging/mai
 | `--check` | Prepare the libraries, check formatting and Clippy, then run the native tests. The [pull request workflow](../.github/workflows/ci.yml) uses this on Windows and Linux. |
 | `--test` | Run the tests and build the stripped release with `desktop,packaged-speech`. Collect notices, smoke-test `models list` outside the compiler environment, enforce the size limit and write packages with SHA-256 files to `dist/native/` at the repository root. |
 
-On Linux the default output includes a portable tarball. To also build a distribution package on its target host, append one of `--distribution=debian-12`, `--distribution=ubuntu-24.04`, `--distribution=ubuntu-26.04`, `--distribution=arch`, `--distribution=fedora-43` or `--distribution=appimage`. Arch needs `zstd` and Fedora needs `rpmbuild`. For AppImage, the packager verifies the pinned builder and Type 2 runtime listed in the [runtime manifest](../native/assets/runtimes.json). Put both files in the package cache for offline assembly. The installed commands `caelum`, `caelum-desktop` and `caelum-engine` link to one binary in `/opt/caelum/bin/`. Distribution selection does not sign a package or enable updates in a development build. The shipping workflows stay independent.
+On Linux the default output includes a portable tarball. To also build a distribution package on its target host, append one of `--distribution=debian-12`, `--distribution=ubuntu-24.04`, `--distribution=ubuntu-26.04`, `--distribution=arch`, `--distribution=fedora-43` or `--distribution=appimage`. Arch needs `zstd` and Fedora needs `rpmbuild`. For AppImage, the packager verifies the pinned builder and Type 2 runtime listed in the [runtime manifest](../native/assets/runtimes.json). Put both files in the package cache for offline assembly. For a package installed by the system package manager, `caelum`, `caelum-desktop` and `caelum-engine` link to one binary in `/opt/caelum/bin/`. Distribution selection does not sign a package or enable updates in a development build. The shipping workflows stay independent.
 
 ## Try it without migrating a profile
 
@@ -112,6 +112,18 @@ python scripts/compare-native-accuracy.py /path/to/fixtures/manifest.json \
 ```
 
 Use a fresh report name for each model. With all weights installed, pass `--model all --output /path/to/new-directory` to run each reference and replacement in sequence. The directory receives one report per model and a `summary.json` with word counts, total edits, and IDs of changed, repeated and worse clips. Exit status is nonzero on a mismatch, even for punctuation. Review each changed utterance, including leading and trailing words, repetition, numbers, proper names, vocabulary and formatting. An unchanged average word error rate can mask a worse result on an individual clip. Use `benchmark` separately for latency and memory. Online benchmarks require explicit upload consent.
+
+### Check a Linux package offline
+
+Run [the Linux smoke test](../scripts/smoke-native-linux.sh) from the repository root in a disposable session. Pass the installed executable, the portable `bin/caelum` or an executable AppImage. Supply a copied, verified Parakeet 110M directory with its receipt, a short mono 16 kHz PCM16 WAV that this model recognizes correctly, the reference text and a new output directory. For a native package or extracted tarball, also pass the installed desktop entry. The command needs Bash, coreutils, jq, Xvfb, xauth, xdotool, xwininfo and xwd. Checking a launcher also needs desktop-file-validate.
+
+```sh
+bash scripts/smoke-native-linux.sh /usr/bin/caelum \
+  /tmp/test-models/parakeet-110m /tmp/samples/one.wav /tmp/samples/one.txt \
+  /tmp/caelum-smoke /usr/share/applications/io.caelum.Dictation.desktop
+```
+
+The script creates and removes its own temporary profile, leaving the supplied model directory untouched. It opens setup on a private X server, checks the control socket and shutdown, verifies the copied weights, and replays the recording through the local CPU benchmark. It requires zero word errors and zero HTTP calls. Inspect `setup.xwd` for a readable first frame. Check the ordinary AppImage mount and the `APPIMAGE_EXTRACT_AND_RUN=1` path separately. Interactive tests of shortcuts, the tray, recording and focused-field delivery require a separate disposable session and the [desktop checklist](acceptance.md).
 
 ## Measurement and cutover
 

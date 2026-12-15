@@ -23,4 +23,6 @@ Speak into a text field on Linux or Windows. Hold your shortcut, say a sentence,
 
 The screenshots and walkthrough use the released Linux app with a disposable profile and an example sentence. [First dictation and Dictionary guide](docs/user-guide.md)
 
+The [Rust and GPUI port](docs/gpui-port.md) is available for testing on this branch. See the [verification results](docs/gpui-validation.md) for package sizes, speech accuracy and desktop coverage.
+
 [Privacy and retention](docs/privacy.md) · [Troubleshooting](docs/troubleshooting.md) · [Release notes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
