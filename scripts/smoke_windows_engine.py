@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -109,6 +110,58 @@ async def desktop_delivery():
         await hud.close()
 
 
+def main_window(pid):
+    """Tauri's single-instance helper can be visible even with the webview hidden."""
+    import win32gui
+    import win32process
+
+    windows = []
+
+    def collect(hwnd, _):
+        if (win32process.GetWindowThreadProcessId(hwnd)[1] == pid
+                and win32gui.GetClassName(hwnd) == "Tauri Window"
+                and win32gui.GetWindowText(hwnd) == "Caelum"):
+            windows.append(hwnd)
+
+    win32gui.EnumWindows(collect, None)
+    return windows[0] if windows else None
+
+
+def desktop_startup(executable):
+    import win32gui
+
+    env = {**os.environ, "CAELUM_SMOKE_TEST": "1"}
+    with tempfile.TemporaryFile() as log, subprocess.Popen(
+        [executable, "--background"], env=env, stderr=log
+    ) as app:
+        try:
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                if app.poll() is not None:
+                    raise RuntimeError("Installed app exited during startup")
+                window = main_window(app.pid)
+                if window and win32gui.IsWindowVisible(window):
+                    raise RuntimeError("Login launch opened the main window")
+                log.seek(0)
+                if window and b"CAELUM_FRONTEND_READY_V1" in log.read():
+                    break
+                time.sleep(0.1)
+            else:
+                raise RuntimeError("Installed WebView2 window did not become ready")
+            subprocess.run([executable, "--background"], env=env, check=True, timeout=15)
+            if win32gui.IsWindowVisible(window):
+                raise RuntimeError("Repeated login launch opened the main window")
+            subprocess.run([executable], env=env, check=True, timeout=15)
+            for _ in range(50):
+                if win32gui.IsWindowVisible(window):
+                    return
+                time.sleep(0.1)
+            raise RuntimeError("Manual launch did not open the main window")
+        finally:
+            if app.poll() is None:
+                app.kill()
+
+
 def main():
     from caelum import updates
 
@@ -147,3 +200,5 @@ if __name__ == "__main__":
     asyncio.run(desktop_delivery())
     asyncio.run(online_setup())
     main()
+    if len(sys.argv) > 1:
+        desktop_startup(sys.argv[1])
