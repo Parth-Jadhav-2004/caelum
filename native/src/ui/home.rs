@@ -421,7 +421,6 @@ impl Workspace {
             .gap(px(12.));
         let mut revealed = None;
         if let Some(entry) = &self.latest {
-            actions = actions.child(self.correction_button(entry, window, cx));
             if entry.copied == 1 {
                 let opened = self.opened.as_deref() == Some("latest");
                 let label = "View transcript";
@@ -509,16 +508,20 @@ impl Workspace {
         if let Some(disclosure) = revealed {
             status = status.child(disclosure);
         }
-        card = card
-            .child(stats(
-                self.activity
-                    .summary
-                    .as_ref()
-                    .unwrap_or(&Summary::default()),
-                p,
-                window,
-            ))
-            .child(status);
+        let delivered = self.phase == Phase::Idle
+            && self.notice.is_none()
+            && self.latest.as_ref().is_some_and(|entry| entry.copied == 0);
+        card = card.child(stats(
+            self.activity
+                .summary
+                .as_ref()
+                .unwrap_or(&Summary::default()),
+            p,
+            window,
+        ));
+        if !delivered {
+            card = card.child(status);
+        }
         if let Some(message) = &self.feedback.dictation {
             let label = "Last dictation notice:";
             let value = format!("{label} {message}");

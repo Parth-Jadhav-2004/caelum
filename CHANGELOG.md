@@ -2,6 +2,10 @@
 
 Release notes, newest first.
 
+## Unreleased
+
+- Home no longer shows the delivered notice or **Remember this correction** after a dictation; correct a phrase from a History entry instead. Removed the High contrast switch and several Settings explanations, including the Privacy & data data-handling disclosure.
+
 ## 0.5.9
 
 - The Rust and GPUI desktop runs without a webview or Python runtime. On Windows, Hyprland and X11, drag the recording pill without losing editor focus or hide it in Settings → Appearance.

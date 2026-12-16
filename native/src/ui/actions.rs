@@ -322,13 +322,9 @@ impl Workspace {
             "online-rules" => {
                 self.draft.cleanup.online_replacements = !self.draft.cleanup.online_replacements
             }
-            "contrast" => self.draft.app.high_contrast = !self.draft.app.high_contrast,
             _ => bail!("Unknown switch."),
         }
         self.dirty = true;
-        if key == "contrast" {
-            self.apply_theme(w, cx);
-        }
         self.schedule_save(w, cx);
         Ok(())
     }
