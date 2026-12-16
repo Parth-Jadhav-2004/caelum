@@ -5,6 +5,20 @@ import os
 import pytest
 
 
+@pytest.fixture(scope="session", autouse=True)
+def owner_controlled_fixtures():
+    """Keep temporary settings writable only by their owner, even under umask 002."""
+    if os.name == "nt":
+        yield
+        return
+    previous = os.umask(0o077)
+    try:
+        os.umask(previous | 0o022)
+        yield
+    finally:
+        os.umask(previous)
+
+
 @pytest.fixture(autouse=True)
 def isolated_xdg(tmp_path, monkeypatch, request):
     if os.name == "nt":

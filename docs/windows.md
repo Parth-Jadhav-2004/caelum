@@ -19,48 +19,11 @@
 
 ## Build on Windows
 
-For optional local GPU inference see [NVIDIA setup and verification](nvidia.md).
-
-The Windows and Linux apps share the React application, design tokens, navigation,
-onboarding, settings, history and model catalog. The dictation pipeline,
-JSON-lines contract, model validation and SQLite schema are shared.
-Windows desktop integration lives in `python/caelum/windows_desktop.py`.
-
-Install Node (see `.node-version`), Rust with the MSVC toolchain, Visual Studio
-C++ Build Tools and Windows SDK, WebView2, Python 3.11+ and `uv`. From the
-repository root in PowerShell:
-
-```powershell
-npm ci
-python scripts/build_windows_runtime.py
-src-tauri/windows-runtime/python.exe scripts/smoke_windows_engine.py
-npx --no-install tauri build --bundles nsis
-```
-
-The current-user installer is in `src-tauri/target/release/bundle/nsis`.
-Python, the microphone library and both local speech runtimes are bundled;
-speech models are downloaded separately through setup as on Linux. For
-interactive development after staging the runtime:
-
-```powershell
-uv sync --locked --python 3.12 --extra dev --extra whisper
-npx --no-install tauri dev
-```
+Follow the [Windows toolchain and package steps](gpui-port.md). The installer and portable ZIP are under `dist/native/`. The installer registers Caelum Native separately. Close older instances before starting the new app because they share profile data.
 
 ## CI development artifact
 
-The [Windows desktop Actions workflow](https://github.com/Parth-Jadhav-2004/caelum/actions/workflows/windows.yml)
-builds an installer, installs it to a path with spaces, exercises the installed
-Python engine and checks WebView2 frontend startup. Successful runs upload
-`Caelum-Windows-x64` for development testing. Published Stable and Nightly installers have a signed update manifest and checksums.
-Choose the channel in **Settings → System**.
-
-For in-app updates, Caelum verifies the release manifest signature and the
-installer's SHA-256 hash. The `.exe` itself is not Authenticode-signed, so
-SmartScreen may prompt. **Installer opened** means setup has started. Caelum
-closes so setup can replace its files and confirms the running version on next
-launch. If setup was cancelled or blocked, use **Settings → System → Open
-installer** to retry the staged download.
+The Windows desktop workflow tests the native build, installs it in portable mode and checks the catalog with a temporary profile. Download the Caelum-Windows-x64 artifact from a successful run.
 
 ## Desktop behavior to verify on a Windows machine
 

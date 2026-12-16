@@ -104,6 +104,8 @@ def install(config, autostart=False, enabled=True):
             link = pythoncom.CoCreateInstance(shell.CLSID_ShellLink, None,
                                               pythoncom.CLSCTX_INPROC_SERVER, shell.IID_IShellLink)
             link.SetPath(executable)
+            if autostart:
+                link.SetArguments("--background")
             link.SetWorkingDirectory(str(Path(executable).parent))
             link.QueryInterface(pythoncom.IID_IPersistFile).Save(str(destination), 0)
         finally:

@@ -4,7 +4,6 @@ import json
 import math
 import os
 import sys
-import threading
 import time
 from collections import deque
 
@@ -33,54 +32,21 @@ STATES = {
     "ready_to_copy",
     "cancelled",
 }
+PILL_WIDTH = 144
 LABELS = {
-    "model_downloading": "Downloading model",
-    "model_stalled": "Download stalled",
-    "model_loading": "Loading model",
-    "model_ready": "Model ready",
-    "model_failed": "Model failed",
     "starting": "Starting…",
-    "loading": "Getting ready…",
-    "missing_model": "Model missing",
-    "success_fallback_online": "Done · used Online",
-    "success_fallback_local": "Done · used this computer",
+    "loading": "Transcribing",
     "processing": "Transcribing",
     "refining": "Transcribing",
-    "success": "Inserted",
-    "unrefined": "Inserted",
-    "error": "Try again",
-    "no_speech": "No speech",
-    "empty_result": "Nothing to insert",
-    "copied": "Copied",
-    "ready_to_copy": "Not inserted",
-    "cancelled": "Cancelled",
-}
-ERRORS = {
-    "microphone": "Microphone unavailable",
-    "network": "Connection lost",
-    "insert": "Insert failed",
-    "capture": "Capture interrupted",
-    "hud": "Feedback unavailable",
-    "missing_model": "Model missing",
-    "local_decode": "Unclear speech",
-    "local_setup": "Model unavailable",
 }
 
 
 def presentation(kind):
-    """Pure state layout shared by the renderer and transition handling."""
+    """Only active dictation belongs on the native recording pill."""
     if kind not in STATES:
         raise ValueError("Unknown pill state")
     capture = kind in ("listening", "recording")
-    return {
-        "visible": kind != "hidden",
-        "capture": capture,
-        "width": 140 if capture else 320 if kind in ("error", "missing_model") else 264 if kind in ("copied", "success_fallback_online", "success_fallback_local") else 184,
-        "dwell": {"model_downloading": 2, "model_stalled": 5, "model_ready": 2, "model_failed": 5, "success": 0.6, "unrefined": 0.6, "error": 5,
-                  "no_speech": 0.8, "empty_result": 0.8, "copied": 2, "ready_to_copy": 2, "cancelled": 0.0, "missing_model": 5,
-                  "success_fallback_online": 2, "success_fallback_local": 2}.get(kind),
-        "actions": ("cancel", "stop") if capture else ("retry", "cancel") if kind in ("error", "missing_model") else (),
-    }
+    return {"visible": capture or kind in LABELS, "capture": capture}
 
 
 class PillFade:
@@ -126,7 +92,7 @@ def run(high_contrast=False):
     win = Gtk.Window()
     win.set_decorated(False)
     win.set_resizable(False)
-    win.set_default_size(336, 52)
+    win.set_default_size(PILL_WIDTH + 16, 52)
     win.set_focusable(False)
     Layer.init_for_window(win)
     Layer.set_namespace(win, "caelum-recording-pill")
@@ -139,50 +105,11 @@ def run(high_contrast=False):
     css.load_from_data(b"window { background: transparent; box-shadow: none; }")
     Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, 800)
     area = Gtk.DrawingArea()
-    area.set_content_width(336)
+    area.set_content_width(PILL_WIDTH + 16)
     area.set_content_height(52)
     area.set_focusable(False)
-    overlay = Gtk.Overlay()
-    overlay.set_child(area)
-    controls = Gtk.Box(spacing=64)
-    controls.set_halign(Gtk.Align.CENTER)
-    controls.set_valign(Gtk.Align.CENTER)
-
-    def command(action):
-        def send():
-            from .cli import control
-            try:
-                control(action)
-            except (OSError, RuntimeError, ValueError):
-                pass  # authoritative service status reports failures
-        threading.Thread(target=send, daemon=True).start()
-
-    for label, name, action in (("×", "Cancel recording", "cancel"), ("✓", "Finish recording", "stop")):
-        button = Gtk.Button(label=label)
-        button.set_tooltip_text(name)
-        button.update_property([Gtk.AccessibleProperty.LABEL], [name])
-        button.set_size_request(32, 32)
-        button.set_focusable(False)
-        button.connect("clicked", lambda _, a=action: command(a))
-        controls.append(button)
-    overlay.add_overlay(controls)
-    error_controls = Gtk.Box(spacing=4)
-    error_controls.set_size_request(300, 32)
-    error_controls.set_halign(Gtk.Align.CENTER)
-    error_controls.set_valign(Gtk.Align.CENTER)
-    spacer = Gtk.Box()
-    spacer.set_hexpand(True)
-    error_controls.append(spacer)
-    for label, name, action in (("Retry", "Retry dictation", "retry"), ("Esc", "Cancel dictation", "cancel")):
-        button = Gtk.Button(label=label)
-        button.update_property([Gtk.AccessibleProperty.LABEL], [name])
-        button.set_focusable(False)
-        button.connect("clicked", lambda _, a=action: command(a))
-        error_controls.append(button)
-    overlay.add_overlay(error_controls)
-    win.set_child(overlay)
+    win.set_child(area)
     win.connect("realize", lambda w: w.get_surface().set_input_region(cairo.Region()))
-    css.load_from_data(b"window { background: transparent; box-shadow: none; } button { background: transparent; color: #ededef; border: none; border-radius: 16px; padding: 0; min-width: 32px; min-height: 32px; box-shadow: none; } button:hover { background: #26262b; }")
     state = {
         "state": "hidden",
         "session_id": "",
@@ -195,7 +122,6 @@ def run(high_contrast=False):
     tick = 0
     fade = PillFade(reduced_motion)
     display_state = dict(state)
-    dismiss_at = None
     input_buffer = bytearray()
     retired_sessions = deque(maxlen=128)
 
@@ -219,86 +145,42 @@ def run(high_contrast=False):
         cr.close_path()
 
     def draw(widget, cr, width, height):
+        kind = display_state["state"]
+        layout = presentation(kind)
+        if not layout["visible"]:
+            return
         now = time.monotonic()
         alpha = fade.opacity(now)
         cr.push_group()
-        kind = display_state["state"]
-        layout = presentation(kind)
-        capture, capsule_width = layout["capture"], layout["width"]
-        x, y = (width - capsule_width) / 2, 8
-        rounded(cr, x, y, capsule_width, 36, 18)
+        x, y = (width - PILL_WIDTH) / 2, (height - 36) / 2
+        rounded(cr, x, y, PILL_WIDTH, 36, 18)
         cr.set_source_rgb(0.094, 0.094, 0.106)  # #18181b
         cr.fill_preserve()
         cr.set_source_rgb(*( (0.6, 0.6, 0.65) if high_contrast else (0.149, 0.149, 0.169)))
         cr.set_line_width(1)
         cr.stroke()
         cr.set_line_cap(cairo.LINE_CAP_ROUND)
-        kind = display_state["state"]
-        capture = kind in ("listening", "recording")
-        accent, white, error = (0.847, 0.847, 0.847), (0.929, 0.929, 0.937), (0.949, 0.333, 0.353)
-        cr.set_source_rgb(
-            *(
-                accent
-                if kind in ("recording", "success", "unrefined", "success_fallback_online", "success_fallback_local")
-                else error
-                if kind in ("error", "missing_model", "model_failed")
-                else white
-            )
-        )
-        cx, cy = (x + 24 if capture else x + 39), y + 18
-        cr.set_line_width(1.6)
-        if capture:
-            for i in range(13):
-                level = display_state["history"][i + 2]
-                envelope = 0.4 + 0.6 * math.sin(math.pi * (i + 0.5) / 13)
+        cr.set_source_rgb(0.929, 0.929, 0.937)
+        cy = height / 2
+        if layout["capture"]:
+            history = display_state["history"]
+            cr.set_line_width(2)
+            for i, level in enumerate(history):
+                envelope = 0.4 + 0.6 * math.sin(math.pi * (i + 0.5) / len(history))
                 bar = 3 + 21 * level * envelope
-                bx = x + 40 + i * 5
-                cr.set_line_width(2)
+                bx = width / 2 + (i - (len(history) - 1) / 2) * 5
                 cr.move_to(bx, cy - bar / 2 + 1)
                 cr.line_to(bx, cy + bar / 2 - 1)
                 cr.stroke()
         else:
-            label = (
-                ERRORS.get(display_state.get("error_code"), LABELS.get(kind, ""))
-                if kind in ("error", "missing_model")
-                else LABELS.get(kind, "")
-            )
+            label = LABELS[kind]
             cr.select_font_face("Inter", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
             cr.set_font_size(13)
-            label_width = cr.text_extents(label).width
-            if label_width > 180:
-                cr.set_font_size(12)
-                label_width = cr.text_extents(label).width
-            cx = x + 20 if kind in ("error", "missing_model") else x + (capsule_width - (24 + label_width)) / 2 + 7
-            if kind in ("processing", "starting", "loading", "model_loading", "model_downloading"):
-                angle = 0 if reduced_motion else (now % 1.2) / 1.2 * math.tau
-                cr.arc(cx, cy, 6, angle, angle + math.pi * 1.45)
-                cr.stroke()
-            elif kind in ("success", "unrefined", "success_fallback_online", "success_fallback_local", "model_ready"):
-                cr.move_to(cx - 5, cy)
-                cr.line_to(cx - 1, cy + 4)
-                cr.line_to(cx + 6, cy - 4)
-                cr.stroke()
-            elif kind == "refining":
-                cr.move_to(cx, cy - 7)
-                for dx, dy in ((2, -2), (7, 0), (2, 2), (0, 7), (-2, 2), (-7, 0), (-2, -2)):
-                    cr.line_to(cx + dx, cy + dy)
-                cr.close_path()
-                cr.stroke()
-            elif kind in ("error", "missing_model", "model_failed"):
-                cr.move_to(cx, cy - 7)
-                cr.line_to(cx + 7, cy + 6)
-                cr.line_to(cx - 7, cy + 6)
-                cr.close_path()
-                cr.stroke()
-                cr.move_to(cx, cy - 2)
-                cr.line_to(cx, cy + 1)
-                cr.stroke()
-                cr.arc(cx, cy + 4, 0.7, 0, math.tau)
-                cr.fill()
-            else:
-                rounded(cr, cx - 5, cy - 6, 10, 12, 2)
-                cr.stroke()
+            cx = (width - cr.text_extents(label).width - 22) / 2 + 6
+            angle = 0 if reduced_motion else (now % 1.2) / 1.2 * math.tau
+            cr.set_line_width(1.6)
+            cr.arc(cx, cy, 6, angle, angle + math.pi * 1.45)
+            cr.stroke()
             cr.move_to(cx + 16, cy + 4.5)
             cr.show_text(label)
         cr.pop_group_to_source()
@@ -307,25 +189,15 @@ def run(high_contrast=False):
     def frame():
         nonlocal tick
         now = time.monotonic()
-        if dismiss_at is not None and now >= dismiss_at:
-            fade.move(False, now)
-        alpha = fade.opacity(now)
-        controls.set_opacity(alpha)
-        error_controls.set_opacity(alpha)
-        if not fade.target:
-            controls.set_sensitive(False)
-            error_controls.set_sensitive(False)
-            if win.get_realized():
-                win.get_surface().set_input_region(cairo.Region())
-            if alpha <= 0:
-                win.set_visible(False)
-                tick = 0
-                return False
+        if not fade.target and fade.opacity(now) <= 0:
+            win.set_visible(False)
+            tick = 0
+            return False
         area.queue_draw()
         return True
 
     def receive(message):
-        nonlocal tick, dismiss_at
+        nonlocal tick
         if set(message) - {
             "session_id",
             "sequence",
@@ -367,43 +239,20 @@ def run(high_contrast=False):
             if message["session_id"] in retired_sessions:
                 return
             retired_sessions.append(state["session_id"])
-        elif (
-            not win.get_visible()
-            and previous == message["state"]
-            and previous in ("success", "unrefined", "error", "copied", "ready_to_copy", "no_speech", "empty_result", "cancelled")
-        ):
-            return
         state.update(message)
-        if state["state"] == "hidden":
-            if win.get_visible():
-                fade.move(False, time.monotonic())
+        layout = presentation(state["state"])
+        if not layout["visible"]:
+            fade.move(False, time.monotonic())
             return
         if previous != state["state"] or new_session:
             if new_session or not win.get_visible():
                 Layer.set_monitor(win, monitor(message.get("output", "")))
-            dwell = presentation(state["state"])["dwell"]
-            dismiss_at = time.monotonic() + dwell if dwell is not None else None
-            name = (
-                "Microphone active"
-                if state["state"] in ("listening", "recording")
-                else LABELS.get(state["state"], "Dictation")
-            )
+            name = "Microphone active" if layout["capture"] else LABELS[state["state"]]
             area.update_property([Gtk.AccessibleProperty.LABEL], [name])
             if hasattr(area, "announce") and previous not in ("listening", "recording"):
                 area.announce(name, Gtk.AccessibleAnnouncementPriority.MEDIUM)
-        display_state.update(state)
-        if previous != state["state"] or new_session:
             fade.move(True, time.monotonic())
-        controls.set_sensitive(bool(fade.target))
-        error_controls.set_sensitive(bool(fade.target))
-        controls.set_opacity(fade.opacity(time.monotonic()))
-        error_controls.set_opacity(fade.opacity(time.monotonic()))
-        controls.set_visible(state["state"] in ("listening", "recording"))
-        error_controls.set_visible(state["state"] in ("error", "missing_model"))
-        kind = state["state"]
-        capsule_width = presentation(kind)["width"]
-        if win.get_realized():
-            win.get_surface().set_input_region(cairo.Region(cairo.RectangleInt((336 - capsule_width) // 2, 8, capsule_width, 36)))
+        display_state.update(state)
         win.set_visible(True)  # no present(), activation, or keyboard focus
         if not tick:
             tick = GLib.timeout_add(16, frame)

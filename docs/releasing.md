@@ -13,9 +13,9 @@ Both channels use the same candidate package bytes. Development builds are Actio
 
 ## Build once
 
-1. Set the package version in npm, Python, Rust, Tauri, their lockfiles and the Arch recipe. After finalizing the reviewed release source, set `_commit` in the Arch recipe to that source's full commit ID; the recipe deliberately follows in a later commit so its source pin cannot be self-referential. Add a `## X.Y.Z` section to CHANGELOG.md describing changes since the previous stable. Both release bodies use this section.
+1. Set the package version in Python, native/Cargo.toml, their lockfiles and the Arch recipe. After finalizing the reviewed release source, set `_commit` in the Arch recipe to that source's full commit ID; the recipe deliberately follows in a later commit so its source pin cannot be self-referential. Add a `## X.Y.Z` section to CHANGELOG.md describing changes since the previous stable. Both release bodies use this section.
 2. A push to dev or main builds a candidate. For a site-only commit, dispatch `gh workflow run release.yml --ref dev` (or `--ref main` for a candidate on stable) if packages are needed. Inspect the seven downloads and smoke evidence. Record the successful run ID, attempt and full source SHA. A manual dispatch on a topic branch can exercise all seven package builds. Publication accepts only eligible builds from dev or main. The candidate is eligible for seven days. Actions retains its artifacts for fourteen.
-3. Read `rc_number` from the assembled `candidate.json`. At build time the workflow chooses the next number above the existing RC tags for this base version, starting at 1. All native packages embed this number and the build run/attempt. Two unpublished builds can have the same number. Publish one, then build a fresh candidate for the next number. A different build cannot replace an existing RC tag.
+3. Read `rc_number` from the assembled `candidate.json`. At build time the workflow chooses the next number above the existing RC tags for this base version, starting at 1. Candidate provenance records the RC number, run and attempt. The update-enabled executables embed the build ID. Two unpublished builds can have the same number. Publish one, then build a fresh candidate for the next number. A different build cannot replace an existing RC tag.
 
 ## Publish a selected RC
 
@@ -94,17 +94,13 @@ trust already granted to a compromised key. Do not claim otherwise.
 ## Local verification
 
 ```sh
-npm ci
-npm run check
+node --test website/release-check.mjs
 uv sync --locked --extra dev
 uv run ruff check python tests scripts
 uv run pytest -q
-uv run python scripts/generate-contracts.py
-cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-cargo test --locked --manifest-path src-tauri/Cargo.toml
 bash scripts/check-workflows.sh
-python3 scripts/build_package.py arch --output /tmp/caelum-packages
+cd native
+cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --check
 ```
 
 Run the package builder in the target distro for other packages. Never infer

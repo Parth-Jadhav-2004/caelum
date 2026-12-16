@@ -10,6 +10,7 @@ from contextlib import suppress
 
 import pytest
 from caelum.config import App
+from caelum.hud import PILL_WIDTH
 from caelum.linux import Bindings, hypr_json, runtime_dir, target_at_press
 from caelum.orchestrator import HUD
 
@@ -107,7 +108,7 @@ async def test_native_pill_protocol_geometry_focus_and_dismiss(monkeypatch, tmp_
         found = []
         for _ in range(30):
             found = pills(await hypr_json("layers"))
-            if found and (found[0][2]["w"], found[0][2]["h"]) == (280, 96):
+            if found and (found[0][2]["w"], found[0][2]["h"]) == (PILL_WIDTH + 16, 52):
                 break
             await asyncio.sleep(0.01)
         visible_ms = (time.monotonic() - start) * 1000
@@ -115,9 +116,9 @@ async def test_native_pill_protocol_geometry_focus_and_dismiss(monkeypatch, tmp_
         assert len(found) == 1
         output, level, layer = found[0]
         assert output == target.output and level == "3"
-        assert (layer["w"], layer["h"]) == (280, 96)
+        assert (layer["w"], layer["h"]) == (PILL_WIDTH + 16, 52)
         assert (await hypr_json("activewindow")).get("address") == before.get("address")
-        for seq, state in enumerate(("recording", "processing", "refining", "success", "error"), 2):
+        for seq, state in enumerate(("recording", "processing", "refining", "success"), 2):
             await hud.emit(
                 {
                     "session_id": "native-test",
@@ -132,7 +133,6 @@ async def test_native_pill_protocol_geometry_focus_and_dismiss(monkeypatch, tmp_
             )
             await asyncio.sleep(0.04)
             assert (await hypr_json("activewindow")).get("address") == before.get("address")
-        await hud.emit({"session_id": "native-test", "sequence": 10, "state": "hidden"})
         await asyncio.sleep(0.22)
         assert not pills(await hypr_json("layers"))
     finally:
