@@ -772,7 +772,7 @@ impl Workspace {
                         if path.extension().is_none(){path.set_extension("jsonl");}
                         let profile=v.profile.clone();
                         v.busy=Some("Exporting transcripts…");
-                        background(w,cx,move||History::open(&profile)?.export(&path),|v,result,_,_|{
+                        background(w,cx,move||History::open(&profile)?.export(&path, &profile.load()?.desktop),|v,result,_,_|{
                             v.busy=None;
                             match result{
                                 Ok(n)=>v.info(format!("Exported {n} dictations. This unencrypted file survives history deletion.")),

@@ -5,7 +5,7 @@ pub mod nvidia;
 use crate::profile::{Profile, private_dir};
 use anyhow::{Context, Result, bail, ensure};
 use chrono::Utc;
-use reqwest::{blocking::Client, header};
+use reqwest::{Client, header};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -471,6 +471,7 @@ impl Model {
         }
         let stage = work.join("install");
         private_dir(&stage)?;
+        let runtime = download_runtime()?;
         let client = Client::builder()
             .https_only(true)
             .timeout(Duration::from_secs(3600))
@@ -483,6 +484,7 @@ impl Model {
                 Source::Archive { bytes, .. } => *bytes,
             };
             let mut transfer = Transfer {
+                runtime: &runtime,
                 client: &client,
                 stop,
                 report: &mut on_progress,
@@ -612,7 +614,14 @@ pub struct Download {
     pub received: u64,
     pub total: u64,
 }
+fn download_runtime() -> Result<tokio::runtime::Runtime> {
+    Ok(tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?)
+}
+
 struct Transfer<'a> {
+    runtime: &'a tokio::runtime::Runtime,
     client: &'a Client,
     stop: &'a AtomicBool,
     report: &'a mut dyn FnMut(Download),
@@ -633,7 +642,7 @@ impl Transfer<'_> {
         });
         self.last = Instant::now();
     }
-    fn request(&self, url: &str, offset: u64) -> Result<reqwest::blocking::Response> {
+    async fn request(&self, url: &str, offset: u64) -> Result<reqwest::Response> {
         let mut request = self
             .client
             .get(inspect::source_url(url)?)
@@ -643,9 +652,33 @@ impl Transfer<'_> {
         }
         request
             .send()
+            .await
             .map_err(|_| anyhow::anyhow!("Download stopped. Check your connection."))
     }
     fn fetch(&mut self, url: &str, path: &Path, size: u64, expected: &str) -> Result<()> {
+        // Poll the stop flag even while waiting for headers or a body chunk.
+        // Dropping the future closes the response before the model lock is released.
+        let runtime = self.runtime;
+        let stop = self.stop;
+        runtime.block_on(async {
+            let mut download = std::pin::pin!(self.download_file(url, path, size, expected));
+            loop {
+                if let Ok(result) =
+                    tokio::time::timeout(Duration::from_millis(200), &mut download).await
+                {
+                    return result;
+                }
+                ensure!(!stop.load(Ordering::Acquire), "Download paused.");
+            }
+        })
+    }
+    async fn download_file(
+        &mut self,
+        url: &str,
+        path: &Path,
+        size: u64,
+        expected: &str,
+    ) -> Result<()> {
         ensure!(
             !path.is_symlink() && (!path.exists() || regular(path)),
             "Invalid download file."
@@ -660,14 +693,14 @@ impl Transfer<'_> {
             offset = 0;
         }
         self.check()?;
-        let mut res = self.request(url, offset)?;
+        let mut res = self.request(url, offset).await?;
         if offset > 0 && !matches!(res.status().as_u16(), 200 | 206) {
             // Some CDNs reject Range requests outright (the Hugging Face
             // Xet bridge answers 502). Restart this file without Range;
             // the SHA-256 check below still guards the result.
             self.check()?;
             offset = 0;
-            res = self.request(url, 0)?;
+            res = self.request(url, 0).await?;
         }
         match res.status().as_u16() {
             200 => offset = 0,
@@ -686,16 +719,11 @@ impl Transfer<'_> {
             .append(offset != 0)
             .truncate(offset == 0)
             .open(path)?;
-        let mut buf = vec![0; 128 * 1024];
-        loop {
+        while let Some(chunk) = res.chunk().await.context("Download interrupted.")? {
             self.check()?;
-            let n = res.read(&mut buf).context("Download interrupted.")?;
-            if n == 0 {
-                break;
-            }
-            offset += n as u64;
+            offset += chunk.len() as u64;
             ensure!(offset <= size, "The server exceeded the pinned file size.");
-            out.write_all(&buf[..n])?;
+            out.write_all(&chunk)?;
             if self.last.elapsed() >= Duration::from_millis(120) {
                 self.state("Downloading", offset);
             }
@@ -812,6 +840,7 @@ mod tests {
     fn fetch_with(client: &Client, url: &str, path: &Path, body: &[u8]) -> Result<()> {
         let stop = AtomicBool::new(false);
         let mut transfer = Transfer {
+            runtime: &download_runtime()?,
             client,
             stop: &stop,
             report: &mut |_| {},
@@ -825,6 +854,55 @@ mod tests {
             body.len() as u64,
             &format!("{:x}", Sha256::digest(body)),
         )
+    }
+
+    #[test]
+    fn pause_interrupts_stalled_response() -> Result<()> {
+        use std::net::TcpListener;
+        use std::sync::mpsc;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}", listener.local_addr()?);
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("stalled.part");
+        let stop = AtomicBool::new(false);
+        let (release, wait) = mpsc::channel();
+        std::thread::scope(|scope| -> Result<()> {
+            let flag = &stop;
+            let file = &path;
+            scope.spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\na")
+                    .unwrap();
+                let start = Instant::now();
+                while file.metadata().map_or(0, |m| m.len()) == 0
+                    && start.elapsed() < Duration::from_secs(3)
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                flag.store(true, Ordering::Release);
+                let _ = wait.recv_timeout(Duration::from_secs(4));
+            });
+            let runtime = download_runtime()?;
+            let client = Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(6))
+                .build()?;
+            let mut transfer = Transfer {
+                runtime: &runtime,
+                client: &client,
+                stop: &stop,
+                report: &mut |_| {},
+                total: 5,
+                done: 0,
+                last: Instant::now(),
+            };
+            let error = transfer.fetch(&url, &path, 5, "").unwrap_err();
+            release.send(())?;
+            assert_eq!(error.to_string(), "Download paused.");
+            assert_eq!(fs::read(&path)?, b"a");
+            Ok(())
+        })
     }
 
     #[test]

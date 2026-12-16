@@ -1,6 +1,7 @@
 //! Catalog maintenance and repair. Pinning is read-only with respect to the
 //! catalog and the installed models. It reports new hashes for manual review.
 use super::*;
+use reqwest::blocking::Client;
 
 pub(super) fn source_url(url: &str) -> Result<String> {
     let Some(path) = url.strip_prefix("https://huggingface.co/") else {

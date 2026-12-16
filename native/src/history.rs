@@ -216,7 +216,7 @@ impl History {
         }
         Ok(result)
     }
-    pub fn export(&self, dest: &Path) -> Result<usize> {
+    pub fn export(&self, dest: &Path, options: &Desktop) -> Result<usize> {
         ensure!(
             dest.extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("jsonl")),
@@ -226,6 +226,7 @@ impl History {
             !dest.is_symlink() && !dest.exists(),
             "Choose a new export file to avoid overwriting existing data."
         );
+        self.prune(options)?;
         let mut tmp =
             tempfile::NamedTempFile::new_in(dest.parent().context("Choose an export folder.")?)?;
         let mut stmt = self
@@ -275,8 +276,8 @@ mod tests {
         assert_eq!(h.search("SYNTH", 10).unwrap().len(), 1);
         assert!(h.search("%", 10).unwrap().is_empty());
         let dest = dir.path().join("export.jsonl");
-        assert_eq!(h.export(&dest).unwrap(), 1);
-        assert!(h.export(&dest).is_err());
+        assert_eq!(h.export(&dest, &opts).unwrap(), 1);
+        assert!(h.export(&dest, &opts).is_err());
         let row: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&dest).unwrap()).unwrap();
         assert_eq!(row["estimated_stt_usd"], 0.);
@@ -297,7 +298,9 @@ mod tests {
         drop(h);
         let h = History::open(&p).unwrap();
         assert_eq!(h.search("", 1).unwrap()[0].engine, "online");
-        h.prune(&Desktop::default()).unwrap();
+        let dest = dir.path().join("expired.jsonl");
+        assert!(h.export(&dest, &Desktop::default()).is_err());
+        assert!(!dest.exists());
         assert_eq!(h.summary().unwrap().total_words, 1);
         assert_eq!(h.summary().unwrap().sessions, 0);
     }

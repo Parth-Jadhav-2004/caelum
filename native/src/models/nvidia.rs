@@ -158,6 +158,7 @@ pub fn install(p: &Profile) -> Result<()> {
         "Free 11 GB of disk space to install the optional NVIDIA runtime."
     );
     let stop = AtomicBool::new(false);
+    let runtime = download_runtime()?;
     let client = Client::builder()
         .https_only(true)
         .timeout(Duration::from_secs(3600))
@@ -172,6 +173,7 @@ pub fn install(p: &Profile) -> Result<()> {
         }
     };
     let mut transfer = Transfer {
+        runtime: &runtime,
         client: &client,
         stop: &stop,
         report: &mut status,
