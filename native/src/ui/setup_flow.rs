@@ -161,7 +161,7 @@ impl Workspace {
             {
                 self.queue_selection(Some(&m.id))?;
             } else {
-                self.model_action("download-use", &m.id, w, cx)?;
+                self.model_action("download", &m.id, w, cx)?;
             }
         } else {
             self.queue_selection(None)?;

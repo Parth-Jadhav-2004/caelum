@@ -10,7 +10,9 @@ pub(super) fn bytes(n: u64) -> String {
 impl Workspace {
     pub(super) fn restore_pending_model(&mut self) {
         self.library.pending = None;
-        if self.invalid.is_none() && self.cfg.stt.engine == "local" {
+        if self.invalid.is_none()
+            && (self.cfg.stt.engine == "local" || self.cfg.stt.fallback == "local")
+        {
             match models::pending_selection(&self.profile) {
                 Ok(selection) => self.library.pending = selection,
                 Err(e) => self.error(format!("Could not restore the pending model. {e}")),
@@ -138,10 +140,7 @@ impl Workspace {
                     if view.library.pending.as_ref() == Some(&model.id) {
                         view.try_pending_model(w, cx);
                     } else {
-                        view.info(format!(
-                            "{} is downloaded and verified. Select it to use it.",
-                            model.label
-                        ));
+                        view.info(format!("{} is downloaded and verified.", model.label));
                     }
                 } else if active.stop.load(Ordering::Acquire) {
                     view.info("Download paused. You can resume it later.");
@@ -190,15 +189,15 @@ impl Workspace {
                     cx,
                 );
             }
-            "download" | "download-use" => {
+            "download" => {
                 ensure!(
                     !self.library.queue.contains(&m.id)
                         && self.library.active.as_ref().is_none_or(|a| a.id != id),
                     "Download already queued."
                 );
-                if verb == "download-use" {
-                    self.queue_selection(Some(id))?;
-                }
+                // Save a just-changed speech mode before recording the new selection.
+                self.flush(w, cx)?;
+                self.queue_selection(Some(id))?;
                 self.library.errors.remove(id);
                 self.library.queue.push_back(m.id.clone());
                 self.notice = None;

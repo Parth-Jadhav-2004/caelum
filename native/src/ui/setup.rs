@@ -615,10 +615,7 @@ impl Workspace {
                                 "retry-model",
                                 "Try again",
                                 Tone::NeutralOn(p.bg),
-                                Cmd::Model(
-                                    if download { "download-use" } else { "use" },
-                                    m.id.clone(),
-                                ),
+                                Cmd::Model(if download { "download" } else { "use" }, m.id.clone()),
                             )),
                     );
                 }

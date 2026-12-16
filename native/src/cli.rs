@@ -44,9 +44,9 @@ pub fn handle(p: &Profile, args: &[String]) -> Result<bool> {
             let seconds: f64 = option(args, "--seconds").unwrap_or("1.2").parse()?;
             ensure!(
                 (0.1..=60.).contains(&seconds),
-                "Choose a duration from 0.1 to 60 seconds per state."
+                "Choose a duration from 0.1 to 60 seconds."
             );
-            crate::ui::demo(seconds, p.load()?.app.high_contrast);
+            crate::ui::demo(seconds);
         }
         verb if crate::platform::action(verb).is_some() => {
             ensure!(args.len() == 1, "Unexpected control arguments.");
@@ -178,7 +178,7 @@ const HELP: &str = r#"Usage: caelum [--profile DIR] [--config FILE] [command]
   models download|verify|remove ID Manage an offline model
   models pin ID                     Report hashes without installing weights
   install-nvidia                    Install optional CUDA 12 libraries (about 2.4 GB)
-  hud-demo [--seconds N]            Show the three active indicator states
+  hud-demo [--seconds N]            Show the recording level meter
   benchmark MANIFEST [--repeat N] [--output PATH]
      --engine local --model ID [--threads N] [--device auto|cpu|gpu] [--compare]
      --engine online --allow-upload [--single-only]

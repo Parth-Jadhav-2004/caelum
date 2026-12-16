@@ -2,18 +2,17 @@
 //! receives dictation text, credentials, or an insertion target.
 use super::*;
 
+const WIDTH: f32 = 140.;
 const HEIGHT: f32 = 36.;
 
 pub(super) struct Pill {
-    high_contrast: bool,
-    phase: Phase,
     level: Level,
     window: Option<AnyWindowHandle>,
     closed: bool,
 }
 
 fn visible(phase: Phase, kind: Kind) -> bool {
-    kind == Kind::Dictation && phase.busy()
+    kind == Kind::Dictation && phase == Phase::Listening
 }
 
 fn bar_heights(level: &Level) -> impl Iterator<Item = f32> {
@@ -23,15 +22,8 @@ fn bar_heights(level: &Level) -> impl Iterator<Item = f32> {
         .map(|sample| 4. + 2. * (10. * sample.clamp(0., 1.)).floor())
 }
 
-fn width(phase: Phase) -> f32 {
-    if phase == Phase::Listening {
-        140.
-    } else {
-        184.
-    }
-}
-fn options(phase: Phase, cx: &mut App) -> WindowOptions {
-    let bounds = Bounds::centered(None, size(px(width(phase)), px(HEIGHT)), cx);
+fn options(cx: &mut App) -> WindowOptions {
+    let bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx);
     let opts = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: None,
@@ -51,36 +43,15 @@ fn options(phase: Phase, cx: &mut App) -> WindowOptions {
 
 impl Render for Pill {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let ink = if self.high_contrast {
-            white()
-        } else {
-            rgb(0xededef).into()
-        };
         let base = hstack()
             .id("recording-indicator")
             .role(Role::Status)
-            .aria_label(self.phase.label())
-            .w(px(width(self.phase)))
+            .aria_label(Phase::Listening.label())
+            .w(px(WIDTH))
             .h(px(HEIGHT))
             .justify_center()
             .bg(rgb(0x18181b))
-            .text_color(ink)
-            .font_family(if cfg!(windows) { "Segoe UI" } else { "Inter" })
             .rounded_full();
-        if self.phase != Phase::Listening {
-            return base.child(
-                text(
-                    if self.phase == Phase::Starting {
-                        "Starting…"
-                    } else {
-                        "Transcribing"
-                    },
-                    14.,
-                    ink,
-                )
-                .font_weight(FontWeight::MEDIUM),
-            );
-        }
         // The whole window passes pointer events through to the editor. Only
         // the level meter is visible while recording, including in HUD demos.
         let mut bars = hstack().flex_none().h(px(24.)).gap(px(3.));
@@ -92,38 +63,30 @@ impl Render for Pill {
 }
 
 impl Pill {
-    fn create(phase: Phase, high_contrast: bool, cx: &mut App) -> Entity<Self> {
+    fn create(level: Level, cx: &mut App) -> Entity<Self> {
         cx.new(|_| Self {
-            phase,
-            high_contrast,
-            level: Level::default(),
+            level,
             window: None,
             closed: false,
         })
     }
     fn attach(entity: Entity<Self>, window: &mut Window, cx: &mut App) -> Entity<Self> {
-        let (closed, phase) = entity.update(cx, |state, _| {
+        let closed = entity.update(cx, |state, _| {
             state.window = Some(window.window_handle());
-            (state.closed, state.phase)
+            state.closed
         });
         if closed {
             window.remove_window();
         } else {
-            platform::pill(window, width(phase));
+            platform::pill(window, WIDTH);
         }
         entity
     }
-    fn update(entity: &Entity<Self>, phase: Phase, level: Level, cx: &mut App) {
-        let resize = entity.update(cx, |state, cx| {
-            let resize = width(phase) != width(state.phase);
+    fn update(entity: &Entity<Self>, level: Level, cx: &mut App) {
+        entity.update(cx, |state, cx| {
             state.level = level;
-            state.phase = phase;
             cx.notify();
-            if resize { state.window } else { None }
         });
-        if let Some(handle) = resize {
-            let _ = handle.update(cx, |_, window, _| platform::pill(window, width(phase)));
-        }
     }
 }
 
@@ -142,19 +105,19 @@ impl Workspace {
             return;
         }
         if let Some(pill) = &self.pill {
-            Pill::update(pill, self.phase, self.level, cx);
+            Pill::update(pill, self.level, cx);
             return;
         }
-        let entity = Pill::create(self.phase, self.cfg.app.high_contrast, cx);
+        let entity = Pill::create(self.level, cx);
         self.pill = Some(entity.clone());
-        let opts = options(self.phase, cx);
+        let opts = options(cx);
         cx.open_window(opts, move |window, cx| Pill::attach(entity, window, cx))
             .detach_and_log_err(cx);
     }
 }
 
-/// Replay the three active states without opening any desktop or audio services.
-pub fn demo(seconds: f64, high_contrast: bool) {
+/// Show synthetic microphone levels without opening any desktop or audio services.
+pub fn demo(seconds: f64) {
     gpui_platform::application().run(move |cx: &mut App| {
         #[cfg(target_os = "linux")]
         if let Err(error) = register_linux_fonts(cx) {
@@ -162,9 +125,9 @@ pub fn demo(seconds: f64, high_contrast: bool) {
             cx.quit();
             return;
         }
-        let pill = Pill::create(Phase::Starting, high_contrast, cx);
+        let pill = Pill::create(Level::default(), cx);
         let attach = pill.clone();
-        let opts = options(Phase::Starting, cx);
+        let opts = options(cx);
         let open = cx.open_window(opts, move |w, cx| Pill::attach(attach, w, cx));
         cx.spawn(async move |cx| {
             if let Err(error) = open.await {
@@ -173,7 +136,6 @@ pub fn demo(seconds: f64, high_contrast: bool) {
                 return;
             }
             let duration = Duration::from_secs_f64(seconds);
-            cx.background_executor().timer(duration).await;
             let start = std::time::Instant::now();
             while start.elapsed() < duration {
                 let mut level = Level::default();
@@ -183,13 +145,11 @@ pub fn demo(seconds: f64, high_contrast: bool) {
                         .abs()
                         * 0.8;
                 }
-                cx.update(|cx| Pill::update(&pill, Phase::Listening, level, cx));
+                cx.update(|cx| Pill::update(&pill, level, cx));
                 cx.background_executor()
                     .timer(Duration::from_millis(40))
                     .await;
             }
-            cx.update(|cx| Pill::update(&pill, Phase::Processing, Level::default(), cx));
-            cx.background_executor().timer(duration).await;
             cx.update(|cx| cx.quit());
         })
         .detach();
@@ -198,24 +158,24 @@ pub fn demo(seconds: f64, high_contrast: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{HEIGHT, Kind, Level, Phase, bar_heights, visible, width};
+    use super::{Kind, Level, Phase, bar_heights, visible};
 
     #[test]
-    fn only_active_dictation_shows_the_pill() {
-        for phase in [Phase::Idle, Phase::Paused, Phase::Retry, Phase::Stopped] {
+    fn only_live_dictation_shows_the_pill() {
+        for phase in [
+            Phase::Idle,
+            Phase::Paused,
+            Phase::Retry,
+            Phase::Stopped,
+            Phase::Starting,
+            Phase::Processing,
+            Phase::Refining,
+        ] {
             assert!(!visible(phase, Kind::Dictation));
         }
-        for (phase, expected_width) in [
-            (Phase::Starting, 184.),
-            (Phase::Listening, 140.),
-            (Phase::Processing, 184.),
-            (Phase::Refining, 184.),
-        ] {
-            assert!(visible(phase, Kind::Dictation));
-            assert!(!visible(phase, Kind::Practice));
-            assert!(!visible(phase, Kind::Microphone));
-            assert_eq!((width(phase), HEIGHT), (expected_width, 36.));
-        }
+        assert!(visible(Phase::Listening, Kind::Dictation));
+        assert!(!visible(Phase::Listening, Kind::Practice));
+        assert!(!visible(Phase::Listening, Kind::Microphone));
     }
 
     #[test]
