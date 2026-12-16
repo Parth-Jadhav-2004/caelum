@@ -1,9 +1,11 @@
 //! Narrow interface to the user's desktop. The recording engine only sees a
 //! one-shot destination, a media guard and session lock status.
+#[cfg(any(windows, feature = "desktop"))]
+use crate::session::{Control, Inbox};
 use crate::{
     config::App,
     profile::Profile,
-    session::{Action, Control, Inbox, Kind, Phase},
+    session::{Action, Kind, Phase},
 };
 use anyhow::{Result, bail, ensure};
 use std::{fs::File, thread, time::Duration};
@@ -140,12 +142,14 @@ pub fn instance(profile: &Profile, verb: &str) -> Result<Option<File>> {
         Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
     }
 }
+#[cfg(any(windows, feature = "desktop", test))]
 fn printable(text: &str) -> bool {
     !text.is_empty()
         && !text
             .chars()
             .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
 }
+#[cfg(any(windows, feature = "desktop", test))]
 fn paste_text(text: &str, terminal: bool, allow_layout: bool) -> Option<String> {
     if text.trim().is_empty() {
         return None;

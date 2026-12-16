@@ -579,8 +579,13 @@ pub(super) fn icon_button(
         .text_color(p.quiet)
         .hover(move |s| s.bg(p.hover).text_color(p.ink))
         .keyboard_focus(p.keyboard_cues, move |s| s.border_1().border_color(p.ring))
+        // A tooltip on the menu trigger can cover the export warning while
+        // the pointer stays over the button. Keep its accessible label.
         .when(
-            label != "Toggle Sidebar" && !matches!(cmd, Cmd::Copy(..) | Cmd::Model("menu", _)),
+            !matches!(
+                cmd,
+                Cmd::Sidebar | Cmd::Copy(..) | Cmd::Model("menu", _) | Cmd::Expand("history-menu")
+            ),
             |d| {
                 d.tooltip(move |window, cx| {
                     gpui_component::tooltip::Tooltip::new(label.clone()).build(window, cx)

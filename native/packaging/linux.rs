@@ -158,7 +158,8 @@ Section: sound
 Priority: optional
 Architecture: amd64
 Maintainer: Parth Jadhav <Parth-Jadhav-2004@users.noreply.github.com>
-Depends: libc6 (>= 2.36), libgcc-s1, libstdc++6, libxcb1, libxkbcommon-x11-0, libwayland-client0, libvulkan1, libegl1, {alsa}, pulseaudio-utils, libnotify-bin, libsecret-tools, wl-clipboard, xclip, xdotool, systemd, pkexec, xdg-utils, ca-certificates
+Depends: libc6 (>= 2.36), libgcc-s1, libstdc++6, libxcb1, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, libvulkan1, libegl1, {alsa}, pulseaudio-utils, libnotify-bin, libsecret-tools, wl-clipboard, xclip, xdotool, systemd, pkexec, xdg-utils, ca-certificates
+Recommends: libgl1-mesa-dri, mesa-vulkan-drivers | vulkan-icd
 Installed-Size: {kib}
 Homepage: {URL}
 Description: {SUMMARY}
@@ -270,16 +271,9 @@ license = MIT
     Ok(name)
 }
 
-fn rpm(root: &Path, work: &Path) -> Result<String> {
-    let rpm = work.join("rpm");
-    for dir in ["BUILD", "BUILDROOT", "RPMS", "SOURCES", "SPECS", "SRPMS"] {
-        fs::create_dir_all(rpm.join(dir))?;
-    }
-    let spec = rpm.join("SPECS/caelum.spec");
-    fs::write(
-        &spec,
-        format!(
-            r#"Name: caelum
+fn rpm_spec() -> String {
+    format!(
+        r#"Name: caelum
 Version: {VERSION}
 Release: 1
 Summary: {SUMMARY}
@@ -287,7 +281,7 @@ License: MIT
 URL: {URL}
 BuildArch: x86_64
 AutoReqProv: no
-Requires: glibc, libgcc, libstdc++, alsa-lib, libxcb, libxkbcommon-x11, libwayland-client, vulkan-loader, libglvnd-egl, pulseaudio-utils, libnotify, libsecret, wl-clipboard, xclip, xdotool, systemd, polkit, xdg-utils, ca-certificates
+Requires: glibc, libgcc, libstdc++, alsa-lib, libxcb, libxkbcommon-x11, libwayland-client, libwayland-egl, vulkan-loader, libglvnd-egl, pulseaudio-utils, libnotify, libsecret, wl-clipboard, xclip, xdotool, systemd, polkit, xdg-utils, ca-certificates
 %description
 Use a downloaded speech model or an online transcription provider.
 You can disable local history. Exports and clipboard managers retain separate copies.
@@ -305,8 +299,16 @@ cp -a -- "$CAELUM_PAYLOAD/." "$RPM_BUILD_ROOT/"
 /usr/share/doc/caelum
 %license /usr/share/licenses/caelum
 "#
-        ),
-    )?;
+    )
+}
+
+fn rpm(root: &Path, work: &Path) -> Result<String> {
+    let rpm = work.join("rpm");
+    for dir in ["BUILD", "BUILDROOT", "RPMS", "SOURCES", "SPECS", "SRPMS"] {
+        fs::create_dir_all(rpm.join(dir))?;
+    }
+    let spec = rpm.join("SPECS/caelum.spec");
+    fs::write(&spec, rpm_spec())?;
     run(Command::new("rpmbuild")
         .env("CAELUM_PAYLOAD", root)
         .current_dir(&rpm)
@@ -330,9 +332,27 @@ cp -a -- "$CAELUM_PAYLOAD/." "$RPM_BUILD_ROOT/"
     Ok(name)
 }
 
+pub fn portable(work: &Path, label: &str, epoch: u64) -> Result<String> {
+    let name = format!("{label}.tar.gz");
+    // The staging tree inherits the builder's umask and file modification times.
+    run(Command::new("tar").current_dir(work).args([
+        "--sort=name",
+        "--owner=0",
+        "--group=0",
+        "--numeric-owner",
+        "--mode=u=rwX,go=rX",
+        &format!("--mtime=@{epoch}"),
+        "-czf",
+        &name,
+        label,
+    ]))?;
+    Ok(name)
+}
+
 #[cfg(unix)]
 fn appdir_entries(root: &Path) -> Result<()> {
-    use std::os::unix::fs::symlink;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    fs::set_permissions(root, fs::Permissions::from_mode(0o755))?;
     symlink(EXECUTABLE, root.join("AppRun"))?;
     symlink(
         format!("usr/share/applications/{DESKTOP}"),
@@ -340,10 +360,9 @@ fn appdir_entries(root: &Path) -> Result<()> {
     )?;
     // The desktop still has the scalable icon in hicolor. File managers
     // reading the AppDir thumbnail expect a PNG, including via symlinks.
-    fs::write(
-        root.join("caelum.png"),
-        include_bytes!("../../src-tauri/icons/128x128.png"),
-    )?;
+    let icon = root.join("caelum.png");
+    fs::write(&icon, include_bytes!("../../src-tauri/icons/128x128.png"))?;
+    fs::set_permissions(icon, fs::Permissions::from_mode(0o644))?;
     symlink("caelum.png", root.join(".DirIcon"))?;
     Ok(())
 }
@@ -362,12 +381,7 @@ fn appimage(root: &Path, work: &Path) -> Result<String> {
     Ok(name)
 }
 
-pub fn build(target: &str, stage: &Path, work: &Path, size: u64) -> Result<String> {
-    let epoch = env::var("SOURCE_DATE_EPOCH")
-        .ok()
-        .map(|s| s.parse::<u64>())
-        .transpose()?
-        .unwrap_or_else(|| chrono::Utc::now().timestamp().max(0) as u64);
+pub fn build(target: &str, stage: &Path, work: &Path, size: u64, epoch: u64) -> Result<String> {
     match target {
         "ubuntu-24.04" | "ubuntu-26.04" | "debian-12" => deb(target, stage, work, size, epoch),
         "arch" => arch(stage, work, size, epoch),
@@ -395,6 +409,62 @@ mod tests {
     use flate2::read::GzDecoder;
     use std::collections::BTreeMap;
     use std::io::Read;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn portable_archive_has_stable_modes_and_timestamps() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let stage = tmp.path().join("stage");
+        fs::create_dir(&stage)?;
+        fs::write(stage.join("caelum"), b"binary")?;
+        fs::write(stage.join("LICENSE"), b"license")?;
+        let pack = |mode: u32| -> Result<Vec<u8>> {
+            fs::set_permissions(&stage, fs::Permissions::from_mode(mode))?;
+            fs::set_permissions(stage.join("caelum"), fs::Permissions::from_mode(mode))?;
+            fs::set_permissions(
+                stage.join("LICENSE"),
+                fs::Permissions::from_mode(mode & 0o666),
+            )?;
+            let name = portable(tmp.path(), "stage", 12)?;
+            Ok(fs::read(tmp.path().join(name))?)
+        };
+        let first = pack(0o775)?;
+        assert_eq!(first, pack(0o700)?);
+        let mut archive = tar::Archive::new(GzDecoder::new(&first[..]));
+        let mut entries = BTreeMap::new();
+        for file in archive.entries()? {
+            let file = file?;
+            assert_eq!(file.header().mtime()?, 12);
+            entries.insert(file.path()?.into_owned(), file.header().mode()?);
+        }
+        assert_eq!(entries[Path::new("stage")], 0o755);
+        assert_eq!(entries[Path::new("stage/caelum")], 0o755);
+        assert_eq!(entries[Path::new("stage/LICENSE")], 0o644);
+        Ok(())
+    }
+
+    #[test]
+    fn packages_declare_the_graphics_libraries_loaded_at_runtime() {
+        // GPUI opens libwayland-egl.so.1 at first paint, so ldd misses it.
+        for target in ["debian-12", "ubuntu-24.04", "ubuntu-26.04"] {
+            let metadata = control(target, 1);
+            assert!(
+                metadata.contains("Recommends: libgl1-mesa-dri, mesa-vulkan-drivers | vulkan-icd")
+            );
+            assert!(
+                metadata.lines().any(|line| {
+                    line.starts_with("Depends: ")
+                        && line.split(", ").any(|pkg| pkg == "libwayland-egl1")
+                }),
+                "{target}"
+            );
+        }
+        assert!(rpm_spec().lines().any(|line| {
+            line.starts_with("Requires: ") && line.split(", ").any(|pkg| pkg == "libwayland-egl")
+        }));
+    }
 
     #[cfg(unix)]
     #[test]
@@ -408,6 +478,11 @@ mod tests {
             include_bytes!("../../packaging/io.caelum.Dictation.desktop"),
         )?;
         appdir_entries(root)?;
+        assert_eq!(root.metadata()?.permissions().mode() & 0o777, 0o755);
+        assert_eq!(
+            root.join("caelum.png").metadata()?.permissions().mode() & 0o777,
+            0o644
+        );
         assert_eq!(fs::read_link(root.join("AppRun"))?, Path::new(EXECUTABLE));
         let entry = fs::read_to_string(root.join(DESKTOP))?;
         assert!(!entry.contains('\r'));

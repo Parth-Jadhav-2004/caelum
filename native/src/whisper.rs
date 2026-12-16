@@ -13,6 +13,8 @@ use std::{
 };
 use tokenizers::Tokenizer;
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod log10;
 #[cfg(feature = "packaged-speech")]
 mod projection;
 
@@ -113,9 +115,17 @@ impl Mel {
                 }
             }
         }
-        let mut peak = -10f32;
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        let log10 = if log10::use_svml() {
+            log10::log_power
+        } else {
+            f32::log10
+        };
+        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        let log10 = f32::log10;
+        let mut peak = f32::NEG_INFINITY;
         for power in &mut out {
-            *power = power.max(1e-10).log10();
+            *power = log10(power.max(1e-10));
             peak = peak.max(*power);
         }
         for x in &mut out {
@@ -588,6 +598,15 @@ mod tests {
 
     #[test]
     fn mel_silence_and_tone_have_expected_shape() {
+        // The vector logarithm of the 1e-10 power floor rounds one ULP
+        // below -10. Padding after normalization is still exactly zero.
+        let silence = -1.5;
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        let silence = if log10::use_svml() {
+            -1.5000002
+        } else {
+            silence
+        };
         for bands in [80, 128] {
             let mel = Mel::new(bands).unwrap();
             let data = mel.features(&[0.; 1600]).window(0, false);
@@ -596,7 +615,7 @@ mod tests {
                 data.as_chunks::<FRAMES>()
                     .0
                     .iter()
-                    .all(|row| row[..10].iter().all(|x| *x == -1.5)
+                    .all(|row| row[..10].iter().all(|x| *x == silence)
                         && row[10..].iter().all(|x| *x == 0.))
             );
             let tone: Vec<_> = (0..16000)

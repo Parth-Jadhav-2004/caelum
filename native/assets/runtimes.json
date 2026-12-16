@@ -25,9 +25,9 @@
     "url": "https://files.pythonhosted.org/packages/43/a3/c799c62e19c337e6d3770b08e475887fb30ce8477d3c09efca6b2f0228a6/numpy-2.5.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
   },
   "linux-sherpa": {
-    "bytes": 10803890,
-    "sha256": "aa6c181dc00285bb56ad0c9d7dcce77e536d44e265f96cb87da29cc8761ab242",
-    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-linux-x64-shared-lib.tar.bz2"
+    "bytes": 11797675,
+    "sha256": "085a997fd0d12f1b0dcc98c72dfeed8127be31d88399fb28122c524cb4585698",
+    "url": "https://files.pythonhosted.org/packages/eb/49/72fc824414b42d3f0729f9b6ed7f43c1c506b085b0f927f6217ebcbe6c02/sherpa_onnx_core-2.0.4-py3-none-manylinux2014_x86_64.whl"
   },
   "linux-transcribe": {
     "bytes": 22884839,

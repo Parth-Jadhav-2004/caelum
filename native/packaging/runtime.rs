@@ -325,10 +325,13 @@ pub fn prepare(work: &Path, ct2: &Path) -> Result<Runtime> {
     #[cfg(unix)]
     link_sonames(&rt.lib)?;
     let manifest = serde_json::json!({"shared":true,"lib_dir":"lib","libraries":["transcribe"],"module_dir":if cfg!(windows){"bin"}else{"lib"}});
-    fs::write(
-        rt.lib.join("transcribe-link.json"),
-        serde_json::to_vec(&manifest)?,
-    )?;
+    // transcribe-cpp-sys watches this file. Keep its timestamp when packaging
+    // the same runtime again so Cargo can reuse the linked desktop binary.
+    let path = rt.lib.join("transcribe-link.json");
+    let bytes = serde_json::to_vec(&manifest)?;
+    if fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
+        fs::write(path, bytes)?;
+    }
     let build = tmp.path().join("cpu-features");
     run(Command::new("cmake")
         .arg("-S")

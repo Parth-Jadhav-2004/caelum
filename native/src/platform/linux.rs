@@ -2,14 +2,19 @@
 //! tokens and a compositor window address. Status never includes dictated text.
 use super::*;
 use anyhow::Context;
+#[cfg(feature = "desktop")]
 use std::{
     fs,
-    io::{Read, Write},
     os::unix::{
-        fs::{FileTypeExt, MetadataExt, PermissionsExt},
-        net::{UnixListener, UnixStream},
+        fs::{FileTypeExt, PermissionsExt},
+        net::UnixListener,
     },
-    path::{Path, PathBuf},
+    path::Path,
+};
+use std::{
+    io::{Read, Write},
+    os::unix::{fs::MetadataExt, net::UnixStream},
+    path::PathBuf,
 };
 #[cfg(feature = "desktop")]
 mod atspi;

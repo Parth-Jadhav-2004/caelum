@@ -22,7 +22,7 @@ use gpui_component::{
 use gpui_kit_assets::IconName as Icon;
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, HashMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -181,6 +181,7 @@ struct Transfer {
 #[derive(Default)]
 struct Library {
     installed: BTreeMap<String, bool>,
+    needs_check: BTreeSet<String>,
     partial: BTreeMap<String, u64>,
     queue: VecDeque<String>,
     active: Option<Transfer>,

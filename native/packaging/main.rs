@@ -190,21 +190,17 @@ fn main() -> Result<()> {
         }
         publish(tmp.path(), &output, &zip)?;
     } else {
-        let name = format!("{label}.tar.gz");
-        run(Command::new("tar").current_dir(tmp.path()).args([
-            "--sort=name",
-            "--owner=0",
-            "--group=0",
-            "--numeric-owner",
-            "-czf",
-            &name,
-            &label,
-        ]))?;
+        let epoch = env::var("SOURCE_DATE_EPOCH")
+            .ok()
+            .map(|s| s.parse::<u64>())
+            .transpose()?
+            .unwrap_or_else(|| chrono::Utc::now().timestamp().max(0) as u64);
+        let name = linux::portable(tmp.path(), &label, epoch)?;
         if let Some(target) = distro {
             if target == "appimage" {
                 runtime::appimage_tools(&work, tmp.path())?;
             }
-            let package = linux::build(target, &stage, tmp.path(), size)?;
+            let package = linux::build(target, &stage, tmp.path(), size, epoch)?;
             publish(tmp.path(), &output, &package)?;
         }
         publish(tmp.path(), &output, &name)?;

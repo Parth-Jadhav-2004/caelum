@@ -326,7 +326,13 @@ impl Model {
     pub fn installed(&self, p: &Profile, full: bool) -> bool {
         self.verify_dir(&self.path(p), full).is_ok()
     }
-    fn verify_dir(&self, dir: &Path, full: bool) -> Result<()> {
+    // A revoked receipt still identifies the files we can recheck offline.
+    // Only verify_dir can authorize using the model or removing its folder.
+    #[cfg(any(feature = "desktop", test))]
+    pub(crate) fn has_current_receipt(&self, p: &Profile) -> bool {
+        self.current_receipt(&self.path(p)).is_ok()
+    }
+    fn current_receipt(&self, dir: &Path) -> Result<Value> {
         let receipt = dir.join("receipt.json");
         ensure!(
             !dir.is_symlink() && regular(&receipt),
@@ -340,6 +346,10 @@ impl Model {
                 && data["files"] == json!(self.files),
             "Model version or file list changed."
         );
+        Ok(data)
+    }
+    fn verify_dir(&self, dir: &Path, full: bool) -> Result<()> {
+        let data = self.current_receipt(dir)?;
         let current = stats(dir, self)?;
         ensure!(
             data.get("file_stats").is_none_or(|s| s == &current),
@@ -735,18 +745,23 @@ mod tests {
         let dir = model.path(&p);
         private_dir(&dir)?;
         fs::write(dir.join("test.bin"), b"bad")?;
+        assert!(!model.has_current_receipt(&p));
         let receipt = json!({
             "id":model.id,"catalog_version":CATALOG.version,"revision":model.revision,
             "files":model.files, "file_stats":stats(&dir, &model)?,
         });
-        fs::write(dir.join("receipt.json"), serde_json::to_vec(&receipt)?)?;
+        crate::profile::write_private(&dir.join("receipt.json"), &serde_json::to_vec(&receipt)?)?;
         assert!(model.installed(&p, false));
         assert_eq!(model.verify(&p)?["ok"], false);
         assert!(!model.installed(&p, false));
-        assert!(dir.join("receipt.json").is_file());
+        assert!(model.has_current_receipt(&p));
+        assert!(model.remove(&p, "").is_err());
         fs::write(dir.join("test.bin"), b"abc")?;
+        assert!(!model.installed(&p, false));
         assert_eq!(model.verify(&p)?["ok"], true);
         assert!(model.installed(&p, true));
+        model.revision.push_str("-changed");
+        assert!(!model.has_current_receipt(&p));
         Ok(())
     }
 

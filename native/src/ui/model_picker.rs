@@ -106,6 +106,7 @@ impl Workspace {
     fn is_visible(&self, m: &Model, selected: Option<&str>, total: u64) -> bool {
         m.tier != "more" && m.min_mem_total_mb <= total
             || self.library.installed.get(&m.id) == Some(&true)
+            || self.library.needs_check.contains(&m.id)
             || selected == Some(m.id.as_str())
             || self.library.active.as_ref().is_some_and(|a| a.id == m.id)
             || self.library.queue.contains(&m.id)
@@ -445,6 +446,7 @@ impl Workspace {
         let p = self.p;
         let id = &m.id;
         let installed = self.library.installed.get(id) == Some(&true);
+        let needs_check = self.library.needs_check.contains(id);
         let in_use = self.cfg.stt.engine == "local" && self.cfg.stt.local_model == *id;
         let blocked = self.model_available(m);
         let selectable = blocked.is_none() && self.library.loading.is_none();
@@ -534,6 +536,8 @@ impl Workspace {
             "Paused"
         } else if installed {
             "Installed"
+        } else if needs_check {
+            "Files need checking"
         } else if self.library.errors.contains_key(id) {
             "Download failed"
         } else {
@@ -571,6 +575,7 @@ impl Workspace {
             .border_color(if chosen { p.ink } else { p.border })
             .when(chosen, |d| d.bg(p.panel))
             .child(first);
+        let can_recheck = needs_check && progress.is_none();
         if let Some(progress) = progress {
             card = card.child(progress.mt(px(16.)));
         }
@@ -598,7 +603,25 @@ impl Workspace {
         .font_weight(FontWeight::NORMAL)
         .text_color(p.quiet)
         .child(glyph(Icon::ChevronDown, 12., p.quiet));
-        card.child(hstack().child(detail))
+        let tools = hstack()
+            .gap(px(16.))
+            .child(detail)
+            .when(can_recheck, |row| {
+                row.child(
+                    button(
+                        p,
+                        cx,
+                        format!("verify-{id}"),
+                        "Check files",
+                        Tone::NeutralOn(surface),
+                        Cmd::Model("verify", id.clone()),
+                    )
+                    .aria_label(format!("Check files for {}", m.label))
+                    .mt(px(12.))
+                    .h(px(32.)),
+                )
+            });
+        card.child(tools)
             .when(open, |d| d.child(self.model_notes(m, cx)))
     }
 }

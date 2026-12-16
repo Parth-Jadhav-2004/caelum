@@ -38,14 +38,20 @@ impl Workspace {
             cx,
             move || {
                 let mut installed = BTreeMap::new();
+                let mut needs_check = BTreeSet::new();
                 let mut partial = BTreeMap::new();
                 for model in models::catalog() {
-                    installed.insert(model.id.clone(), model.installed(&p, false));
+                    let ready = model.installed(&p, false);
+                    if !ready && model.has_current_receipt(&p) {
+                        needs_check.insert(model.id.clone());
+                    }
+                    installed.insert(model.id.clone(), ready);
                     partial.insert(model.id.clone(), model.partial(&p));
                 }
                 let available = fs2::available_space(&p.data).unwrap_or(u64::MAX);
                 Ok((
                     installed,
+                    needs_check,
                     partial,
                     models::storage_bytes(&p),
                     models::timings(&p),
@@ -53,8 +59,9 @@ impl Workspace {
                 ))
             },
             |v, result, w, cx| {
-                if let Ok((installed, partial, storage, decode, available)) = result {
+                if let Ok((installed, needs_check, partial, storage, decode, available)) = result {
                     v.library.installed = installed;
+                    v.library.needs_check = needs_check;
                     v.library.partial = partial;
                     v.library.storage_bytes = storage;
                     v.library.decode = decode;
@@ -126,6 +133,7 @@ impl Workspace {
                     }
                 } else if result.is_ok() {
                     view.library.errors.remove(&model.id);
+                    view.library.needs_check.remove(&model.id);
                     view.library.installed.insert(model.id.clone(), true);
                     if view.library.pending.as_ref() == Some(&model.id) {
                         view.try_pending_model(w, cx);
@@ -264,7 +272,7 @@ impl Workspace {
                                 v.library.errors.insert(
                                     m.id.clone(),
                                     format!(
-                                        "Some files are damaged. Download them again ({}).",
+                                        "Some files are damaged. Restore them and check again, or download them again ({}).",
                                         bytes(m.download_bytes)
                                     ),
                                 );
