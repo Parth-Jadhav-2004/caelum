@@ -259,7 +259,7 @@ unsafe extern "system" fn procedure(window: HWND, code: u32, w: WPARAM, l: LPARA
 }
 #[cfg(feature = "desktop")]
 fn icon(size: i32) -> HICON {
-    let png = include_bytes!("../../../src-tauri/icons/128x128.png");
+    let png = include_bytes!("../../assets/icons/128x128.png");
     unsafe { CreateIconFromResourceEx(png.as_ptr(), png.len() as u32, 1, 0x30000, size, size, 0) }
 }
 // A 32-bit icon resource is a little-endian DIB followed by its one-bit

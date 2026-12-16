@@ -51,7 +51,7 @@ failure prevents publication rather than inventing download links.
 
 The notebook illustrates native hold-to-talk on Hyprland. Holding the configured shortcut starts recording and shows the Listening pill. Releasing it stops capture and shows Processing. The full sentence then appears at once in the notebook, which kept focus throughout. The clock pauses offscreen or in a background tab and resumes at the same point. Visitors can pause it with the keyboard. With reduced motion or JavaScript disabled, the notebook starts with the completed sentence.
 
-“At your desk” uses native radio controls and a paper crossfade to switch examples. The FAQ starts with grouped native disclosures and enhances them with keyboard-operable buttons and panels that expand and contract together. Download buttons and the package label come from the shared desktop shadcn components via `website/tools/render-controls.tsx`.
+“At your desk” uses native radio controls and a paper crossfade to switch examples. The FAQ starts with grouped native disclosures and enhances them with keyboard-operable buttons and panels that expand and contract together. Edit the download buttons and package label directly in `website/index.html`.
 
 ## Publication and qualification
 

@@ -1,4 +1,4 @@
-# Tauri refactor acceptance
+# GPUI desktop acceptance
 
 Passing automated tests and compiling the app do not certify physical desktop
 behavior. Check the items below on the release host before publishing.
@@ -20,26 +20,14 @@ Use [the GPUI build and fixture instructions](gpui-port.md) for the replacement 
 ## Automated checks
 
 ```sh
-npm ci
-npm run check
-uv sync --locked --extra dev --python /usr/bin/python3
+node --test website/release-check.mjs
+uv sync --locked --extra dev
 uv run ruff check python tests scripts
 uv run pytest -q
-uv run python scripts/generate-contracts.py
 bash scripts/check-workflows.sh
-cargo test --locked --manifest-path src-tauri/Cargo.toml
-cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
-npm run tauri build -- --no-bundle
+cd native
+cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --check
 ```
-
-The Python suite covers capture bounds, real WAV contracts, provider errors and
-cleanup fallback, chunk seams, session cancellation/retry, media controls,
-configuration/credential storage, history retention/export/lifetime totals,
-settings reload rollback, signed updates, sidecar protocol/EOF/process termination,
-consent gates, and failed-save preservation. React tests exercise recording,
-retry protection, device preference preservation, waveform data, shortcut capture,
-and destructive-history confirmation. The retired GTK main-window tests were
-removed with their widgets; four real Hyprland tests remain opt-in.
 
 ## Release-host checks (not established by mocks)
 
@@ -75,18 +63,11 @@ use real provider credentials or microphone capture.
 
 ## Package smoke tests
 
-Use a disposable profile for package smoke tests. The release workflow attaches per-distribution screenshots and build evidence. Historical results belong with their release or candidate run. The [0.4.1 qualification record](https://github.com/Parth-Jadhav-2004/caelum/blob/v0.4.1-rc.1/docs/qualification-0.4.1.md) documents the scope of that release.
-
-```sh
-/usr/bin/python3 scripts/smoke_package.py /tmp/extracted-package
-python3 scripts/smoke_desktop.py /tmp/extracted-package --screenshot /tmp/caelum-setup.png
-python3 scripts/smoke_desktop.py /tmp/extracted-package --completed-setup --screenshot /tmp/caelum-home.png
-```
+Run [the offline Linux smoke test](gpui-port.md) against each installed package with isolated profiles, including a minimal system without fonts. Test Windows installation and removal in a disposable session.
 
 ## Candidate promotion
 
-Follow [releasing.md](releasing.md). Package checks include a native WebKit/Xvfb
-launch that waits for real React/bootstrap readiness, plus per-target provenance.
+Follow [releasing.md](releasing.md). Linux candidate checks install each package and run the catalog and synthetic meter under an isolated profile. Windows checks exercise the portable installer and catalog.
 The automated gate does not replace the physical/session checklist above. Record
 the candidate run/SHA and manual results before attesting qualification in the
 promotion workflow. Published tags/assets cannot be replaced by that workflow.

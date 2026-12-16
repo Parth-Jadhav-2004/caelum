@@ -34,11 +34,7 @@ docs/product-page-design.md
 docs/product-page-components.html
 
 node_modules/
-src-tauri/target/
 native/target/
-src-tauri/gen/schemas/
-src-tauri/binaries/
-src-tauri/windows-runtime/
 
 *.tsbuildinfo
 *.log

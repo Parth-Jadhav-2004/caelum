@@ -13,7 +13,7 @@ pub enum Mark {
 impl Mark {
     pub fn rgba(self) -> [u8; 32 * 32 * 4] {
         if self == Self::Brand {
-            return *include_bytes!("../../../src-tauri/icons/tray.rgba");
+            return *include_bytes!("../../assets/icons/tray.rgba");
         }
         let mut pixels = [0; 32 * 32 * 4];
         for y in 4usize..28 {
@@ -200,7 +200,7 @@ mod tests {
     fn artwork_changes_shape_for_recording_pause_and_failures_only() {
         assert_eq!(
             &Mark::Brand.rgba(),
-            include_bytes!("../../../src-tauri/icons/tray.rgba")
+            include_bytes!("../../assets/icons/tray.rgba")
         );
         assert_eq!(
             TrayState::new(Phase::Processing, true, false, "", false).mark,

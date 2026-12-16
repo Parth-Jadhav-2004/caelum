@@ -11,8 +11,8 @@ Name "Caelum Native"
 OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\Caelum Native"
 InstallDirRegKey HKCU "${UNINSTALL}" "InstallLocation"
-Icon "..\..\src-tauri\icons\icon.ico"
-UninstallIcon "..\..\src-tauri\icons\icon.ico"
+Icon "..\assets\icons\icon.ico"
+UninstallIcon "..\assets\icons\icon.ico"
 ShowInstDetails show
 ShowUninstDetails show
 VIProductVersion "${VERSION}.0"

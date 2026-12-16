@@ -4,9 +4,10 @@ Release notes, newest first.
 
 ## 0.5.9
 
-- The Rust and GPUI preview runs without a webview or Python runtime. On Windows, Hyprland and X11, drag the recording pill without losing editor focus or hide it in Settings → Appearance.
+- The Rust and GPUI desktop runs without a webview or Python runtime. On Windows, Hyprland and X11, drag the recording pill without losing editor focus or hide it in Settings → Appearance.
 - With **Start at login** enabled on Windows, Caelum starts in the system tray. Open it from the tray or Start menu when you need the window.
-- The Windows and Hyprland recording pill shows Starting, live microphone levels and Transcribing, then closes. Clicks pass through to the app underneath.
+- History exports exclude dictations that expired while Caelum was open.
+- Pause and Cancel now work when a model download stalls.
 - Updated desktop and Python dependencies, including fixes for reported security advisories.
 - Fixed Linux release package provenance checks and made stable publication retry when a new draft takes time to appear.
 

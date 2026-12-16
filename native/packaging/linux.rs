@@ -361,7 +361,7 @@ fn appdir_entries(root: &Path) -> Result<()> {
     // The desktop still has the scalable icon in hicolor. File managers
     // reading the AppDir thumbnail expect a PNG, including via symlinks.
     let icon = root.join("caelum.png");
-    fs::write(&icon, include_bytes!("../../src-tauri/icons/128x128.png"))?;
+    fs::write(&icon, include_bytes!("../assets/icons/128x128.png"))?;
     fs::set_permissions(icon, fs::Permissions::from_mode(0o644))?;
     symlink("caelum.png", root.join(".DirIcon"))?;
     Ok(())

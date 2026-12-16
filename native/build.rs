@@ -20,7 +20,7 @@ fn main() {
             println!("cargo:rustc-link-arg-bin=caelum=/DELAYLOAD:{library}");
         }
     }
-    println!("cargo:rerun-if-changed=../src-tauri/icons/icon.ico");
+    println!("cargo:rerun-if-changed=assets/icons/icon.ico");
     println!("cargo:rerun-if-changed=assets/caelum.rc");
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("caelum.res");
     let status = std::process::Command::new("rc.exe")

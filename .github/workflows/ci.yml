@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-          cache: npm
+          package-manager-cache: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
@@ -31,45 +31,19 @@ jobs:
       - run: uv run pytest -q
       - run: dbus-run-session -- env CAELUM_DBUS_TESTS=1 uv run pytest -q tests/test_media_dbus.py
       - run: python3 scripts/scan_privacy.py
-      - run: npm ci
       - run: node --test website/release-check.mjs
-      - run: npm run check
       - run: bash scripts/check-workflows.sh
-      - name: Check generated contracts
-        run: |
-          uv run python scripts/generate-contracts.py
-          git diff --exit-code -- src/lib/config.generated.ts src/lib/ipc-contract.generated.json
   native:
+    needs: gpui
+    if: always()
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install native build libraries
-        run: |
-          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 update
-          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
-      - name: Install pinned Rust toolchain
-        run: rustup show active-toolchain
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            src-tauri/target
-          key: native-ubuntu24-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.lock') }}
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-      - run: python3 scripts/dev-sidecar.py
-      # tauri-build validates frontendDist even for a debug test build.
-      - run: mkdir -p dist/frontend && touch dist/frontend/index.html
-      - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
-      # Catch tracked build output before starting all five package jobs.
-      - run: git diff --exit-code --name-status HEAD --
+      - name: Require both native platforms
+        env:
+          RESULT: ${{ needs.gpui.result }}
+        run: test "$RESULT" = success
 
   gpui:
-    if: github.event_name == 'pull_request'
     name: GPUI / ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -101,7 +75,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             native/target/packaging/cache
-          key: gpui-v1-${{ matrix.os }}-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/assets/runtimes.json') }}
+          key: gpui-v2-${{ matrix.os }}-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/assets/runtimes.json') }}
       - name: Check GPUI, engine and package formats
         if: runner.os == 'Linux'
         run: cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --check
