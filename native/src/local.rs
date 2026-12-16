@@ -773,7 +773,7 @@ mod native {
     fn detector_with(provider: &str) -> anyhow::Result<VoiceActivityDetector> {
         // Only the bundled, public VAD weights pass through this temporary file.
         let mut file = tempfile::Builder::new().suffix(".onnx").tempfile()?;
-        file.write_all(include_bytes!("../../python/caelum/data/silero_vad.onnx"))?;
+        file.write_all(include_bytes!("../assets/data/silero_vad.onnx"))?;
         file.flush()?;
         // ONNX Runtime opens the model independently. Release our write
         // handle first since the Windows loader denies shared writes.

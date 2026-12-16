@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("update_verifier", ROOT / "python/caelum/updates.py")
+spec = importlib.util.spec_from_file_location("update_verifier", ROOT / "scripts/updates.py")
 verifier = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verifier)
 
@@ -56,7 +56,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("add", "revoke"))
     parser.add_argument("value", help="Public PEM path for add, SHA-256 DER fingerprint for revoke")
-    parser.add_argument("--policy", type=Path, default=ROOT / "python/caelum/update-trust.json")
+    parser.add_argument("--policy", type=Path, default=ROOT / "native/assets/update-trust.json")
     parser.add_argument("--not-before", type=int, default=int(time.time()))
     parser.add_argument("--not-after", type=int, default=4102444800)
     args = parser.parse_args()

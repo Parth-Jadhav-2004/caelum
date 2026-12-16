@@ -26,7 +26,7 @@ Reference paths are relative to the manifest. Cover 1–5, 10–15, 20–30, and
 After exporting credentials and verifying model access:
 
 ```bash
-.venv/bin/caelum benchmark /private/corpus/manifest.json --repeat 5 --output benchmark-results.json
+caelum --profile /path/to/isolated-profile benchmark /private/corpus/manifest.json --repeat 5 --output benchmark-results.json
 ```
 
 Both strategies use identical PCM/reference inputs. The chunked path replays the *recording schedule in real time* so completed chunks can finish before release; it does not upload all chunks after release and call that background streaming. Order alternates between repetitions to reduce connection-warmth ordering bias. The first request remains a cold-client observation; report it separately for larger studies. Long fixtures make the run take their actual recording duration per chunked repetition.

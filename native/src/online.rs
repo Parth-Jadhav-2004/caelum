@@ -708,6 +708,48 @@ mod tests {
         assert!(t.text.is_empty());
     }
     #[test]
+    fn provider_failures_distinguish_quota_from_rate_limits() {
+        for (status, expected) in [
+            (401, Failure::InvalidKey),
+            (403, Failure::Denied),
+            (402, Failure::Quota),
+            (429, Failure::RateLimit),
+            (503, Failure::Unavailable),
+            (404, Failure::Model),
+        ] {
+            assert_eq!(Failure::response(status, &json!({})), expected);
+        }
+        for status in [403, 429] {
+            for code in [
+                "insufficient_quota",
+                "quota_exceeded",
+                "billing_hard_limit_reached",
+            ] {
+                assert_eq!(
+                    Failure::response(status, &json!({"error":{"code":code}})),
+                    Failure::Quota
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn contributor_consent_is_bound_to_endpoint_and_model() {
+        let mut cfg = Cleanup {
+            model: "contributor-example".into(),
+            ..Default::default()
+        };
+        assert!(needs_consent(&cfg));
+        cfg.contributor_consent = consent_scope(&cfg);
+        assert!(!needs_consent(&cfg));
+        cfg.model.push_str("-new");
+        assert!(needs_consent(&cfg));
+        cfg.contributor_consent = consent_scope(&cfg);
+        cfg.base_url = "https://other.example/v1".into();
+        assert!(needs_consent(&cfg));
+    }
+
+    #[test]
     fn never_fallback_for_unclear_speech_or_bad_keys() {
         for e in [
             Failure::LocalDecode,

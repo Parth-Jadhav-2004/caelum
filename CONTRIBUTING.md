@@ -4,7 +4,7 @@ Branch from `dev` and target changes at `dev`, including website, documentation 
 
 Stable is GitHub Latest (`vX.Y.Z`). Testing releases use `vX.Y.Z-rc.N`. Ordinary builds stay in Actions. Include user-visible changes in the next version’s CHANGELOG section.
 
-Use the pinned Rust toolchain in `native/` for the [GPUI desktop](docs/gpui-port.md). Keep UI, capture, providers and history in Rust. Use the Python reference engine for paired replay when changing speech behavior. Follow the [development instructions](docs/desktop-reference.md#development) and [release procedure](docs/releasing.md).
+Use the pinned Rust toolchain in `native/` for the [GPUI desktop](docs/gpui-port.md). Keep UI, capture, providers and history in Rust. Use an archived checkout at 821e74f for paired replay when changing speech behavior. Follow the [development instructions](docs/desktop-reference.md#development) and [release procedure](docs/releasing.md).
 
 Use semantic theme tokens, real recording state, accessible labels, keyboard
 controls, and reduced motion. Use one short CHANGELOG bullet per user-visible outcome. Group related fixes and put test evidence in the PR or release qualification issue.

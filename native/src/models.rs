@@ -80,7 +80,7 @@ pub enum Source {
     },
 }
 static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../python/caelum/model_catalog.json"))
+    serde_json::from_str(include_str!("../assets/model_catalog.json"))
         .expect("Checked-in model catalog")
 });
 pub fn catalog() -> &'static [Model] {
@@ -958,8 +958,7 @@ mod tests {
     fn verification_revokes_a_damaged_receipt_and_can_repair_it() -> Result<()> {
         let root = tempfile::tempdir()?;
         let p = Profile::open(Some(root.path().to_owned()))?;
-        let mut raw: Value =
-            serde_json::from_str(include_str!("../../python/caelum/model_catalog.json"))?;
+        let mut raw: Value = serde_json::from_str(include_str!("../assets/model_catalog.json"))?;
         let mut model: Model = serde_json::from_value(raw["models"][0].take())?;
         model.files = vec![Weight {
             role: "model".into(),
@@ -993,11 +992,27 @@ mod tests {
     #[test]
     fn catalog_has_flat_unique_files_and_pinned_https_sources() {
         let raw: Value =
-            serde_json::from_str(include_str!("../../python/caelum/model_catalog.json")).unwrap();
+            serde_json::from_str(include_str!("../assets/model_catalog.json")).unwrap();
         let mut ids = HashSet::new();
-        assert_eq!(catalog().len(), 11);
+        assert_eq!(
+            catalog().iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            [
+                "parakeet-v3",
+                "parakeet-110m",
+                "cohere-transcribe",
+                "cohere-transcribe-2.0-nano",
+                "cohere-transcribe-2.0",
+                "whisper-turbo",
+                "parakeet-v2",
+                "canary-180m",
+                "distil-large-v3.5",
+                "whisper-large-v3",
+                "moonshine-base",
+            ]
+        );
         for (m, original) in catalog().iter().zip(raw["models"].as_array().unwrap()) {
             assert!(ids.insert(&m.id));
+            assert_eq!(m.disk_bytes, m.files.iter().map(|f| f.bytes).sum::<u64>());
             assert_eq!(json!(m.files), original["files"]);
             assert!(
                 m.id.chars()
@@ -1013,8 +1028,18 @@ mod tests {
             }
             for s in &m.sources {
                 let url = match s {
-                    Source::Files { base } => base,
-                    Source::Archive { url, .. } => url,
+                    Source::Files { base } => {
+                        assert!(base.contains(&format!("/resolve/{}/", m.revision)));
+                        base
+                    }
+                    Source::Archive {
+                        url, bytes, sha256, ..
+                    } => {
+                        assert!(*bytes > 0);
+                        assert_eq!(sha256.len(), 64);
+                        assert!(sha256.bytes().all(|b| b.is_ascii_hexdigit()));
+                        url
+                    }
                 };
                 assert!(url.starts_with("https://"));
             }

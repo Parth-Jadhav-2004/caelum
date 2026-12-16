@@ -101,29 +101,20 @@ Existing configs without an engine remain Online. The old `cloud` spelling
 migrates to `online`. Retired executable/GGML-path options are ignored on upgrade;
 choose a catalog model in Settings.
 
-Python/source installations need the `local` extra. Native packages vendor it
-by default; weights are **never bundled**.
+The native package contains the speech runtimes. Download weights explicitly into a disposable profile for testing.
 
-```sh
-uv sync --locked --extra dev --extra local --extra whisper
-.venv/bin/caelum models list
-.venv/bin/caelum models download parakeet-v3
-.venv/bin/python scripts/download-local-fixtures.py /tmp/opencode/caelum-local-fixtures
-.venv/bin/caelum benchmark /tmp/opencode/caelum-local-fixtures/manifest.json \
+~~~sh
+profile=$(mktemp -d)
+caelum --profile "$profile" models list
+caelum --profile "$profile" models download parakeet-v3
+uv run scripts/download-local-fixtures.py "$profile/fixtures"
+caelum --profile "$profile" benchmark "$profile/fixtures/manifest.json" \
   --engine local --model parakeet-v3 --threads 4 --repeat 3 \
-  --output /tmp/opencode/benchmark-results-parakeet-v3.json
-```
+  --output "$profile/benchmark-results.json"
+~~~
 
-`local` installs sherpa-onnx for Parakeet, the original Cohere Transcribe,
-Canary and Moonshine, and transcribe.cpp for Cohere Transcribe 2 and Nano.
-Both Transcribe 2 variants accept an explicit language or can transcribe in
-Auto across 14 languages. They provide word timestamps but do not report a
-detected language code. `whisper` also installs faster-whisper for
-`whisper-turbo`. With pip, use
-`pip install 'caelum-dictation[local,whisper]'` from a version containing this preview.
-Speech models are never included in the wheel or downloaded by runtime initialization.
 The small MIT-licensed Silero voice detector is bundled for offline silence detection.
-They live under `$XDG_DATA_HOME/caelum/models` (normally
+In a regular Linux profile, models live under `$XDG_DATA_HOME/caelum/models` (normally
 `~/.local/share/caelum/models`), with pinned revisions, size/hash checks and receipts.
 Interrupt a CLI download and repeat the command to resume. The desktop also has
 Pause, Resume and Cancel, a single-download queue, Check files, and confirmed

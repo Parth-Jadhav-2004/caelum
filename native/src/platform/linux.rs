@@ -348,7 +348,7 @@ fn write_launcher(p: &Profile, start: bool) -> Result<()> {
     let icon = p.data.join("caelum.svg");
     crate::profile::write_private(
         &icon,
-        include_bytes!("../../../python/caelum/icons/hicolor/scalable/apps/caelum.svg"),
+        include_bytes!("../../assets/icons/hicolor/scalable/apps/caelum.svg"),
     )?;
     let icon = icon
         .to_str()

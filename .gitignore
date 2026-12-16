@@ -9,7 +9,7 @@ config.toml
 !native/.cargo/config.toml
 environment
 *.pem
-!python/caelum/update-public.pem
+!native/assets/update-public.pem
 *.key
 *credentials*.json
 *.sqlite

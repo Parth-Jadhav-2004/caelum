@@ -73,7 +73,7 @@ def test_catalog_finishes_each_pair_and_never_replaces_prior_results(tmp_path, m
 
     monkeypatch.setattr(accuracy, "compare", compare)
     assert accuracy.compare_catalog(args) == 1
-    catalog = json.loads((ROOT / "python/caelum/model_catalog.json").read_text(encoding="utf-8"))
+    catalog = json.loads((ROOT / "native/assets/model_catalog.json").read_text(encoding="utf-8"))
     assert checked == [model["id"] for model in catalog["models"]]
     report = json.loads((args.output / "summary.json").read_text(encoding="utf-8"))
     assert list(report) == checked
