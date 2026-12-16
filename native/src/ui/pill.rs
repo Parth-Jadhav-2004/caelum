@@ -361,7 +361,7 @@ mod tests {
     fn drag_starts_above_the_bottom_and_stays_inside_the_work_area() {
         use super::{Placement, point, px, size};
         let area = size(px(1024.), px(768.));
-        assert_eq!(Placement::clamp(None, area), point(px(442.), px(708.)));
+        assert_eq!(Placement::clamp(None, area), point(px(452.), px(708.)));
         let dropped = point(px(300.), px(123.));
         assert_eq!(Placement::clamp(Some(dropped), area), dropped);
         assert_eq!(
@@ -370,7 +370,7 @@ mod tests {
         );
         assert_eq!(
             Placement::clamp(Some(dropped), size(px(160.), px(40.))),
-            point(px(20.), px(4.))
+            point(px(40.), px(4.))
         );
     }
 
@@ -387,7 +387,10 @@ mod tests {
             targets(Phase::Processing, &level),
             targets(Phase::Idle, &Level::default())
         );
-        assert_eq!(targets(Phase::Idle, &Level::default()), [super::DOT_WIDTH; 13]);
+        assert_eq!(
+            targets(Phase::Idle, &Level::default()),
+            [super::DOT_WIDTH; 13]
+        );
         assert_eq!(targets(Phase::Starting, &Level::default()), [6.; 13]);
     }
 

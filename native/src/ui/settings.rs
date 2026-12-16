@@ -130,12 +130,7 @@ impl Workspace {
             &[("online", "Online"), ("local", "On this computer")],
             cx,
         );
-        let view = vstack().child(self.setting(
-            "Transcription engine",
-            "",
-            selector,
-            false,
-        ));
+        let view = vstack().child(self.setting("Transcription engine", "", selector, false));
         if s.engine == "local" {
             let device = self
                 .engine
