@@ -444,9 +444,7 @@ impl Workspace {
                         BoxShadow::new(px(0.), px(0.), p.ring).spread_radius(px(2.)),
                     ])
                 })
-                .on_click(
-                    cx.listener(|v, _, w, cx| v.dispatch(Cmd::View("latest".into()), w, cx)),
-                )
+                .on_click(cx.listener(|v, _, w, cx| v.dispatch(Cmd::View("latest".into()), w, cx)))
                 .child(text(if opened { "▼" } else { "▶" }, 12., p.ink).line_height(px(21.)))
                 .child(
                     text(label, 14., p.ink)
