@@ -3,10 +3,10 @@
 use super::*;
 use std::time::Instant;
 
-const WIDTH: f32 = 104.;
+const WIDTH: f32 = 120.;
 const HEIGHT: f32 = 36.;
-const DOT_WIDTH: f32 = 3.;
-const BAR_WIDTH: f32 = 4.;
+const DOT_WIDTH: f32 = 5.;
+const BAR_WIDTH: f32 = 5.;
 
 pub(super) struct Pill {
     phase: Phase,
@@ -29,7 +29,7 @@ pub(super) fn enabled(profile: &Profile) -> Result<bool> {
 
 fn targets(phase: Phase, level: &Level) -> [f32; 13] {
     match phase {
-        Phase::Listening => std::array::from_fn(|i| 4. + 20. * level.bars[i + 2].clamp(0., 1.)),
+        Phase::Listening => std::array::from_fn(|i| 5. + 19. * level.bars[i + 2].clamp(0., 1.)),
         Phase::Starting => [6.; 13],
         _ => [DOT_WIDTH; 13],
     }
@@ -218,7 +218,7 @@ impl Render for Pill {
         let ink = if active {
             white()
         } else {
-            rgb(0x96969f).into()
+            rgb(0xe7e7ea).into()
         };
         let bar_width = if active { BAR_WIDTH } else { DOT_WIDTH };
         for height in self.heights {
@@ -381,8 +381,8 @@ mod tests {
         level.bars[8] = 0.5;
         level.bars[14] = 1.;
         let bars = targets(Phase::Listening, &level);
-        assert!((bars[0] - 7.8).abs() < 0.01);
-        assert_eq!((bars[6], bars[12]), (14., 24.));
+        assert!((bars[0] - 8.61).abs() < 0.01);
+        assert_eq!((bars[6], bars[12]), (14.5, 24.));
         assert_eq!(
             targets(Phase::Processing, &level),
             targets(Phase::Idle, &Level::default())

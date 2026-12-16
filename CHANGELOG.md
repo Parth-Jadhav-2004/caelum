@@ -4,7 +4,7 @@ Release notes, newest first.
 
 ## Unreleased
 
-- Home no longer shows the delivered notice or **Remember this correction** after a dictation; correct a phrase from a History entry instead. Removed the High contrast switch and several Settings explanations, including the Privacy & data data-handling disclosure. The recording pill is narrower, with larger idle dots and thicker bars while recording.
+- Home no longer shows the delivered notice or **Remember this correction** after a dictation; correct a phrase from a History entry instead. Removed the High contrast switch and several Settings explanations, including the Privacy & data data-handling disclosure. The recording pill has larger, brighter idle dots and thicker bars while recording.
 
 ## 0.5.9
 
