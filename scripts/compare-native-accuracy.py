@@ -33,7 +33,7 @@ def arguments():
     parser.add_argument(
         "--reference-source",
         type=Path,
-        default=Path(__file__).resolve().parents[1],
+        required=True,
         help="Root of the Caelum checkout that provides the reference engine",
     )
     parser.add_argument("--reference-worker", action="store_true", help=argparse.SUPPRESS)
@@ -259,7 +259,7 @@ def summary(report):
 
 
 def compare_catalog(args):
-    catalog = Path(__file__).resolve().parents[1] / "python/caelum/model_catalog.json"
+    catalog = Path(__file__).resolve().parents[1] / "native/assets/model_catalog.json"
     ids = [entry["id"] for entry in json.loads(catalog.read_text(encoding="utf-8"))["models"]]
     if (
         not ids

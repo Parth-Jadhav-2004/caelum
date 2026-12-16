@@ -99,12 +99,12 @@ tag publishing fails closed rather than producing unsigned updater metadata.
    umask 077
    openssl genpkey -algorithm ED25519 -out /secure/location/caelum-update-private.pem
    openssl pkey -in /secure/location/caelum-update-private.pem -pubout \
-     -out python/caelum/update-public.pem
+     -out native/assets/update-public.pem
    ```
 
-2. Review and commit **only** `python/caelum/update-public.pem`. It is deliberately
+2. Review and commit **only** `native/assets/update-public.pem`. It is deliberately
    exempted from the repo's PEM ignore rule and included in native package payloads.
-   Never place a private key anywhere under `python/caelum`, which packaging copies.
+   Never place a private key anywhere under `native/assets`, which packaging copies.
 3. The GitHub Actions **release** environment is the protected production signing
    environment. Keep required reviewers and restrict deployments to main only. Store the private PEM in its
    `CAELUM_UPDATE_SIGNING_KEY` environment secret using GitHub's secret UI. Do not

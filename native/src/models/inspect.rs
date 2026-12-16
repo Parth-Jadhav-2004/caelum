@@ -202,10 +202,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let profile = Profile::open(Some(root.path().to_owned())).unwrap();
         let mut model: Model = serde_json::from_value(
-            serde_json::from_str::<Value>(include_str!(
-                "../../../python/caelum/model_catalog.json"
-            ))
-            .unwrap()["models"][0]
+            serde_json::from_str::<Value>(include_str!("../../assets/model_catalog.json")).unwrap()
+                ["models"][0]
                 .take(),
         )
         .unwrap();

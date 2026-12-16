@@ -385,8 +385,56 @@ mod tests {
         assert_eq!(Config::parse(&toml::to_string(&cfg).unwrap()).unwrap(), cfg);
     }
     #[test]
+    fn appearance_and_recording_settings_survive_reopening() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let profile = crate::profile::Profile::open(Some(dir.path().into()))?;
+        let mut settings = Config::parse(
+            "[app]\nhotkey='CTRL + SUPER'\nrecording_mode='toggle'\n[cleanup]\nreplacements={'sea lum'='Caelum'}",
+        )?;
+        assert!(!settings.cleanup.online_replacements);
+        settings.cleanup.online_replacements = true;
+        for palette in [
+            "caelum",
+            "grove",
+            "ocean",
+            "ember",
+            "iris",
+            "t3-code",
+            "t3-chat",
+            "caelum-iris",
+            "caelum-ochre",
+        ] {
+            for theme in ["system", "light", "dark"] {
+                settings.desktop.color_theme = palette.into();
+                settings.desktop.theme = theme.into();
+                profile.save(&settings)?;
+                assert_eq!(profile.load()?, settings);
+            }
+        }
+        let before = std::fs::read(&profile.settings)?;
+        settings.app.recording_mode = "invalid".into();
+        assert!(profile.save(&settings).is_err());
+        assert_eq!(std::fs::read(&profile.settings)?, before);
+        Ok(())
+    }
+
+    #[test]
     fn rejects_unknown_invalid_and_unsafe_settings() {
         for invalid in [
+            "app=1",
+            "stt=[]",
+            "cleanup=false",
+            "desktop='dark'",
+            "[app]\nstrategy='magic'",
+            "[app]\nrecording_mode='magic'",
+            "[stt]\nconcurrency=50",
+            "[stt]\noverlap_seconds=10",
+            "[cleanup]\nbase_url='http://untrusted.example/api'",
+            "[app]\nhotkey='V; rm'",
+            "[app]\nmax_recording_seconds='120'",
+            "[app]\nhigh_contrast=1",
+            "[app]\nhotkey='SUPER + CTRL + SUPER'",
+            "[desktop]\ncolor_theme='unknown'",
             "[unknown]",
             "[app]\nunknown=1",
             "[stt]\nconcurrency=0",

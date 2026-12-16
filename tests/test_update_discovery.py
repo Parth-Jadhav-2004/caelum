@@ -2,7 +2,8 @@
 
 import httpx
 import pytest
-from caelum import updates
+
+from scripts import updates
 
 
 def preview(version, **fields):

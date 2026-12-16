@@ -15,7 +15,7 @@ from pathlib import Path
 
 REPOSITORY = "Parth-Jadhav-2004/caelum"
 RELEASES = f"https://github.com/{REPOSITORY}/releases"
-BASE = Path(__file__).resolve().parent
+BASE = Path(__file__).resolve().parents[1] / "native/assets"
 MAX_PACKAGE = 512 * 1024 * 1024
 TARGETS = {
     "ubuntu-24.04": ("ubuntu", "24.04", ".deb"),

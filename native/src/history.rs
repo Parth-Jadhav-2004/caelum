@@ -289,6 +289,88 @@ mod tests {
         assert!(dest.exists());
     }
     #[test]
+    fn history_search_costs_and_deletion_survive_reopening() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let profile = Profile::open(Some(dir.path().into()))?;
+        let mut history = History::open(&profile)?;
+        let mut options = Desktop {
+            stt_usd_per_hour: 2.0,
+            ..Default::default()
+        };
+        for (engine, text) in [("online", "100% Complete_"), ("local", "another entry")] {
+            assert!(history.record(
+                Entry {
+                    id: engine.into(),
+                    engine: engine.into(),
+                    final_transcript: text.into(),
+                    duration_ms: 1_800_000.0,
+                    cleanup_model: "remote".into(),
+                    refined: 1,
+                    ..Default::default()
+                },
+                true,
+                &options
+            )?);
+            options.stt_usd_per_hour = 5.0;
+        }
+        drop(history);
+        let history = History::open(&profile)?;
+        let rows = history.search("% complete_", 10)?;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].estimated_stt_usd, Some(1.0));
+        let local = &history.search("another", 1)?[0];
+        assert_eq!(local.estimated_stt_usd, Some(0.0));
+        assert!(local.cleanup_model.is_empty());
+        assert_eq!(local.refined, 0);
+        let database = profile.data.join("history.sqlite3");
+        assert!(history.export(&database, &options).is_err());
+        history.delete(Some("online"))?;
+        assert_eq!(history.summary()?.sessions, 1);
+        history.delete(None)?;
+        assert_eq!(history.summary()?.sessions, 0);
+        assert_eq!(History::open(&profile)?.summary()?.total_words, 4);
+        Ok(())
+    }
+
+    #[test]
+    fn upgrade_preserves_release_settings_and_history() -> Result<()> {
+        for release in ["v0.3.9", "v0.4.0"] {
+            let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../tests/fixtures/upgrades")
+                .join(release);
+            let dir = tempfile::tempdir()?;
+            let profile = Profile::open(Some(dir.path().into()))?;
+            let original = std::fs::read(fixtures.join("settings.toml"))?;
+            std::fs::write(&profile.settings, &original)?;
+            let database = profile.data.join("history.sqlite3");
+            Connection::open(&database)?
+                .execute_batch(&std::fs::read_to_string(fixtures.join("history.sql"))?)?;
+            let mut config = profile.load()?;
+            assert_eq!(std::fs::read(&profile.settings)?, original);
+            assert_eq!(config.desktop.color_theme, "caelum");
+            config.desktop.color_theme = "ocean".into();
+            profile.save(&config)?;
+            assert_eq!(profile.load()?, config);
+            for _ in 0..2 {
+                let history = History::open(&profile)?;
+                let rows = history.search("", 10)?;
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0].final_transcript, "Example historical dictation");
+                assert_eq!(rows[0].engine, "online");
+                assert_eq!(rows[0].language, "auto");
+                assert_eq!(history.summary()?.total_words, 3);
+                assert_eq!(
+                    history
+                        .db
+                        .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))?,
+                    "ok"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn upgrades_legacy_rows_before_retention() {
         let dir = tempfile::tempdir().unwrap();
         let p = Profile::open(Some(dir.path().into())).unwrap();

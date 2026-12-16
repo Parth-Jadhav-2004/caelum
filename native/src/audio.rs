@@ -544,6 +544,35 @@ mod tests {
         assert_eq!(direct.level.bars, converted.level.bars);
     }
     #[test]
+    fn replay_rejects_wrong_format_and_truncated_wav() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("fixture.wav");
+        for (channels, sample_rate, bits_per_sample) in
+            [(2, 16000, 16), (1, 44100, 16), (1, 16000, 8)]
+        {
+            let mut writer = hound::WavWriter::create(
+                &path,
+                hound::WavSpec {
+                    channels,
+                    sample_rate,
+                    bits_per_sample,
+                    sample_format: hound::SampleFormat::Int,
+                },
+            )?;
+            for _ in 0..channels {
+                writer.write_sample(1i16)?;
+            }
+            writer.finalize()?;
+            assert!(fixture(&path).is_err());
+        }
+        let mut data = wav(&[1, 2, 3]);
+        data.pop();
+        std::fs::write(&path, data)?;
+        assert!(fixture(&path).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn wav_is_lossless_mono_pcm() {
         let pcm = [0, -1, 1, i16::MAX, i16::MIN];
         let wav = wav(&pcm);

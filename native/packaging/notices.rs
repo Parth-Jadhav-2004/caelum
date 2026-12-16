@@ -20,7 +20,7 @@ pub fn collect(
     )?;
     for path in [
         "public/licenses/Inter-OFL-1.1.txt",
-        "python/caelum/data/Silero-LICENSE.txt",
+        "native/assets/data/Silero-LICENSE.txt",
         "native/assets/runtimes.json",
     ] {
         fs::copy(

@@ -1,6 +1,6 @@
 # Porting Caelum to Rust and GPUI
 
-The working branch is `feat/gpui-rust-port`, based on `dev` at `1af6d36`. Keep the shipping builds available for comparison and rollback until the replacement passes the desktop acceptance checks. The native executable must run without a browser, Tauri, Node, Python, or the sidecar. Speech inference still needs native numerical libraries and user-selected weights.
+The Rust desktop is developed on `dev`. Keep the shipping builds available for comparison and rollback until the replacement passes the desktop acceptance checks. The native executable must run without a browser, Tauri, Node, Python, or the sidecar. Speech inference still needs native numerical libraries and user-selected weights.
 
 ## Architecture and order of work
 
@@ -104,11 +104,11 @@ python scripts/prepare-accuracy-corpus.py /path/to/archives /path/to/new-corpus
 
 The [preparation script](../scripts/prepare-accuracy-corpus.py) checks both archives and the [fixed WAV digests](../native/tests/fixtures/librispeech.json), then emits `quick.json` for the first 16 clips and `manifest.json` for all 73. It never downloads speech or weights.
 
-Use [the offline comparison script](../scripts/compare-native-accuracy.py) with an isolated profile containing the selected models. It takes the same installed and verified weights, WAVs, preferences and CPU thread count on each side. Use the [benchmark manifest format](../python/caelum/benchmark.py) with a list of objects holding `id`, `audio` and an optional `reference` text path, relative to the manifest. The script runs the reference and native programs sequentially. It passes generated transcripts through a pipe, compares raw and formatted results separately, and writes numeric results without recording the transcript. It needs no API key or microphone. Use only public or synthetic recordings and non-sensitive fixture names.
+For paired replay only, prepare a separate reference checkout at commit 821e74f with its locked local and whisper extras. Use [the offline comparison script](../scripts/compare-native-accuracy.py) with an isolated profile containing the selected models. It takes the same installed and verified weights, WAVs, preferences and CPU thread count on each side. Use the [benchmark manifest format](../native/src/cli/benchmark.rs) with a list of objects holding `id`, `audio` and an optional `reference` text path, relative to the manifest. The script runs the reference and native programs sequentially. It passes generated transcripts through a pipe, compares raw and formatted results separately, and writes numeric results without recording the transcript. It needs no API key or microphone. Use only public or synthetic recordings and non-sensitive fixture names.
 
 ```sh
-python scripts/compare-native-accuracy.py /path/to/fixtures/manifest.json \
-  --reference-source /path/to/main --native /path/to/caelum \
+/path/to/reference/.venv/bin/python scripts/compare-native-accuracy.py /path/to/fixtures/manifest.json \
+  --reference-source /path/to/reference --native /path/to/caelum \
   --profile /path/to/isolated-profile --model parakeet-110m \
   --threads 4 --output /path/to/new-report.json
 ```

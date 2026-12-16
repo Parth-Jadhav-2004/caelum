@@ -16,11 +16,11 @@ from release_candidate import ROOT, TARGETS, digest, package_names
 
 def update_verifier():
     spec = importlib.util.spec_from_file_location(
-        "caelum_trust", Path(__file__).resolve().parents[1] / "python/caelum/updates.py"
+        "caelum_trust", Path(__file__).resolve().parents[1] / "scripts/updates.py"
     )
     verifier = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(verifier)
-    verifier.BASE = ROOT / "python/caelum"
+    verifier.BASE = ROOT / "native/assets"
     return verifier
 
 
@@ -63,7 +63,7 @@ def sign(directory, private_key, now=None, legacy_private_key=None, *, candidate
         version += "-rc." + candidate["rc_number"]
         info["nightly_public_key"] = candidate["nightly_public_key"]
     manifest = write_manifest(directory, version, candidate["build"] if candidate else None, now)
-    public_key = ROOT / "python/caelum/update-public.pem"
+    public_key = ROOT / "native/assets/update-public.pem"
     encoded = subprocess.check_output(
         ["openssl", "pkey", "-in", str(private_key), "-pubout", "-outform", "DER"],
     )
@@ -72,7 +72,7 @@ def sign(directory, private_key, now=None, legacy_private_key=None, *, candidate
     derived = subprocess.check_output(
         ["openssl", "pkey", "-in", str(private_key), "-pubout"],
     )
-    trusted = verifier.trusted_public_keys(ROOT / "python/caelum")
+    trusted = verifier.trusted_public_keys(ROOT / "native/assets")
     if nightly:
         if derived.strip() != info["nightly_public_key"].encode().strip():
             raise ValueError("Nightly signing key differs from the key packaged in the candidate")

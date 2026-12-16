@@ -1,4 +1,3 @@
-import asyncio
 import hashlib
 import importlib
 import json
@@ -10,9 +9,8 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from caelum import updates
-from caelum.desktop import install_queued_update
-from caelum.service import model_download_feedback, prepare_update
+
+from scripts import updates
 
 
 @pytest.fixture
@@ -506,95 +504,12 @@ def test_package_database_lock_reports_a_useful_error(release, monkeypatch):
     assert pending.is_dir()
 
 
-@pytest.mark.parametrize(
-    "state,pending,capture",
-    [
-        ("recording", False, True),
-        ("processing", False, False),
-        ("refining", True, False),
-        ("error", True, False),
-        ("model_failed", True, False),
-        ("model_ready", False, True),
-    ],
-)
-async def test_busy_dictation_defers_update(state, pending, capture):
-    stop = asyncio.Event()
-    core = SimpleNamespace(
-        control_lock=asyncio.Lock(),
-        state=state,
-        capture=object() if capture else None,
-        work=None,
-        pcm=b"audio" if pending else None,
-    )
-    with pytest.raises(RuntimeError, match="Finish dictation"):
-        await prepare_update(core, stop)
-    assert not stop.is_set()
-
-
-@pytest.mark.parametrize("state", ["hidden", "model_ready", "model_failed"])
-async def test_idle_dictation_can_stop_for_update(state):
-    stop = asyncio.Event()
-    core = SimpleNamespace(
-        control_lock=asyncio.Lock(), state=state, capture=None, pcm=None, work=None
-    )
-    assert await prepare_update(core, stop) == {"ok": True}
-    assert stop.is_set()
-    assert core.stopping
-
-
-@pytest.mark.parametrize("progress,end", [
-    ("downloading", "paused"), ("stalled", "cancelled"), ("verifying", "ready"),
-    ("installing", "failed"),
-])
-async def test_finished_download_no_longer_blocks_idle_shutdown(progress, end):
-    core = SimpleNamespace(control_lock=asyncio.Lock(), state="hidden", capture=None, pcm=None, work=None)
-    async def event(state):
-        core.state = state
-    core.event = event
-    await model_download_feedback(core, progress)
-    assert core.state.startswith("model_")
-    await model_download_feedback(core, end)
-    assert core.state == ("model_failed" if end == "failed" else "hidden")
-    assert await prepare_update(core, asyncio.Event()) == {"ok": True}
-
-
-def test_restart_stops_daemon_before_installing(release, tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "runtime"))
-    calls = []
-    monkeypatch.setattr("caelum.desktop_services.request", lambda action: calls.append(action))
-    def install(channel, version):
-        assert channel == "stable" and version is None
-        calls.append("install")
-        return "installed"
-
-    monkeypatch.setattr(updates, "apply_pending", install)
-    assert install_queued_update() == "installed"
-    assert calls == ["prepare-update", "install"]
-
-
-def test_no_install_does_not_request_restart(release, tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "runtime"))
-    monkeypatch.setattr("caelum.desktop_services.request", lambda _: {})
-    monkeypatch.setattr(updates, "apply_pending", lambda *_: "no_update")
-    assert install_queued_update() == "no_update"
-
-
-def test_restart_leaves_active_dictation_untouched(release, monkeypatch):
-    def busy(_):
-        raise RuntimeError("Finish dictation")
-
-    monkeypatch.setattr("caelum.desktop_services.request", busy)
-    monkeypatch.setattr(updates, "apply_pending", lambda: pytest.fail("unexpected install"))
-    with pytest.raises(RuntimeError, match="Finish dictation"):
-        install_queued_update()
-
-
 def test_release_signing_round_trip(release, tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
     signer = importlib.import_module("sign_release")
     root = tmp_path / "repo"
-    (root / "python/caelum").mkdir(parents=True)
-    (root / "python/caelum/update-public.pem").write_bytes(release.public.read_bytes())
+    (root / "native/assets").mkdir(parents=True)
+    (root / "native/assets/update-public.pem").write_bytes(release.public.read_bytes())
     (root / "pyproject.toml").write_text('[project]\nversion="0.3.0"\n')
     monkeypatch.setattr(signer, "ROOT", root)
     assets = tmp_path / "assets"
@@ -647,7 +562,7 @@ def test_release_signing_round_trip(release, tmp_path, monkeypatch):
     installer.write_bytes(b"modified")
     with pytest.raises(ValueError, match="corrupt"):
         updates.verify_package(installer, windows_asset)
-    (root / "python/caelum/update-public.pem").write_bytes(b"wrong key")
+    (root / "native/assets/update-public.pem").write_bytes(b"wrong key")
     with pytest.raises(ValueError, match="does not match"):
         signer.sign(assets, release.private)
 

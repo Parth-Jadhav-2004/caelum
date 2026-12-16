@@ -420,7 +420,7 @@ fn linux_layout(repo: &Path, stage: &Path, bin: &Path) -> Result<()> {
     std::os::unix::fs::symlink("../lib/caelum/caelum", stage.join("bin/caelum"))?;
     for icon in ["caelum.svg", "caelum-symbolic.svg"] {
         fs::copy(
-            repo.join("python/caelum/icons/hicolor/scalable/apps")
+            repo.join("native/assets/icons/hicolor/scalable/apps")
                 .join(icon),
             stage.join("share/icons/hicolor/scalable/apps").join(icon),
         )?;
