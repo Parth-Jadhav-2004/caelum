@@ -130,12 +130,7 @@ impl Workspace {
             &[("online", "Online"), ("local", "On this computer")],
             cx,
         );
-        let view = vstack().child(self.setting(
-            "Transcription engine",
-            "Online sends speech and vocabulary to your provider. Optional cleanup sends the transcript to your cleanup provider. On this computer uses a downloaded model.",
-            selector,
-            false,
-        ));
+        let view = vstack().child(self.setting("Transcription engine", "", selector, false));
         if s.engine == "local" {
             let device = self
                 .engine
@@ -243,7 +238,6 @@ impl Workspace {
             );
             let providers = [("groq", "Groq"), ("custom", "Custom provider")];
             let fallback = [("none", "Ask me to retry"), ("local", "Use a local model")];
-            let refinement = "A cleanup model can correct grammar, format lists and preserve code. Leave its model field empty to turn it off.";
             let settings = button(
                 p,
                 cx,
@@ -264,7 +258,7 @@ impl Workspace {
                 ),
                 false,
             ))
-            .child(self.setting("Online refinement", refinement, settings, false))
+            .child(self.setting("Online refinement", "", settings, false))
             .child(self.setting(
                 "Connection",
                 "",
@@ -321,12 +315,11 @@ impl Workspace {
         ];
         let paste = "Paste formatted dictation";
         let history = "Save dictation history";
-        let detail = "Paste lists and tabbed text into supported apps. Terminal pastes use a single line. Automatic paste uses the clipboard. Clipboard managers may keep a copy.";
         vstack()
             .child(note("Text only, stored on this device", p).mb(px(16.)))
             .child(self.setting(
                 paste,
-                detail,
+                "",
                 toggle(p, cx, paste, d.paste_formatted, Cmd::Toggle("paste")),
                 false,
             ))
@@ -342,16 +335,7 @@ impl Workspace {
                 self.dropdown("retention", "Keep history for", &retention, &choices, cx),
                 false,
             ))
-            .child(self.setting("Saved dictations", "", self.history_tools(cx), false))
-            .child(
-                vstack()
-                    .py(px(16.))
-                    .gap(px(16.))
-                    .child(self.disclosure("privacy", "How your data is handled", cx))
-                    .when(self.expanded == Some("privacy"), |d| {
-                        d.child(text(self.privacy_text(), 14., p.ink))
-                    }),
-            )
+            .child(self.setting("Saved dictations", "", self.history_tools(cx), true))
     }
     pub(super) fn disclosure(
         &self,
@@ -393,18 +377,6 @@ impl Workspace {
                         ("system", "Follow system"),
                     ],
                     cx,
-                ),
-                false,
-            ))
-            .child(self.setting(
-                "High contrast",
-                "",
-                toggle(
-                    p,
-                    cx,
-                    "High contrast",
-                    self.draft.app.high_contrast,
-                    Cmd::Toggle("contrast"),
                 ),
                 !self.supports_pill(),
             ))

@@ -46,7 +46,7 @@ Dictionary saves up to 4,000 characters of vocabulary. Online transcription send
 that text to the speech provider as a prompt. Local Whisper uses an initial
 prompt. Parakeet uses supported phrases as hotwords. The Cohere, Canary and
 Moonshine adapters currently have no decoder hints. **Remember this correction**
-on Home and in History details previews a phrase such as “sea lum” → “Caelum”.
+in History details previews a phrase such as “sea lum” → “Caelum”.
 Caelum applies saved replacements on device after local or online cleanup.
 Existing saved rules keep their local-only scope until you enable **Use replacements
 for online dictation** in Dictionary.

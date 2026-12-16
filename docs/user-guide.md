@@ -19,7 +19,7 @@ The **Record** and **Finish recording** controls on Home also work without a sho
 
 Open **Dictionary** to add names and technical terms as vocabulary hints. Local Whisper and supported Parakeet models use these hints. Online dictation sends them to the speech provider. Other local engines can still use exact replacements after transcription.
 
-To correct a recurring phrase, choose **Remember this correction** on Home after dictating, or open an entry in History. Select the words you heard, enter the spelling you want, preview the matches, then save. Replacements run on your computer. Older profiles keep their existing local-only rules until you enable **Use replacements for online dictation**.
+To correct a recurring phrase, open the entry in History and choose **Remember this correction**. Select the words you heard, enter the spelling you want, preview the matches, then save. Replacements run on your computer. Older profiles keep their existing local-only rules until you enable **Use replacements for online dictation**.
 
 ## Find a previous dictation
 

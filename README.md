@@ -32,7 +32,7 @@ Open Caelum from your app launcher, choose a speech mode, and follow setup to te
 
 ## See Dictionary in use
 
-If a dictation comes back as `sea lum`, use **Remember this correction** from Home or a History entry. Preview and save the replacement so future matches read `Caelum`. [Dictionary guide](docs/user-guide.md#teach-caelum-a-spelling)
+If a dictation comes back as `sea lum`, open the entry in History and use **Remember this correction**. Preview and save the replacement so future matches read `Caelum`. [Dictionary guide](docs/user-guide.md#teach-caelum-a-spelling)
 
 ![Adding a Dictionary replacement that changes “sea lum” to “Caelum”](docs/media/correction.gif)
 

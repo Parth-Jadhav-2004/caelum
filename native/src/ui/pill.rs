@@ -3,8 +3,10 @@
 use super::*;
 use std::time::Instant;
 
-const WIDTH: f32 = 140.;
+const WIDTH: f32 = 120.;
 const HEIGHT: f32 = 36.;
+const DOT_WIDTH: f32 = 5.;
+const BAR_WIDTH: f32 = 5.;
 
 pub(super) struct Pill {
     phase: Phase,
@@ -27,9 +29,9 @@ pub(super) fn enabled(profile: &Profile) -> Result<bool> {
 
 fn targets(phase: Phase, level: &Level) -> [f32; 13] {
     match phase {
-        Phase::Listening => std::array::from_fn(|i| 4. + 20. * level.bars[i + 2].clamp(0., 1.)),
-        Phase::Starting => [5.; 13],
-        _ => [2.; 13],
+        Phase::Listening => std::array::from_fn(|i| 5. + 19. * level.bars[i + 2].clamp(0., 1.)),
+        Phase::Starting => [6.; 13],
+        _ => [DOT_WIDTH; 13],
     }
 }
 
@@ -216,10 +218,11 @@ impl Render for Pill {
         let ink = if active {
             white()
         } else {
-            rgb(0x96969f).into()
+            rgb(0xe7e7ea).into()
         };
+        let bar_width = if active { BAR_WIDTH } else { DOT_WIDTH };
         for height in self.heights {
-            bars = bars.child(div().w(px(2.)).h(px(height)).rounded_full().bg(ink));
+            bars = bars.child(div().w(px(bar_width)).h(px(height)).rounded_full().bg(ink));
         }
         #[cfg(target_os = "linux")]
         let base = self.placement.draggable(base, window, _cx);
@@ -358,7 +361,7 @@ mod tests {
     fn drag_starts_above_the_bottom_and_stays_inside_the_work_area() {
         use super::{Placement, point, px, size};
         let area = size(px(1024.), px(768.));
-        assert_eq!(Placement::clamp(None, area), point(px(442.), px(708.)));
+        assert_eq!(Placement::clamp(None, area), point(px(452.), px(708.)));
         let dropped = point(px(300.), px(123.));
         assert_eq!(Placement::clamp(Some(dropped), area), dropped);
         assert_eq!(
@@ -367,7 +370,7 @@ mod tests {
         );
         assert_eq!(
             Placement::clamp(Some(dropped), size(px(160.), px(40.))),
-            point(px(20.), px(4.))
+            point(px(40.), px(4.))
         );
     }
 
@@ -378,12 +381,17 @@ mod tests {
         level.bars[8] = 0.5;
         level.bars[14] = 1.;
         let bars = targets(Phase::Listening, &level);
-        assert!((bars[0] - 7.8).abs() < 0.01);
-        assert_eq!((bars[6], bars[12]), (14., 24.));
+        assert!((bars[0] - 8.61).abs() < 0.01);
+        assert_eq!((bars[6], bars[12]), (14.5, 24.));
         assert_eq!(
             targets(Phase::Processing, &level),
             targets(Phase::Idle, &Level::default())
         );
+        assert_eq!(
+            targets(Phase::Idle, &Level::default()),
+            [super::DOT_WIDTH; 13]
+        );
+        assert_eq!(targets(Phase::Starting, &Level::default()), [6.; 13]);
     }
 
     #[test]

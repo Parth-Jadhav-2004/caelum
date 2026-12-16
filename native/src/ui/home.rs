@@ -420,53 +420,50 @@ impl Workspace {
             .flex_wrap()
             .gap(px(12.));
         let mut revealed = None;
-        if let Some(entry) = &self.latest {
-            actions = actions.child(self.correction_button(entry, window, cx));
-            if entry.copied == 1 {
-                let opened = self.opened.as_deref() == Some("latest");
-                let label = "View transcript";
-                let summary = hstack()
-                    .focus_target()
-                    .id("view-last")
-                    .role(Role::Button)
-                    .aria_label(label)
-                    .aria_expanded(opened)
-                    .tab_index(0)
-                    .cursor_pointer()
-                    .gap(hanging_space(cx))
-                    .h(px(32.))
-                    .items_start()
-                    .pt(px(4.))
-                    .flex_shrink_0()
-                    .when(opened, |d| d.w_full())
-                    .keyboard_focus(p.keyboard_cues, move |s| {
-                        s.bg(p.panel).shadow(vec![
-                            BoxShadow::new(px(0.), px(0.), p.ring).spread_radius(px(2.)),
-                        ])
-                    })
-                    .on_click(
-                        cx.listener(|v, _, w, cx| v.dispatch(Cmd::View("latest".into()), w, cx)),
-                    )
-                    .child(text(if opened { "▼" } else { "▶" }, 12., p.ink).line_height(px(21.)))
-                    .child(
-                        text(label, 14., p.ink)
-                            .line_height(px(21.))
-                            .whitespace_nowrap()
-                            .w(inline_width(window, label, 14., FontWeight::NORMAL)),
-                    );
-                let mut disclosure = vstack().child(summary);
-                if opened {
-                    disclosure = disclosure.w_full().flex_shrink_0().child(
-                        selectable("last-text", &entry.final_transcript, p, p.panel)
-                            .mr(-hanging_space(cx))
-                            .line_height(px(21.)),
-                    );
-                }
-                if opened {
-                    revealed = Some(disclosure);
-                } else {
-                    actions = actions.child(disclosure);
-                }
+        if let Some(entry) = &self.latest
+            && entry.copied == 1
+        {
+            let opened = self.opened.as_deref() == Some("latest");
+            let label = "View transcript";
+            let summary = hstack()
+                .focus_target()
+                .id("view-last")
+                .role(Role::Button)
+                .aria_label(label)
+                .aria_expanded(opened)
+                .tab_index(0)
+                .cursor_pointer()
+                .gap(hanging_space(cx))
+                .h(px(32.))
+                .items_start()
+                .pt(px(4.))
+                .flex_shrink_0()
+                .when(opened, |d| d.w_full())
+                .keyboard_focus(p.keyboard_cues, move |s| {
+                    s.bg(p.panel).shadow(vec![
+                        BoxShadow::new(px(0.), px(0.), p.ring).spread_radius(px(2.)),
+                    ])
+                })
+                .on_click(cx.listener(|v, _, w, cx| v.dispatch(Cmd::View("latest".into()), w, cx)))
+                .child(text(if opened { "▼" } else { "▶" }, 12., p.ink).line_height(px(21.)))
+                .child(
+                    text(label, 14., p.ink)
+                        .line_height(px(21.))
+                        .whitespace_nowrap()
+                        .w(inline_width(window, label, 14., FontWeight::NORMAL)),
+                );
+            let mut disclosure = vstack().child(summary);
+            if opened {
+                disclosure = disclosure.w_full().flex_shrink_0().child(
+                    selectable("last-text", &entry.final_transcript, p, p.panel)
+                        .mr(-hanging_space(cx))
+                        .line_height(px(21.)),
+                );
+            }
+            if opened {
+                revealed = Some(disclosure);
+            } else {
+                actions = actions.child(disclosure);
             }
         }
         if self.phase == Phase::Retry {
@@ -509,16 +506,20 @@ impl Workspace {
         if let Some(disclosure) = revealed {
             status = status.child(disclosure);
         }
-        card = card
-            .child(stats(
-                self.activity
-                    .summary
-                    .as_ref()
-                    .unwrap_or(&Summary::default()),
-                p,
-                window,
-            ))
-            .child(status);
+        let delivered = self.phase == Phase::Idle
+            && self.notice.is_none()
+            && self.latest.as_ref().is_some_and(|entry| entry.copied == 0);
+        card = card.child(stats(
+            self.activity
+                .summary
+                .as_ref()
+                .unwrap_or(&Summary::default()),
+            p,
+            window,
+        ));
+        if !delivered {
+            card = card.child(status);
+        }
         if let Some(message) = &self.feedback.dictation {
             let label = "Last dictation notice:";
             let value = format!("{label} {message}");
