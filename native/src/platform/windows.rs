@@ -764,7 +764,7 @@ unsafe extern "system" fn pill_input(
             WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
             WM_NCHITTEST => return HTCLIENT as LRESULT,
             WM_SETCURSOR => {
-                SetCursor(LoadCursorW(null_mut(), IDC_SIZEALL));
+                SetCursor(LoadCursorW(null_mut(), IDC_HAND));
                 return 1;
             }
             WM_LBUTTONDOWN => {

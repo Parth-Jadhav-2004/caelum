@@ -3,8 +3,10 @@
 use super::*;
 use std::time::Instant;
 
-const WIDTH: f32 = 140.;
+const WIDTH: f32 = 104.;
 const HEIGHT: f32 = 36.;
+const DOT_WIDTH: f32 = 3.;
+const BAR_WIDTH: f32 = 4.;
 
 pub(super) struct Pill {
     phase: Phase,
@@ -28,8 +30,8 @@ pub(super) fn enabled(profile: &Profile) -> Result<bool> {
 fn targets(phase: Phase, level: &Level) -> [f32; 13] {
     match phase {
         Phase::Listening => std::array::from_fn(|i| 4. + 20. * level.bars[i + 2].clamp(0., 1.)),
-        Phase::Starting => [5.; 13],
-        _ => [2.; 13],
+        Phase::Starting => [6.; 13],
+        _ => [DOT_WIDTH; 13],
     }
 }
 
@@ -218,8 +220,9 @@ impl Render for Pill {
         } else {
             rgb(0x96969f).into()
         };
+        let bar_width = if active { BAR_WIDTH } else { DOT_WIDTH };
         for height in self.heights {
-            bars = bars.child(div().w(px(2.)).h(px(height)).rounded_full().bg(ink));
+            bars = bars.child(div().w(px(bar_width)).h(px(height)).rounded_full().bg(ink));
         }
         #[cfg(target_os = "linux")]
         let base = self.placement.draggable(base, window, _cx);
@@ -384,6 +387,8 @@ mod tests {
             targets(Phase::Processing, &level),
             targets(Phase::Idle, &Level::default())
         );
+        assert_eq!(targets(Phase::Idle, &Level::default()), [super::DOT_WIDTH; 13]);
+        assert_eq!(targets(Phase::Starting, &Level::default()), [6.; 13]);
     }
 
     #[test]
