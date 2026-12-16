@@ -11,8 +11,7 @@ import time
 import tomllib
 from pathlib import Path
 
-from build_package import ROOT, TARGETS
-from release_candidate import digest, package_names
+from release_candidate import ROOT, TARGETS, digest, package_names
 
 
 def update_verifier():

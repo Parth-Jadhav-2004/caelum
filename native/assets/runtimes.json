@@ -1,0 +1,67 @@
+{
+  "appimage-runtime": {
+    "bytes": 944632,
+    "sha256": "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46",
+    "url": "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64"
+  },
+  "appimage-tool": {
+    "bytes": 15133176,
+    "sha256": "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03",
+    "url": "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+  },
+  "linux-ctranslate2": {
+    "bytes": 28287472,
+    "sha256": "649808ad11c3c21b8fe6679b15a01960260c34f0e977d076222f0ec098dd2769",
+    "url": "https://files.pythonhosted.org/packages/f3/8c/7ad85332a24fb5c8a37f0cc308d5e663e6d49667069666c14bbe2a0844c3/ctranslate2-4.9.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+  },
+  "linux-cuda": {
+    "bytes": 1514676,
+    "sha256": "1f6ad42d4f530b24bfa35894ccf6b7209d2354f59101fd62ec4a6192a184ce99",
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cuda_cudart/linux-x86_64/cuda_cudart-linux-x86_64-12.9.79-archive.tar.xz"
+  },
+  "linux-openblas": {
+    "bytes": 16727283,
+    "sha256": "fbde6962867ee75b48b0ee29b2b9372ec5d617799dbaf38e82dc0596f2f7738a",
+    "url": "https://files.pythonhosted.org/packages/43/a3/c799c62e19c337e6d3770b08e475887fb30ce8477d3c09efca6b2f0228a6/numpy-2.5.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+  },
+  "linux-sherpa": {
+    "bytes": 11797675,
+    "sha256": "085a997fd0d12f1b0dcc98c72dfeed8127be31d88399fb28122c524cb4585698",
+    "url": "https://files.pythonhosted.org/packages/eb/49/72fc824414b42d3f0729f9b6ed7f43c1c506b085b0f927f6217ebcbe6c02/sherpa_onnx_core-2.0.4-py3-none-manylinux2014_x86_64.whl"
+  },
+  "linux-transcribe": {
+    "bytes": 22884839,
+    "sha256": "3e3bad2ba39de3ba6ebd3e9bee2a7a8bc50cf90e016394ba5be4d9703af90fbb",
+    "url": "https://files.pythonhosted.org/packages/dd/91/ef1aaf3a0c59aab00cee9c0c7fc86491684b0d2a8f290a9a9fb9b34eed43/transcribe_cpp_native-0.6.0-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+  },
+  "windows-ctranslate2": {
+    "bytes": 23106467,
+    "sha256": "a934e7de1423696b7e880e946688829eecee9281e511cc183ee1301a9e23b969",
+    "url": "https://files.pythonhosted.org/packages/03/e9/0d1f9fec50df4a8548663fd106a13a0220f95663d0bc811a4788e50145ed/ctranslate2-4.9.2-cp312-cp312-win_amd64.whl"
+  },
+  "windows-cuda": {
+    "bytes": 3521238,
+    "sha256": "179e9c43b0735ffe67207b3da556eb5a0c50f3047961882b7657d3b822d34ef8",
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cuda_cudart/windows-x86_64/cuda_cudart-windows-x86_64-12.9.79-archive.zip"
+  },
+  "windows-openblas": {
+    "bytes": 12573091,
+    "sha256": "a7b1b6353e36a7e50de2973a38d705c88ee93adcf120673cee7f45a4a3fa223a",
+    "url": "https://files.pythonhosted.org/packages/12/33/fefe62073dc8acfd0f2b9ed7c003af2f50aa61555e113e6db02b8f79f145/numpy-2.5.4-cp312-cp312-win_amd64.whl"
+  },
+  "windows-redist": {
+    "bytes": 3224191,
+    "sha256": "4aaf54db0bfc9435f7c3660e1a00237a4b556042bfeea64bde44c2e0194e6ee5",
+    "url": "https://download.visualstudio.microsoft.com/download/pr/45d3b8dd-bced-4b37-9974-142f748d710c/4aaf54db0bfc9435f7c3660e1a00237a4b556042bfeea64bde44c2e0194e6ee5/Microsoft.VC.14.44.17.14.CRT.Redist.X64.base.vsix"
+  },
+  "windows-sherpa": {
+    "bytes": 8720908,
+    "sha256": "895a0160132486804490370626028fc97eac9c2fa3fcf6284b838ebbe4d15050",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MT-Release-lib.tar.bz2"
+  },
+  "windows-transcribe": {
+    "bytes": 18283895,
+    "sha256": "962831b15077339d2b2fbf3a70d8ade163e67941577f5ffbee3797e5a7d20d4f",
+    "url": "https://files.pythonhosted.org/packages/c1/f5/ec28c26e2b922bf108620beff7526b222820f6ed9608ab3216de38f7cb8f/transcribe_cpp_native-0.6.0-py3-none-win_amd64.whl"
+  }
+}

@@ -1,26 +1,55 @@
+<div align="center">
+
 # Caelum
 
-Speak into a text field on Linux or Windows. Hold your shortcut, say a sentence, and release to insert it into your editor, browser, or terminal. Formatted lists preserve their layout in supported non-terminal editors; terminal pastes are flattened to a non-submitting line.
+**Dictate directly into your editor, browser, or terminal with a keyboard shortcut.**
 
-[![Stable release](https://img.shields.io/github/v/release/Parth-Jadhav-2004/caelum)](https://github.com/Parth-Jadhav-2004/caelum/releases/latest)
-[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Linux and Windows x64](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20x64-455a64)](docs/install.md)
-[![Download Caelum](https://img.shields.io/badge/download-desktop%20installer-26734d)](https://parth-jadhav-2004.github.io/caelum/#download)
+[![Stable release](https://img.shields.io/github/v/release/Parth-Jadhav-2004/caelum)](https://github.com/Parth-Jadhav-2004/caelum/releases/latest) [![Checks](https://github.com/Parth-Jadhav-2004/caelum/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/Parth-Jadhav-2004/caelum/actions/workflows/ci.yml) [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Download Caelum](https://parth-jadhav-2004.github.io/caelum/#download) · [Install and verify your package](docs/install.md) · [Try the interactive dictation demo](https://parth-jadhav-2004.github.io/caelum/#studio)
+Offline and online speech recognition for **Linux x86-64** and **Windows x64**.
 
-![Caelum’s History screen showing a sample sentence in the Linux desktop app](docs/media/history.png)
+</div>
+
+## Install
+
+[Download Caelum](https://parth-jadhav-2004.github.io/caelum/#download) and choose the Windows installer or the package for your Linux distribution. Before running it, compare its hash with the **Signed SHA-256** shown on the download page. [Verify and install your package](docs/install.md)
+
+Check for updates in **Settings → System**. To try dictation in your browser first, open the [interactive demo](https://parth-jadhav-2004.github.io/caelum/#studio).
+
+## First dictation
+
+Open Caelum from your app launcher, choose a speech mode, and follow setup to test your microphone and shortcut. Then click where you want to type, hold your shortcut, speak, and release. Keep the field focused until the words appear. In toggle mode, press the shortcut again to finish. [First dictation guide](docs/user-guide.md)
+
+- **Will lists keep their formatting?** Supported editors keep list layout. In recognized terminals, Caelum pastes a single line without submitting it.
+- **Where is the text if insertion fails?** Open **View transcript** on Home before recording again.
 
 ## Choose where speech is processed
 
-- **On this computer.** Download a speech model during setup, then dictate offline. You can add exact spelling corrections in Dictionary. Online fallback is opt-in.
-- **Online.** Your speech provider receives the recording and vocabulary hints. If you enable text refinement, your cleanup provider can also receive the transcript. Setup lets you review these choices and enter your own key.
-- **After dictation.** Caelum inserts the finished transcript at the caret in the original editor. If delivery fails, the transcript is available on Home. You can turn off local history in Settings.
+| Mode | Setup and data |
+| --- | --- |
+| **On this computer** | Download a speech model during setup. Local inference needs an AVX2-capable CPU and enough free memory for the model. Online fallback is opt-in. |
+| **Online** | Enter your provider key during setup. Your speech provider receives audio and vocabulary hints. With text refinement enabled, your cleanup provider can also receive the transcript. |
 
 ## See Dictionary in use
 
+If a dictation comes back as `sea lum`, use **Remember this correction** from Home or a History entry. Preview and save the replacement so future matches read `Caelum`. [Dictionary guide](docs/user-guide.md#teach-caelum-a-spelling)
+
 ![Adding a Dictionary replacement that changes “sea lum” to “Caelum”](docs/media/correction.gif)
 
-The screenshots and walkthrough use the released Linux app with a disposable profile and an example sentence. [First dictation and Dictionary guide](docs/user-guide.md)
+![Caelum’s History screen showing a sample sentence in the Linux desktop app](docs/media/history.png)
 
-[Privacy and retention](docs/privacy.md) · [Troubleshooting](docs/troubleshooting.md) · [Release notes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+The examples use the released Linux app with a disposable profile.
+
+## Privacy and history
+
+Caelum holds recordings in memory and saves final transcripts to an unencrypted local history database by default. Turn off **Save dictation history** in **Settings → Privacy & data** to stop saving new entries. Automatic pasting replaces the system clipboard. Exports are unencrypted, and both exports and clipboard copies can survive history deletion. [Privacy and retention](docs/privacy.md)
+
+## Contributing
+
+Try the [Rust and GPUI preview](docs/gpui-port.md) and review the [verification results](docs/gpui-validation.md) for package sizes, speech comparisons and desktop coverage.
+
+[Contribution guide](CONTRIBUTING.md) · [Troubleshooting](docs/troubleshooting.md) · [Release notes](CHANGELOG.md) · [Private security reporting](SECURITY.md)
+
+## License
+
+[MIT](LICENSE) © 2026 Caelum contributors

@@ -16,7 +16,7 @@ import win32gui
 import win32process
 
 from .desktop_services import SettingsBusy
-from .hud import ERRORS, LABELS, presentation
+from .hud import LABELS, PILL_WIDTH, presentation
 from .keyboard_text import can_type_text, terminal_paste_text
 
 endpoint = None
@@ -433,7 +433,7 @@ class HUD:
     def __init__(self, config):
         self.config = config
         self.message = {"state": "hidden"}
-        self.timer = None
+        self.font = None
         self.presses = 0
         self.message_pump = None
 
@@ -448,44 +448,45 @@ class HUD:
             rect = win32gui.GetClientRect(hwnd)
             win32gui.FillRect(dc, rect, brush)
             state = self.message["state"]
-            win32gui.SetBkMode(dc, win32con.TRANSPARENT)
-            win32gui.SetTextColor(dc, 0xFFFFFF if self.config.high_contrast else 0xEFEDED)
-            if state in ("recording", "listening"):
-                label = "×                       ✓"
-                for i, level in enumerate(self.message["history"][2:15]):
-                    half = 2 + int(10 * level)
-                    x = 40 + 5 * i
-                    win32gui.FillRect(dc, (x, 18-half, x+2, 18+half),
+            if presentation(state)["capture"]:
+                history = self.message["history"]
+                for i, level in enumerate(history):
+                    half = 2 + round(10 * level)
+                    x = (rect[2] - 2 - (len(history) - 1) * 5) // 2 + i * 5
+                    win32gui.FillRect(dc, (x, 18 - half, x + 2, 18 + half),
                                       win32gui.GetStockObject(win32con.WHITE_BRUSH))
-            elif state == "error" and self.message.get("error_code") == "clipboard":
-                label = "Retry to copy     ·     Cancel"
-            else:
-                label = ERRORS.get(self.message.get("error_code"), LABELS.get(state, state))
-            win32gui.DrawText(dc, label, -1, rect,
-                              win32con.DT_CENTER | win32con.DT_VCENTER | win32con.DT_SINGLELINE)
+            elif state in LABELS:
+                win32gui.SetBkMode(dc, win32con.TRANSPARENT)
+                win32gui.SetTextColor(dc, 0xFFFFFF if self.config.high_contrast else 0xEFEDED)
+                previous = win32gui.SelectObject(dc, self.font)
+                try:
+                    win32gui.DrawText(dc, LABELS[state], -1, rect,
+                                      win32con.DT_CENTER | win32con.DT_VCENTER | win32con.DT_SINGLELINE)
+                finally:
+                    win32gui.SelectObject(dc, previous)
         finally:
             win32gui.DeleteObject(brush)
             win32gui.EndPaint(hwnd, ps)
         return 0
 
-    def click(self, hwnd, msg, wp, lp):
-        actions = presentation(self.message["state"])["actions"]
-        if actions and endpoint:
-            right = (lp & 0xFFFF) >= win32gui.GetClientRect(hwnd)[2] // 2
-            asyncio.create_task(endpoint[1]({"action": actions[int(right)]}))
-        return 0
-
     async def start(self):
-        style = win32con.WS_EX_TOOLWINDOW | win32con.WS_EX_NOACTIVATE | win32con.WS_EX_TOPMOST
+        style = (win32con.WS_EX_TOOLWINDOW | win32con.WS_EX_NOACTIVATE | win32con.WS_EX_TOPMOST
+                 | win32con.WS_EX_LAYERED | win32con.WS_EX_TRANSPARENT)
         cls = win32gui.WNDCLASS()
         cls.lpszClassName = "CaelumRecordingPill"
         cls.hInstance = win32api.GetModuleHandle(None)
-        cls.lpfnWndProc = {win32con.WM_HOTKEY: self.hotkey, win32con.WM_PAINT: self.paint, win32con.WM_LBUTTONUP: self.click,
-                           win32con.WM_MOUSEACTIVATE: lambda *_: win32con.MA_NOACTIVATE}
+        cls.lpfnWndProc = {win32con.WM_HOTKEY: self.hotkey, win32con.WM_PAINT: self.paint}
         self.atom = win32gui.RegisterClass(cls)
         self.window = win32gui.CreateWindowEx(style, self.atom, "Caelum", win32con.WS_POPUP,
-                                              0, 0, 184, 36, 0, 0, cls.hInstance, None)
-        self.width = 0
+                                              0, 0, PILL_WIDTH, 36, 0, 0, cls.hInstance, None)
+        win32gui.SetLayeredWindowAttributes(self.window, 0, 255, win32con.LWA_ALPHA)
+        region = win32gui.CreateRoundRectRgn(0, 0, PILL_WIDTH + 1, 37, 36, 36)
+        win32gui.SetWindowRgn(self.window, region, False)
+        font = win32gui.LOGFONT()
+        font.lfFaceName = "Segoe UI"
+        font.lfHeight = -14
+        font.lfWeight = 500
+        self.font = win32gui.CreateFontIndirect(font)
         self.pump_messages()
 
     def pump_messages(self):
@@ -495,35 +496,23 @@ class HUD:
         self.message_pump = asyncio.get_running_loop().call_later(0.025, self.pump_messages)
 
     async def emit(self, message):
-        if self.timer:
-            self.timer.cancel()
-        state = message["state"]
         self.message = message
-        if state == "hidden":
+        if not presentation(message["state"])["visible"]:
             win32gui.ShowWindow(self.window, win32con.SW_HIDE)
             return
-        layout = presentation(state)
-        width = layout["width"]
-        if width != self.width:
-            ctypes.windll.gdi32.CreateRoundRectRgn.restype = wintypes.HANDLE
-            region = ctypes.windll.gdi32.CreateRoundRectRgn(0, 0, width+1, 37, 36, 36)
-            ctypes.windll.user32.SetWindowRgn(wintypes.HWND(self.window), wintypes.HANDLE(region), True)
-            self.width = width
         monitor = win32api.MonitorFromWindow(win32gui.GetForegroundWindow(), win32con.MONITOR_DEFAULTTONEAREST)
         left, _, right, bottom = win32api.GetMonitorInfo(monitor)["Work"]
-        win32gui.SetWindowPos(self.window, win32con.HWND_TOPMOST, (left + right - width) // 2,
-                              bottom - 60, width, 36, win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW)
+        win32gui.SetWindowPos(self.window, win32con.HWND_TOPMOST, (left + right - PILL_WIDTH) // 2,
+                              bottom - 60, PILL_WIDTH, 36, win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW)
         win32gui.InvalidateRect(self.window, None, False)
-        if layout["dwell"] is not None:
-            self.timer = asyncio.get_running_loop().call_later(
-                layout["dwell"], win32gui.ShowWindow, self.window, win32con.SW_HIDE)
+        win32gui.UpdateWindow(self.window)
 
     async def close(self):
         if self.message_pump:
             self.message_pump.cancel()
-        if getattr(self, "timer", None):
-            self.timer.cancel()
         if getattr(self, "window", None):
             win32gui.DestroyWindow(self.window)
+        if self.font:
+            win32gui.DeleteObject(self.font)
         if getattr(self, "atom", None):
             win32gui.UnregisterClass(self.atom, win32api.GetModuleHandle(None))

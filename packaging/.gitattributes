@@ -1,0 +1,2 @@
+# The Linux desktop entry validator rejects CRLF even in cross-built archives.
+io.caelum.Dictation.desktop text eol=lf

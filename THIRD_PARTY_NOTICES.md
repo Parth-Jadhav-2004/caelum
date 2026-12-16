@@ -15,6 +15,34 @@ from `@fontsource-variable/inter` 5.3.0 for headings and body text. The OFL
 permits embedding and redistribution with the copyright notice and license;
 both are published alongside the font in [`website/fonts/OFL.txt`](website/fonts/OFL.txt).
 
+## GPUI desktop
+
+The native executable embeds a subset of Inter 4.001 from Google Fonts.
+[Font provenance and reproduction](native/assets/README.md) describe the
+upright variable face and the retained script coverage. Linux bundles Noto Sans
+Regular as a fallback, copyright 2012 Google Inc., under the
+[SIL Open Font License 1.1](native/assets/NotoSans-OFL-1.1.txt). Its complete
+notice ships in `licenses/NotoSans-OFL-1.1.txt`.
+
+The native distribution contains GPUI and Rust dependencies, Lucide icons
+from gpui-kit-assets, the Silero speech detector and the CPU speech runtimes.
+The package includes `licenses/dependencies.json` with the resolved Cargo
+versions and license text identifiers, `licenses/rust.txt` with the matching
+texts, `licenses/speech.txt` with bundled runtime notices and
+`licenses/Silero-LICENSE.txt`. The native Whisper adapter uses CTranslate2
+directly. Optional device libraries and recognizer weights are separate downloads.
+
+The packaged Whisper feature extractor loads the [OpenBLAS](https://github.com/OpenMathLib/OpenBLAS)
+ILP64 library distributed with NumPy 2.5.4. Its OpenBLAS, LAPACK and GCC runtime
+notices are included in `licenses/speech.txt` from the original archives.
+The Linux build also ships `libgfortran` under GPLv3 with the GCC Runtime
+Library Exception and `libquadmath` under LGPL-2.1-or-later. Their license
+texts and the exception accompany the package. See the upstream
+[libgfortran](https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libgfortran) and
+[libquadmath](https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libquadmath) sources.
+The [archive manifest](native/assets/runtimes.json) and [library digests](native/src/blas.rs)
+identify the exact builds.
+
 ## Website type and icons
 
 The website redistributes Newsreader under the [SIL Open Font License](website/fonts/Newsreader-LICENSE.txt) and the GitHub mark from Octicons under its [MIT license](website/media/octicons-LICENSE.txt). Both notices ship beside the respective assets.

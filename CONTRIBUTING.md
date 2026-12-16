@@ -4,12 +4,8 @@ Branch from `dev` and target changes at `dev`, including website, documentation 
 
 Stable is GitHub Latest (`vX.Y.Z`). Testing releases use `vX.Y.Z-rc.N`. Ordinary builds stay in Actions. Include user-visible changes in the next version’s CHANGELOG section.
 
-Use the pinned Node/Rust toolchains, locked npm/Python/Cargo dependencies, and the
-commands in the [desktop development reference](docs/desktop-reference.md#development) and [release procedure](docs/releasing.md).
-Run relevant tests before opening a change. For IPC changes, regenerate both
-contracts and add a failure-path test; see [docs/ipc.md](docs/ipc.md).
+Use the pinned Rust toolchain in `native/` for the [GPUI desktop](docs/gpui-port.md). Keep UI, capture, providers and history in Rust. Use the Python reference engine for paired replay when changing speech behavior. Follow the [development instructions](docs/desktop-reference.md#development) and [release procedure](docs/releasing.md).
 
-Keep capture/provider/history logic in Python and UI components in React/shadcn.
 Use semantic theme tokens, real recording state, accessible labels, keyboard
 controls, and reduced motion. Use one short CHANGELOG bullet per user-visible outcome. Group related fixes and put test evidence in the PR or release qualification issue.
 Do not add fabricated waveform activity, transcript telemetry, or credentials

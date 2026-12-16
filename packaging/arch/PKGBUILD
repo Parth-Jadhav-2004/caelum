@@ -1,23 +1,23 @@
-# Build from the checked-out release tree; dependency payload is locked in uv.lock.
+# Build from the checked-out release tree; the GPUI dependencies are pinned in native/Cargo.lock.
 pkgname=caelum
 pkgver=0.5.9
 pkgrel=1
-_commit=cb9a9553236d362fca46d430bef90b26aaacfec9
-pkgdesc='Linux dictation with Tauri and local transcript history'
+_commit=689ed4b6edfb59e611c0f5eb0260781fe52f5a29
+pkgdesc='Linux dictation with GPUI and local transcript history'
 arch=('x86_64')
 url='https://github.com/Parth-Jadhav-2004/caelum'
 license=('MIT')
-depends=('python>=3.14' 'python<3.15' 'webkit2gtk-4.1' 'libappindicator-gtk3' 'portaudio' 'libpulse' 'libnotify' 'libsecret' 'wl-clipboard' 'xclip' 'xdotool' 'xorg-xprop' 'glib2' 'systemd' 'openssl' 'polkit' 'python-gobject' 'python-cairo' 'gtk4')
-makedepends=('git' 'rust' 'nodejs' 'npm' 'uv' 'zstd')
-optdepends=('gtk4-layer-shell: native Hyprland recording overlay')
+depends=('glibc' 'gcc-libs' 'alsa-lib' 'libpulse' 'libxcb' 'libxkbcommon-x11' 'wayland' 'vulkan-icd-loader' 'libglvnd' 'libnotify' 'libsecret' 'wl-clipboard' 'xclip' 'xdotool' 'systemd' 'polkit' 'xdg-utils' 'ca-certificates')
+makedepends=('git' 'rustup' 'zstd' 'cmake' 'ninja' 'patchelf' 'fontconfig' 'pkgconf')
 # VCS sources cannot be checksummed by makepkg; the full reviewed commit binds the source identity.
 source=("git+$url.git#commit=$_commit")
 sha256sums=('SKIP')
 build() {
   cd "$srcdir/$pkgname"
-  python scripts/build_package.py arch
+  cd native
+  cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --distribution=arch
 }
 package() {
   cd "$srcdir/$pkgname"
-  bsdtar --exclude=.PKGINFO -xf "dist/caelum-$pkgver-1-x86_64.pkg.tar.zst" -C "$pkgdir"
+  bsdtar --exclude=.PKGINFO -xf "dist/native/caelum-$pkgver-1-x86_64.pkg.tar.zst" -C "$pkgdir"
 }

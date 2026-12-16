@@ -86,7 +86,7 @@ def test_dual_signing_preserves_legacy_clients_and_allows_new_key_only_policy(
     monkeypatch.setattr(signer, "ROOT", source)
     assets = root / "assets"
     assets.mkdir()
-    for target, (kind, _) in signer.TARGETS.items():
+    for target, kind in signer.TARGETS.items():
         name = {
             "deb": f"caelum_0.9.0-1_{target}_amd64.deb",
             "arch": "caelum-0.9.0-1-x86_64.pkg.tar.zst",

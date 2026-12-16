@@ -4,100 +4,25 @@ For downloads and first dictation, see the [project README](../README.md). Run s
 
 ## Development
 
-To try the native app on a clean checkout with a fresh profile, follow [Try dev on Linux](try-dev.md).
-
-Requires Node 24+, the repository's pinned Rust toolchain, uv, Python 3.11–3.14, PortAudio, WebKitGTK 4.1,
-a C/C++ toolchain, pkg-config, and libayatana-appindicator/libappindicator.
+Build from `native/` using its pinned Rust toolchain. See [prerequisites, platform setup and isolated replay](gpui-port.md).
 
 ```sh
-uv sync --locked --extra dev --extra local --python /usr/bin/python3
-npm ci
-npm run tauri dev
+cd native
+cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --check
+cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --test
 ```
-
-For the optional native Hyprland overlay, use the distro Python with its GI/Cairo
-modules available (`uv venv --system-site-packages --python /usr/bin/python3
---allow-existing`) and install GTK4 and gtk4-layer-shell. The main window does
-not import PyGObject. Tauri's Linux WebView uses GTK3/WebKitGTK internally.
-
-The first run opens Speech → Microphone → Shortcut → Practice. Choose **On this
-computer** for downloaded models or **Online** for an API provider. Downloads
-continue during setup and while the window is hidden to the tray. The mic test
-is local. Only Online practice requires upload consent; local practice never
-falls back to an upload. Keys use Secret Service when available, otherwise
-an owner-only file with an explicit unencrypted-storage disclosure.
-
-```sh
-npm run check                       # ESLint, React tests, strict TS, Vite build
-uv run ruff check python tests scripts
-uv run pytest -q
-uv run python scripts/generate-contracts.py
-cargo check --manifest-path src-tauri/Cargo.toml
-npm run tauri build -- --no-bundle   # native executable, packaging step below
-```
-
-`npm run dev` serves only the frontend; IPC requires `tauri dev`. The standalone
-web page is not a simulated transcription service.
 
 ## Architecture
 
-- `src/features`: dashboard, retained-history statistics/calendar, searchable
-  transcripts, settings/advanced providers, and consented onboarding.
-- `src/components/ui`: shadcn components retrieved using the shadcn CLI.
-- `src/lib`: typed IPC and generated Python configuration types.
-- `src/hooks`, `src/stores`: native event subscription and Zustand navigation/status.
-- `src-tauri`: single-instance window, tray, capability policy, command transport,
-  bounded request timeouts, process supervision, and orderly shutdown.
-- `python/caelum`: existing PortAudio/NumPy audio, HTTPX/asyncio providers,
-  conservative cleanup/chunking, SQLite, TOML, key storage, MPRIS, D-Bus,
-  Hyprland and portal shortcuts. `sidecar.py` adapts these services over JSON lines.
-
-The existing UID-checked daemon socket remains compatible with `caelum control`.
-Native shortcuts retain target-addressed paste, Escape cancellation, lock/suspend
-safety, MPRIS pause/resume, and retryable audio held only in bounded memory.
-Portable desktops retain portal shortcuts where available, Record/Finish, explicit
-copy, and desktop notifications. Closing the main window keeps it alive only when
-a tray watcher is available. Choosing **Quit Caelum** stops the service immediately
-after pending settings saves finish and discards any active or retryable recording.
-
-Data paths and formats are preserved: `$XDG_CONFIG_HOME/caelum/config.toml`,
-credentials/setup metadata alongside it, and
-`$XDG_DATA_HOME/caelum/history.sqlite3`. Defaults fall back to standard XDG paths.
-No SQL schema migration or credential copying is performed.
+The [GPUI desktop](architecture.md) owns the window, tray and speech session. Keep user settings and history separate from build output. Pass `--profile` with a temporary directory for every test.
 
 ## Distribution packages
 
-Build **inside the target distribution**, with its system Python and native build
-libraries. The native package builder vendors the hashed `uv.lock` Python wheels
-under `/opt/caelum/lib`; end users do not run pip or create a virtual environment.
-System Python, audio libraries, WebKitGTK, and native helpers are declared package
-dependencies. GTK4/GI/Cairo are needed only for the isolated native overlay.
-
-```sh
-python3 scripts/build_package.py ubuntu-24.04
-python3 scripts/build_package.py ubuntu-26.04
-python3 scripts/build_package.py debian-12
-python3 scripts/build_package.py fedora-43
-python3 scripts/build_package.py arch
-```
-
-Outputs go to `dist/`: `.deb`, `.rpm`, or `.pkg.tar.zst`. Install using `apt install
-./…deb`, `dnf install ./…rpm`, or `pacman -U …pkg.tar.zst`. The Arch PKGBUILD
-in `packaging/arch` invokes the same builder; it checks out the full reviewed release commit rather than a mutable Git tag. GitHub Actions builds, installs, and smoke-tests each target
-package before publishing signed update metadata. Release signing still requires
-the existing Ed25519 signing secret; no signing key is included in this repository.
-
-Direct `tauri build` bundles are development artifacts: use the native package
-builder for the complete vendored Python payload and distro dependency metadata.
+The packager writes to `dist/native/`. On Linux append `--distribution=TARGET` after `--test` on the [matching distribution](gpui-port.md). On Windows install NSIS and run from an x64 MSVC developer shell.
 
 ## Platform limits and acceptance
 
-Tauri cannot place ordinary windows reliably on Wayland or provide the original
-click-through layer-shell contract. `python/caelum/hud.py` is intentionally retained
-as a separate GTK4 layer-shell helper; it is the only GTK4 UI. It never becomes a
-competing main window. GNOME and other compositors without layer-shell use portable
-notifications rather than a falsely equivalent overlay. Native Hyprland integration
-requires the existing Lua-capable compositor API. Portable Linux uses accessibility insertion where the field supports it, and keeps undelivered text available on Home.
+The recording pill uses layer shell on Hyprland and an overlay on X11 and Windows. Other Wayland sessions use notifications. Undelivered text stays available on Home.
 
 Read [architecture](architecture.md),
 [Linux prerequisites](linux.md), and [acceptance checks](acceptance.md).
@@ -111,18 +36,9 @@ Choose light, dark or system mode in **Settings → Appearance**. Caelum maps le
 
 ## Reliability and release workflow
 
-Requests and responses use [shared runtime contracts](ipc.md), bounded
-transport deadlines and explicit error states. Recording/transcription operations
-are never automatically replayed after a transport failure.
-
 Pull requests run checks. Candidate builds stay in GitHub Actions until a maintainer selects one for Testing. Stable promotion verifies the same package bytes and signs the update metadata in the release environment. [Release procedure](releasing.md)
 
-Caelum is [MIT licensed](../LICENSE). Packages include third-party license texts,
-metadata, and corresponding MPL-2.0 crate sources under
-`/usr/share/licenses/caelum/third-party/`. Python 3.11–3.14 is currently supported;
-3.15 removes an API used by the retained D-Bus dependency, so metadata prevents
-installation on that interpreter until the dependency is updated. Development
-uses `.python-version` (3.14); native packages use their target system Python.
+Caelum is [MIT licensed](../LICENSE). The packager collects native dependency licenses and notices.
 
 ## Dictionary and automatic formatting
 
@@ -178,7 +94,7 @@ values, and never start without your action.
 Local dictations do not upload audio or refinement text. Fallback is **off by
 default**. “Use Online instead” explicitly authorizes uploading a dictation only
 if a local model is missing or cannot load. Unclear speech is never uploaded. “When you’re offline” can opt into a downloaded model
-when Online fails with a connection, timeout, or quota error. The HUD and history
+when Online fails with a connection, timeout, or quota error. Home and history
 record the engine actually used. Update checks remain controlled separately.
 
 Existing configs without an engine remain Online. The old `cloud` spelling
@@ -245,31 +161,8 @@ Old receipts receive a one-time verification to populate the cache.
 Local inference is serialized; cancellation discards its result, though an
 in-progress native decode must finish before the worker can unload.
 
-### Optional Whisper component
+### Whisper
 
-For Python installations:
-
-```sh
-pip install 'caelum-dictation[local,whisper]'
-```
-
-For native packages, install into a user-owned, ABI-specific component folder
-with the **same Python interpreter** that runs Caelum (no system pip changes):
-
-```sh
-component_dir="${XDG_DATA_HOME:-$HOME/.local/share}/caelum/components/$(python3 -c 'import sys; print(f"python{sys.version_info.major}.{sys.version_info.minor}")')"
-uv pip install --python /usr/bin/python3 --target "$component_dir" 'faster-whisper>=1.2,<2'
-```
-
-Restart Caelum, then download Any language. Component folders are appended after
-packaged dependencies; `.pth` files are not executed. Remove/reinstall the folder
-for a new Python minor version. Whisper uses CTranslate2's CUDA support, not the
-sherpa component. In Auto, a failed CUDA decode retries on CPU.
-
-The experimental `build_package.py appimage` target is separate from the candidate workflow’s Ubuntu-based `scripts/build-appimage.sh`. The experimental target requires
-linuxdeploy, its GTK plugin, and appimagetool. It targets **system Python 3.14**;
-GTK4/GI and desktop helpers are host prerequisites for the optional native HUD.
-It is not yet part of signed automated promotion. Clean-VM qualification and
-package-size comparisons remain mandatory before release.
+The native runtime includes the decoder. Download the desired model in Settings before using it offline.
 
 Use the [benchmark procedure](benchmarks.md) for model measurements and the [desktop acceptance checklist](acceptance.md) for release testing.

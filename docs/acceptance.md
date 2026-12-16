@@ -1,31 +1,33 @@
-# Tauri refactor acceptance
+# GPUI desktop acceptance
 
 Passing automated tests and compiling the app do not certify physical desktop
 behavior. Check the items below on the release host before publishing.
 
+## Native replacement
+
+Use [the GPUI build and fixture instructions](gpui-port.md) for the replacement executable. The following checks also apply when replacing the desktop shell and speech engine.
+
+- Test with two disposable profiles. Verify settings, setup progress, credentials, model receipts and history through an upgrade and a rollback. Check that launching either profile does not affect the other. Enter two spelling rules for different capitalizations of the same phrase. Check that the first wins before and after updating it, removing a neighboring rule and reopening the profile in each app.
+- Compare the screens, tasks, focus sequences, dialogs and themes. Small changes in spacing and font rendering are acceptable. At 480 px and with the 768 px sidebar, confirm the entire retry instruction, both actions, the recovery text and the export warning remain readable. Resize with Settings open and use the shortcuts and drop-downs without controls covering labels. Tab and Shift+Tab through long lists and Settings groups. Check the focused control and the menu it opens are visible, including after Escape returns focus to a row. Scroll away deliberately and check that the view stays where you left it until the next keyboard move. On Windows, Hyprland and X11, drag the idle and recording pill across the work area, including rapid moves and releases outside the original bounds. Confirm the editor keeps keyboard focus, clicks outside the pill reach the underlying app, all 13 bars respond during capture and the idle dots return afterward. Hide and restore the pill in Settings > Appearance and verify the switch survives a restart.
+- Corrupt only disposable copies of settings and history. Compare backup bytes, retry with a repaired file and verify the path at minimum width. Check storage errors on Home, History and Insights. Retry after repair, including an out-of-order response. Lock and unlock the settings file during auto-save. Verify the error details clear after saving succeeds.
+- In setup, open the saved-key confirmation on top of the provider sheet. Tab from Cancel to Remove key and use Escape. Check focus returns to the original button, then to the sheet opener. Check a private model copy before and after changing a byte. Restore the file, recheck, and verify the warning clears. Cancel a removal and check the name and size.
+- Pause a setup download, restart and confirm the chosen model is remembered without new network activity. Cancel and verify the pending choice clears. Check a corrupted copy of a model, restore it and verify again. On a missing-model error, choose a working local model and retry the same recording. Changing provider must never silently send retained local audio online.
+- On each desktop, check the status, shortcut, tray icon and five commands while idle, busy, paused, stopped and awaiting retry. Confirm Start uses the original input or retains the result. Test a microphone sample while stopped and verify the service stays stopped. Check a short tap, silence, cancellation during loading and an utterance longer than the idle timeout. Start with a cold model, repeat while warm, then wait for eviction and repeat. Compare the full transcripts and release times. Verify a changed timeout, a different model or device, a retry and retention of undelivered text after eviction. Try the signed update flow only in a disposable installation. Reject a changed package and refuse to quit for an update if audio remains pending.
+- Run the offline paired comparison for each model. Review every changed utterance in raw and formatted output, especially first and last words, repeated phrases, negations, numbers, names, list boundaries and dictionary scope. Check labels and per-clip regressions separately from the aggregate. Repeat disputed clips under identical settings, keeping earlier results.
+- Exercise the installed app with a real microphone and consenting test providers before release. Check direct 16 kHz mono PCM, stereo and native-rate fallback, headset changes, interrupted capture, long pauses, the time limit, partial online failures and retry. Verify no audio reaches a provider during local-only tests.
+- Measure time to a visible frame, idle resource use, release-to-result latency and installed bytes on a clean host. Verify each supported installer, signature, update, login shortcut, uninstall and return to the previous build. Keep installed code and required libraries below 400,000,000 bytes before adding optional models or accelerators.
+
 ## Automated checks
 
 ```sh
-npm ci
-npm run check
-uv sync --locked --extra dev --python /usr/bin/python3
+node --test website/release-check.mjs
+uv sync --locked --extra dev
 uv run ruff check python tests scripts
 uv run pytest -q
-uv run python scripts/generate-contracts.py
 bash scripts/check-workflows.sh
-cargo test --locked --manifest-path src-tauri/Cargo.toml
-cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
-npm run tauri build -- --no-bundle
+cd native
+cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --check
 ```
-
-The Python suite covers capture bounds, real WAV contracts, provider errors and
-cleanup fallback, chunk seams, session cancellation/retry, media controls,
-configuration/credential storage, history retention/export/lifetime totals,
-settings reload rollback, signed updates, sidecar protocol/EOF/process termination,
-consent gates, and failed-save preservation. React tests exercise recording,
-retry protection, device preference preservation, waveform data, shortcut capture,
-and destructive-history confirmation. The retired GTK main-window tests were
-removed with their widgets; four real Hyprland tests remain opt-in.
 
 ## Release-host checks (not established by mocks)
 
@@ -61,18 +63,11 @@ use real provider credentials or microphone capture.
 
 ## Package smoke tests
 
-Use a disposable profile for package smoke tests. The release workflow attaches per-distribution screenshots and build evidence. Historical results belong with their release or candidate run. The [0.4.1 qualification record](https://github.com/Parth-Jadhav-2004/caelum/blob/v0.4.1-rc.1/docs/qualification-0.4.1.md) documents the scope of that release.
-
-```sh
-/usr/bin/python3 scripts/smoke_package.py /tmp/extracted-package
-python3 scripts/smoke_desktop.py /tmp/extracted-package --screenshot /tmp/caelum-setup.png
-python3 scripts/smoke_desktop.py /tmp/extracted-package --completed-setup --screenshot /tmp/caelum-home.png
-```
+Run [the offline Linux smoke test](gpui-port.md) against each installed package with isolated profiles, including a minimal system without fonts. Test Windows installation and removal in a disposable session.
 
 ## Candidate promotion
 
-Follow [releasing.md](releasing.md). Package checks include a native WebKit/Xvfb
-launch that waits for real React/bootstrap readiness, plus per-target provenance.
+Follow [releasing.md](releasing.md). Linux candidate checks install each package and run the catalog and synthetic meter under an isolated profile. Windows checks exercise the portable installer and catalog.
 The automated gate does not replace the physical/session checklist above. Record
 the candidate run/SHA and manual results before attesting qualification in the
 promotion workflow. Published tags/assets cannot be replaced by that workflow.
