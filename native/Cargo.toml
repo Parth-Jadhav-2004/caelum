@@ -37,7 +37,7 @@ chrono = { version = "0.4", features = ["serde"] }
 cpal = "0.16"
 ed25519-dalek = { version = "2", features = ["pem"] }
 fs2 = "0.4"
-fancy-regex = "0.17"
+fancy-regex = "0.21"
 gpui = { version = "=0.3.0", optional = true }
 gpui-base = { version = "=1.0.0", default-features = false, optional = true }
 gpui-component = { version = "=1.0.0", optional = true }
@@ -48,7 +48,7 @@ indexmap = { version = "2", features = ["serde"] }
 ct2rs-sys = { version = "=0.12.0", default-features = false, features = ["cuda-small-binary"], optional = true }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"], optional = true }
 rustfft = { version = "6", optional = true }
-tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"], optional = true }
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"], optional = true }
 transcribe-cpp = { version = "=0.6.0", default-features = false, optional = true }
 raw-window-handle = { version = "0.6", optional = true }
 regex = "1"
@@ -81,7 +81,7 @@ ashpd = { version = "0.13", default-features = false, features = ["async-io", "g
 ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"], optional = true }
 smol = "2"
 zbus = { version = "5", optional = true }
-x11rb = { version = "0.13", features = ["shape"], optional = true }
+x11rb = { version = "0.14", features = ["shape"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
