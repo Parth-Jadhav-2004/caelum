@@ -228,6 +228,7 @@ struct Workspace {
     kind: Kind,
     level: Level,
     pill: Option<Entity<Pill>>,
+    pill_enabled: bool,
     shortcut: Result<(), String>,
     shortcut_label: Option<String>,
     testing: bool,
@@ -293,6 +294,7 @@ impl Workspace {
             history_menu_focus: cx.focus_handle().tab_stop(true),
             history_delete_focus: cx.focus_handle().tab_stop(true),
             overlay: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            pill_enabled: pill::enabled(&profile).unwrap_or(true),
             profile,
             progress,
             p,
@@ -386,6 +388,7 @@ impl Workspace {
         );
         view.apply_theme(window, cx);
         view.refresh(window, cx);
+        view.sync_pill(cx);
         view.sync_tray();
         cx.observe_self(|view, _| view.sync_tray()).detach();
         view.refresh_devices(window, cx);

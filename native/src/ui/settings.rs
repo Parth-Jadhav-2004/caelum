@@ -406,8 +406,26 @@ impl Workspace {
                     self.draft.app.high_contrast,
                     Cmd::Toggle("contrast"),
                 ),
-                true,
+                !self.native_shortcut(),
             ))
+            .when(self.native_shortcut(), |d| {
+                d.child(self.setting(
+                    "Recording pill",
+                    if cfg!(windows) {
+                        "Keep the meter on screen. Drag it to move it."
+                    } else {
+                        "Keep the meter on screen."
+                    },
+                    toggle(
+                        p,
+                        cx,
+                        "Recording pill",
+                        self.pill_enabled,
+                        Cmd::Toggle("pill"),
+                    ),
+                    true,
+                ))
+            })
     }
     pub(super) fn labeled(&self, id: &'static str, label: &'static str) -> Div {
         vstack()

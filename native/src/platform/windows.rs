@@ -748,15 +748,91 @@ pub fn visibility(window: &gpui::Window, show: bool) -> bool {
         false
     }
 }
+// GPUI normally activates a window on mouse down. Handle the drag here so
+// the editor keeps keyboard focus and remains the dictation target.
+#[cfg(feature = "desktop")]
+unsafe extern "system" fn pill_input(
+    h: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    id: usize,
+    offset: usize,
+) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
+            WM_NCHITTEST => return HTCLIENT as LRESULT,
+            WM_SETCURSOR => {
+                SetCursor(LoadCursorW(null_mut(), IDC_SIZEALL));
+                return 1;
+            }
+            WM_LBUTTONDOWN => {
+                // Store the grab point in client pixels on this window.
+                SetWindowSubclass(h, Some(pill_input), id, lp as usize);
+                SetCapture(h);
+                return 0;
+            }
+            WM_MOUSEMOVE if GetCapture() == h => {
+                let mut rect = RECT::default();
+                if GetWindowRect(h, &mut rect) != 0 {
+                    let dx = lp as i16 as i32 - offset as i16 as i32;
+                    let dy = (lp >> 16) as i16 as i32 - (offset >> 16) as i16 as i32;
+                    use windows_sys::Win32::Graphics::Gdi::*;
+                    let pointer = POINT {
+                        x: rect.left + lp as i16 as i32,
+                        y: rect.top + (lp >> 16) as i16 as i32,
+                    };
+                    let monitor = MonitorFromPoint(pointer, MONITOR_DEFAULTTONEAREST);
+                    let mut info = MONITORINFO {
+                        cbSize: size_of::<MONITORINFO>() as u32,
+                        ..Default::default()
+                    };
+                    if GetMonitorInfoW(monitor, &mut info) == 0 {
+                        return 0;
+                    }
+                    let area = info.rcWork;
+                    let right = area.right - (rect.right - rect.left);
+                    let bottom = area.bottom - (rect.bottom - rect.top);
+                    SetWindowPos(
+                        h,
+                        null_mut(),
+                        (rect.left + dx).clamp(area.left, right.max(area.left)),
+                        (rect.top + dy).clamp(area.top, bottom.max(area.top)),
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+                return 0;
+            }
+            WM_LBUTTONUP | WM_CANCELMODE if GetCapture() == h => {
+                ReleaseCapture();
+                return 0;
+            }
+            WM_NCDESTROY => {
+                RemoveWindowSubclass(h, Some(pill_input), id);
+            }
+            _ => {}
+        }
+        DefSubclassProc(h, msg, wp, lp)
+    }
+}
+
 #[cfg(feature = "desktop")]
 pub fn pill(window: &mut gpui::Window, width: f32) {
     use windows_sys::Win32::{Graphics::Gdi::*, UI::HiDpi::GetDpiForWindow};
     let Some(h) = hwnd(window) else { return };
     unsafe {
         let flags = GetWindowLongW(h, GWL_EXSTYLE) as u32;
-        let style = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_LAYERED;
-        if flags & style != style {
-            SetWindowLongW(h, GWL_EXSTYLE, ((flags | style) & !WS_EX_APPWINDOW) as i32);
+        let style = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED;
+        SetWindowSubclass(h, Some(pill_input), 1, 0);
+        if flags & style != style || flags & WS_EX_TRANSPARENT != 0 {
+            SetWindowLongW(
+                h,
+                GWL_EXSTYLE,
+                ((flags | style) & !(WS_EX_APPWINDOW | WS_EX_TRANSPARENT)) as i32,
+            );
             SetWindowLongW(h, GWL_STYLE, (WS_POPUP | WS_VISIBLE) as i32);
             SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA);
         }

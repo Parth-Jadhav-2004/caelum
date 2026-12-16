@@ -299,6 +299,16 @@ impl Workspace {
         Ok(())
     }
     fn toggle(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+        if key == "pill" {
+            let enabled = !self.pill_enabled;
+            crate::profile::write_private(
+                &self.profile.config.join("recording-pill.json"),
+                &serde_json::to_vec(&enabled)?,
+            )?;
+            self.pill_enabled = enabled;
+            self.sync_pill(cx);
+            return Ok(());
+        }
         if key == "online-consent" {
             self.online_consent = !self.online_consent;
             return Ok(());
@@ -334,6 +344,7 @@ impl Workspace {
         next.finish(&self.cfg, skip)?;
         self.profile.save_progress(&next, &self.cfg)?;
         self.progress = next;
+        self.sync_pill(cx);
         self.put("practice", "", w, cx);
         self.control.send(CaptureAction::ArmPractice(None));
         self.control.send(CaptureAction::Configure {
@@ -351,6 +362,8 @@ impl Workspace {
         self.reset_updates();
         self.key_info();
         self.invalid = None;
+        self.pill_enabled = pill::enabled(&self.profile)?;
+        self.sync_pill(cx);
         self.notice = None;
         self.restore_pending_model();
         self.refresh_models(w, cx);
