@@ -13,6 +13,8 @@ pub(super) struct Pill {
     frame: Instant,
     window: Option<AnyWindowHandle>,
     closed: bool,
+    #[cfg(target_os = "linux")]
+    placement: Placement,
 }
 
 pub(super) fn enabled(profile: &Profile) -> Result<bool> {
@@ -62,8 +64,130 @@ fn options(cx: &mut App) -> WindowOptions {
     opts
 }
 
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct Placement {
+    x11: Option<platform::X11Pill>,
+    origin: Option<Point<Pixels>>,
+    grab: Option<Point<Pixels>>,
+    input_dirty: bool,
+}
+
+#[cfg(target_os = "linux")]
+impl Placement {
+    fn clamp(position: Option<Point<Pixels>>, viewport: Size<Pixels>) -> Point<Pixels> {
+        let right = (viewport.width - px(WIDTH)).max(px(0.));
+        let bottom = (viewport.height - px(HEIGHT)).max(px(0.));
+        let p = position.unwrap_or(point(right / 2., bottom - px(24.)));
+        point(
+            p.x.clamp(px(0.), right).round(),
+            p.y.clamp(px(0.), bottom).round(),
+        )
+    }
+
+    fn draggable(
+        &mut self,
+        base: Stateful<Div>,
+        window: &mut Window,
+        cx: &mut Context<Pill>,
+    ) -> Stateful<Div> {
+        let mut origin = Point::default();
+        if self.x11.is_none() {
+            let viewport = window.viewport_size();
+            // The first layer configure replaces a temporary 1x1 drawable.
+            if viewport.width >= px(WIDTH) && viewport.height >= px(HEIGHT) {
+                origin = Self::clamp(self.origin, viewport);
+                if self.input_dirty || self.origin != Some(origin) {
+                    self.input_dirty = false;
+                    self.origin = Some(origin);
+                    let region = std::array::from_fn::<_, 36, _>(|y| {
+                        let r = HEIGHT / 2.;
+                        let dy = y as f32 + 0.5 - r;
+                        let inset = (r - (r * r - dy * dy).sqrt()).round();
+                        Bounds::new(
+                            origin + point(px(inset), px(y as f32)),
+                            size(px(WIDTH - 2. * inset), px(1.)),
+                        )
+                    });
+                    window.set_input_region(Some(&region));
+                }
+            }
+        }
+        let entity = cx.weak_entity();
+        base.absolute()
+            .left(origin.x)
+            .top(origin.y)
+            .cursor(if self.grab.is_some() {
+                CursorStyle::ClosedHand
+            } else {
+                CursorStyle::OpenHand
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |pill, event: &MouseDownEvent, _, cx| {
+                    pill.placement.grab = Some(event.position - origin);
+                    cx.notify();
+                }),
+            )
+            // The implicit compositor grab keeps sending motion outside the pill.
+            // Use window listeners so a fast move can't outrun the hitbox.
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |_, _, window, _| {
+                        let moving = entity.clone();
+                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                            if phase.bubble() {
+                                let _ = moving.update(cx, |pill, cx| {
+                                    pill.move_pill(event.position, event.dragging(), window, cx);
+                                });
+                            }
+                        });
+                        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                            if phase.bubble() && event.button == MouseButton::Left {
+                                let _ = entity.update(cx, |pill, cx| {
+                                    pill.move_pill(event.position, false, window, cx);
+                                });
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Pill {
+    fn move_pill(
+        &mut self,
+        position: Point<Pixels>,
+        held: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(offset) = self.placement.grab else {
+            return;
+        };
+        if let Some(x11) = &self.placement.x11 {
+            let _ = x11.move_to_pointer(offset, window.scale_factor());
+        } else {
+            let next = Placement::clamp(Some(position - offset), window.viewport_size());
+            if self.placement.origin != Some(next) {
+                self.placement.origin = Some(next);
+                self.placement.input_dirty = true;
+            }
+        }
+        if !held {
+            self.placement.grab = None;
+        }
+        cx.notify();
+    }
+}
+
 impl Render for Pill {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let now = Instant::now();
         let dt = now.duration_since(self.frame).as_secs_f32().min(0.033);
         self.frame = now;
@@ -97,6 +221,8 @@ impl Render for Pill {
         for height in self.heights {
             bars = bars.child(div().w(px(2.)).h(px(height)).rounded_full().bg(ink));
         }
+        #[cfg(target_os = "linux")]
+        let base = self.placement.draggable(base, window, _cx);
         base.child(bars)
     }
 }
@@ -110,6 +236,8 @@ impl Pill {
             frame: Instant::now(),
             window: None,
             closed: false,
+            #[cfg(target_os = "linux")]
+            placement: Placement::default(),
         })
     }
     fn attach(entity: Entity<Self>, window: &mut Window, cx: &mut App) -> Entity<Self> {
@@ -120,7 +248,12 @@ impl Pill {
         if closed {
             window.remove_window();
         } else {
+            #[cfg(windows)]
             platform::pill(window, WIDTH);
+            #[cfg(target_os = "linux")]
+            entity.update(cx, |state, _| {
+                state.placement.x11 = platform::pill(window, WIDTH);
+            });
         }
         entity
     }
@@ -134,11 +267,19 @@ impl Pill {
 }
 
 impl Workspace {
+    pub(super) fn supports_pill(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if platform::x11_display() {
+            return true;
+        }
+        self.native_shortcut()
+    }
+
     pub(super) fn sync_pill(&mut self, cx: &mut Context<Self>) {
         if !self.pill_enabled
             || !self.progress.complete
             || self.invalid.is_some()
-            || !self.native_shortcut()
+            || !self.supports_pill()
         {
             if let Some(pill) = self.pill.take() {
                 let handle = pill.update(cx, |state, _| {
@@ -211,6 +352,24 @@ pub fn demo(seconds: f64) {
 #[cfg(test)]
 mod tests {
     use super::{Level, Phase, approach, targets};
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn drag_starts_above_the_bottom_and_stays_inside_the_work_area() {
+        use super::{Placement, point, px, size};
+        let area = size(px(1024.), px(768.));
+        assert_eq!(Placement::clamp(None, area), point(px(442.), px(708.)));
+        let dropped = point(px(300.), px(123.));
+        assert_eq!(Placement::clamp(Some(dropped), area), dropped);
+        assert_eq!(
+            Placement::clamp(Some(point(px(-40.), px(999.))), area),
+            point(px(0.), px(732.))
+        );
+        assert_eq!(
+            Placement::clamp(Some(dropped), size(px(160.), px(40.))),
+            point(px(20.), px(4.))
+        );
+    }
 
     #[test]
     fn live_levels_are_continuous_and_ignored_after_release() {

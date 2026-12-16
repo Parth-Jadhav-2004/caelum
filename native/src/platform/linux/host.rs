@@ -339,13 +339,19 @@ pub fn visibility(window: &gpui::Window, show: bool) -> bool {
     }
     true
 }
+pub fn x11_display() -> bool {
+    std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some()
+}
+
 pub fn indicator_options(mut options: gpui::WindowOptions) -> gpui::WindowOptions {
-    use gpui::{layer_shell::*, px};
-    if hyprland("auto") {
+    use gpui::layer_shell::*;
+    if !x11_display() && hyprland("auto") {
+        // Layer surfaces cannot request an interactive window move. Anchor a
+        // transparent surface to the work area and move its input region instead.
+        options.window_bounds = Some(gpui::WindowBounds::Windowed(Default::default()));
         options.kind = gpui::WindowKind::LayerShell(LayerShellOptions {
             namespace: "caelum-indicator".into(),
-            anchor: Anchor::BOTTOM,
-            margin: Some((px(0.), px(0.), px(24.), px(0.))),
+            anchor: Anchor::all(),
             keyboard_interactivity: KeyboardInteractivity::None,
             ..Default::default()
         });
@@ -353,21 +359,53 @@ pub fn indicator_options(mut options: gpui::WindowOptions) -> gpui::WindowOption
     }
     options
 }
-pub fn pill(window: &mut gpui::Window, width: f32) {
-    window.set_input_region(Some(&[]));
-    window.resize(gpui::size(gpui::px(width), gpui::px(36.)));
-    if let Some(id) = x11_window(window)
-        && x11_pill(id, width, window.scale_factor()).is_err()
-    {
-        // Never leave an interactive popup if the X Shape extension is unavailable.
-        let _ = map_x11(id, false);
+
+pub struct X11Pill {
+    connection: x11rb::rust_connection::RustConnection,
+    id: u32,
+    root: u32,
+    min: [i32; 2],
+    max: [i32; 2],
+}
+
+impl X11Pill {
+    pub fn move_to_pointer(&self, offset: gpui::Point<gpui::Pixels>, scale: f32) -> Result<()> {
+        use x11rb::{
+            connection::Connection,
+            protocol::xproto::{ConfigureWindowAux, ConnectionExt},
+        };
+        // Motion events queued before a move have stale window-relative coordinates.
+        let pointer = self.connection.query_pointer(self.root)?.reply()?;
+        let coord = |axis: usize, root: i16, delta: gpui::Pixels| {
+            (i32::from(root) - (f32::from(delta) * scale).round() as i32)
+                .clamp(self.min[axis], self.max[axis])
+        };
+        let position = ConfigureWindowAux::new()
+            .x(coord(0, pointer.root_x, offset.x))
+            .y(coord(1, pointer.root_y, offset.y));
+        self.connection.configure_window(self.id, &position)?;
+        self.connection.flush()?;
+        Ok(())
     }
 }
 
-// GPUI delegates the empty input region to Wayland. Its X11 backend needs
-// ShapeInput explicitly for the standalone indicator demo. Live portable
-// desktops use notifications, while Hyprland uses the layer shell above.
-fn x11_pill(id: u32, width: f32, scale: f32) -> Result<()> {
+pub fn pill(window: &mut gpui::Window, width: f32) -> Option<X11Pill> {
+    if let Some(id) = x11_window(window) {
+        window.resize(gpui::size(gpui::px(width), gpui::px(36.)));
+        match x11_pill(id, width, window.scale_factor()) {
+            Ok(pill) => return Some(pill),
+            Err(_) => {
+                let _ = map_x11(id, false);
+            }
+        }
+    }
+    window.set_input_region(Some(&[]));
+    None
+}
+
+// GPUI PopUp windows use override-redirect, so a press never asks the
+// window manager to activate the pill. The bounding mask also clips input.
+fn x11_pill(id: u32, width: f32, scale: f32) -> Result<X11Pill> {
     use x11rb::{
         connection::Connection,
         protocol::{
@@ -379,10 +417,8 @@ fn x11_pill(id: u32, width: f32, scale: f32) -> Result<()> {
         },
     };
     let (connection, screen) = x11rb::connect(None)?;
-    connection
-        .shape_rectangles(SO::SET, SK::INPUT, ClipOrdering::UNSORTED, id, 0, 0, &[])?
-        .check()?;
     let root = &connection.setup().roots[screen];
+    let root_id = root.root;
     let property = |name: &[u8]| -> Result<Vec<u32>> {
         let atom = connection.intern_atom(true, name)?.reply()?.atom;
         if atom == 0 {
@@ -443,7 +479,16 @@ fn x11_pill(id: u32, width: f32, scale: f32) -> Result<()> {
             &mask,
         )?
         .check()?;
-    Ok(())
+    Ok(X11Pill {
+        connection,
+        id,
+        root: root_id,
+        min: [left as i32, top as i32],
+        max: [
+            left as i32 + (available as i32 - i32::from(w)).max(0),
+            top as i32 + (height as i32 - i32::from(h)).max(0),
+        ],
+    })
 }
 
 #[test]
