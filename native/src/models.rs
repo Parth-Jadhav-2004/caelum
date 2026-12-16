@@ -633,6 +633,18 @@ impl Transfer<'_> {
         });
         self.last = Instant::now();
     }
+    fn request(&self, url: &str, offset: u64) -> Result<reqwest::blocking::Response> {
+        let mut request = self
+            .client
+            .get(inspect::source_url(url)?)
+            .header(header::ACCEPT_ENCODING, "identity");
+        if offset > 0 {
+            request = request.header(header::RANGE, format!("bytes={offset}-"));
+        }
+        request
+            .send()
+            .map_err(|_| anyhow::anyhow!("Download stopped. Check your connection."))
+    }
     fn fetch(&mut self, url: &str, path: &Path, size: u64, expected: &str) -> Result<()> {
         ensure!(
             !path.is_symlink() && (!path.exists() || regular(path)),
@@ -648,13 +660,15 @@ impl Transfer<'_> {
             offset = 0;
         }
         self.check()?;
-        let mut res = self
-            .client
-            .get(inspect::source_url(url)?)
-            .header(header::RANGE, format!("bytes={offset}-"))
-            .header(header::ACCEPT_ENCODING, "identity")
-            .send()
-            .map_err(|_| anyhow::anyhow!("Download stopped. Check your connection."))?;
+        let mut res = self.request(url, offset)?;
+        if offset > 0 && !matches!(res.status().as_u16(), 200 | 206) {
+            // Some CDNs reject Range requests outright (the Hugging Face
+            // Xet bridge answers 502). Restart this file without Range;
+            // the SHA-256 check below still guards the result.
+            self.check()?;
+            offset = 0;
+            res = self.request(url, 0)?;
+        }
         match res.status().as_u16() {
             200 => offset = 0,
             206 => ensure!(
@@ -726,6 +740,136 @@ mod tests {
             crate::profile::write_private(&path, invalid.as_bytes())?;
             assert_eq!(pending_selection(&open()?)?, None);
         }
+        Ok(())
+    }
+
+    /// A server that rejects every Range request with 502, like the
+    /// Hugging Face Xet bridge, and serves the body only without one.
+    fn range_rejecting_server(
+        body: &'static [u8],
+        expected: usize,
+    ) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/model.bin", server.local_addr().unwrap());
+        server.set_nonblocking(true).unwrap();
+        let task = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+            for _ in 0..expected {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                let mut stream = loop {
+                    match server.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(e)
+                            if e.kind() == std::io::ErrorKind::WouldBlock
+                                && Instant::now() < deadline =>
+                        {
+                            std::thread::sleep(Duration::from_millis(5))
+                        }
+                        Err(e) => panic!("Expected a request on loopback: {e}"),
+                    }
+                };
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut request = Vec::new();
+                let mut buf = [0u8; 8192];
+                loop {
+                    let n = stream.read(&mut buf).unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buf[..n]);
+                    if request.windows(4).position(|s| s == b"\r\n\r\n").is_some() {
+                        break;
+                    }
+                }
+                let headers = String::from_utf8_lossy(&request).to_ascii_lowercase();
+                if headers.contains("\nrange:") {
+                    write!(
+                        stream,
+                        "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                    .unwrap();
+                } else {
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                    .unwrap();
+                    stream.write_all(body).unwrap();
+                }
+                requests.push(headers);
+            }
+            requests
+        });
+        (url, task)
+    }
+
+    fn fetch_with(client: &Client, url: &str, path: &Path, body: &[u8]) -> Result<()> {
+        let stop = AtomicBool::new(false);
+        let mut transfer = Transfer {
+            client,
+            stop: &stop,
+            report: &mut |_| {},
+            total: body.len() as u64,
+            done: 0,
+            last: Instant::now(),
+        };
+        transfer.fetch(
+            url,
+            path,
+            body.len() as u64,
+            &format!("{:x}", Sha256::digest(body)),
+        )
+    }
+
+    #[test]
+    fn fresh_download_omits_range_header() -> Result<()> {
+        let body: &'static [u8] = b"fresh-download-body";
+        let (url, task) = range_rejecting_server(body, 1);
+        let client = Client::builder()
+            .timeout(Duration::from_secs(10))
+            .connect_timeout(Duration::from_secs(5))
+            .build()?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("model.bin.part");
+        let result = fetch_with(&client, &url, &path, body);
+        let requests = task.join().unwrap();
+        result?;
+        assert_eq!(fs::read(&path)?, body);
+        assert_eq!(requests.len(), 1);
+        assert!(
+            !requests[0].contains("\nrange:"),
+            "fresh request sent Range"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_resume_restarts_without_range_header() -> Result<()> {
+        let body: &'static [u8] = b"0123456789abcdef";
+        let (url, task) = range_rejecting_server(body, 2);
+        let client = Client::builder()
+            .timeout(Duration::from_secs(10))
+            .connect_timeout(Duration::from_secs(5))
+            .build()?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("model.bin.part");
+        fs::write(&path, &body[..6])?;
+        let result = fetch_with(&client, &url, &path, body);
+        let requests = task.join().unwrap();
+        result?;
+        assert_eq!(fs::read(&path)?, body);
+        assert_eq!(requests.len(), 2);
+        assert!(
+            requests[0].contains("\nrange: bytes=6-"),
+            "resume sent no Range"
+        );
+        assert!(!requests[1].contains("\nrange:"), "retry sent Range");
         Ok(())
     }
 
