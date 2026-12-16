@@ -771,50 +771,53 @@ mod tests {
         Ok(())
     }
 
+    // Wait for the HTTP request before replying. An unsolicited response can
+    // make the client discard the connection before it reads the first chunk.
+    fn accept_request(server: &std::net::TcpListener) -> (std::net::TcpStream, String) {
+        server.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut stream = loop {
+            match server.accept() {
+                Ok((stream, _)) => break stream,
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(5))
+                }
+                Err(e) => panic!("Expected a request on loopback: {e}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut request = Vec::new();
+        let mut buf = [0u8; 8192];
+        loop {
+            let n = stream.read(&mut buf).unwrap();
+            assert_ne!(n, 0, "Client closed before sending headers");
+            request.extend_from_slice(&buf[..n]);
+            if request.ends_with(b"\r\n\r\n") {
+                break;
+            }
+        }
+        let headers = String::from_utf8_lossy(&request).to_ascii_lowercase();
+        (stream, headers)
+    }
+
     /// A server that rejects every Range request with 502, like the
     /// Hugging Face Xet bridge, and serves the body only without one.
     fn range_rejecting_server(
         body: &'static [u8],
         expected: usize,
     ) -> (String, std::thread::JoinHandle<Vec<String>>) {
-        use std::io::{Read, Write};
         use std::net::TcpListener;
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/model.bin", server.local_addr().unwrap());
-        server.set_nonblocking(true).unwrap();
         let task = std::thread::spawn(move || {
             let mut requests = Vec::new();
             for _ in 0..expected {
-                let deadline = Instant::now() + Duration::from_secs(5);
-                let mut stream = loop {
-                    match server.accept() {
-                        Ok((stream, _)) => break stream,
-                        Err(e)
-                            if e.kind() == std::io::ErrorKind::WouldBlock
-                                && Instant::now() < deadline =>
-                        {
-                            std::thread::sleep(Duration::from_millis(5))
-                        }
-                        Err(e) => panic!("Expected a request on loopback: {e}"),
-                    }
-                };
-                stream.set_nonblocking(false).unwrap();
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(5)))
-                    .unwrap();
-                let mut request = Vec::new();
-                let mut buf = [0u8; 8192];
-                loop {
-                    let n = stream.read(&mut buf).unwrap();
-                    if n == 0 {
-                        break;
-                    }
-                    request.extend_from_slice(&buf[..n]);
-                    if request.windows(4).position(|s| s == b"\r\n\r\n").is_some() {
-                        break;
-                    }
-                }
-                let headers = String::from_utf8_lossy(&request).to_ascii_lowercase();
+                let (mut stream, headers) = accept_request(&server);
                 if headers.contains("\nrange:") {
                     write!(
                         stream,
@@ -870,7 +873,7 @@ mod tests {
             let flag = &stop;
             let file = &path;
             scope.spawn(move || {
-                let (mut stream, _) = listener.accept().unwrap();
+                let (mut stream, _) = accept_request(&listener);
                 stream
                     .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\na")
                     .unwrap();
