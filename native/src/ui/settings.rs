@@ -406,16 +406,12 @@ impl Workspace {
                     self.draft.app.high_contrast,
                     Cmd::Toggle("contrast"),
                 ),
-                !self.native_shortcut(),
+                !self.supports_pill(),
             ))
-            .when(self.native_shortcut(), |d| {
+            .when(self.supports_pill(), |d| {
                 d.child(self.setting(
                     "Recording pill",
-                    if cfg!(windows) {
-                        "Keep the meter on screen. Drag it to move it."
-                    } else {
-                        "Keep the meter on screen."
-                    },
+                    "Keep the meter on screen. Drag it to move it.",
                     toggle(
                         p,
                         cx,
