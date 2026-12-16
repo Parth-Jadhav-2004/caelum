@@ -53,7 +53,6 @@ def release_candidate(tmp_path, monkeypatch):
     (root / "CHANGELOG.md").write_text(
         f"# Changelog\n\n## {value}\n\nVerified user-visible changes.\n"
     )
-    (root / "python/caelum").mkdir(parents=True)
     key = tmp_path / "private.pem"
     subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(key)], check=True)
     subprocess.run(
@@ -64,7 +63,7 @@ def release_candidate(tmp_path, monkeypatch):
             str(key),
             "-pubout",
             "-out",
-            str(root / "python/caelum/update-public.pem"),
+            str(root / "native/assets/update-public.pem"),
         ],
         check=True,
     )
@@ -535,7 +534,7 @@ def test_assembly_rejects_unreviewed_rustup_bootstrap(release_candidate):
 
 
 def test_nightly_manifest_authenticates_every_native_target(release_candidate):
-    from caelum import updates
+    from scripts import updates
 
     assets, identity, _ = release_candidate
     github = PrereleaseGitHub()

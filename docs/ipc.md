@@ -1,5 +1,7 @@
 # Legacy desktop IPC and failure handling
 
+> Historical reference for the retired Tauri sidecar. GPUI calls the Rust engine directly.
+
 This document describes the earlier desktop release for compatibility work. See [the native architecture](architecture.md) for current development.
 
 Only the Tauri process writes the Python child's stdin; there is no local HTTP

@@ -58,28 +58,13 @@ which case Settings reports CPU.
 
 ## Reproduce package qualification
 
-Use a disposable profile, a copy of the catalog model with its receipt, and the
-public `librispeech-0.wav` fetched by `scripts/download-local-fixtures.py`.
-From the matching source checkout, run with **the packaged engine**, not the
-development virtual environment:
+Use the installed native executable with an isolated profile containing verified models and synthetic fixtures. Run the same benchmark with each supported device setting. Check GPU activity independently before reporting acceleration.
 
-```sh
-# Linux: extracted native package (stage); use the package target's Python ABI
-PYTHONPATH="$PWD/stage/opt/caelum/lib" /usr/bin/python3 -S scripts/smoke_nvidia.py \
-  /path/to/copied/models /path/to/librispeech-0.wav
-```
+~~~sh
+caelum --profile "$profile" benchmark "$manifest" --model parakeet-v3 --device gpu --repeat 1 --output "$profile/gpu.json"
+~~~
 
-```powershell
-# Windows: $install is the installed NSIS app directory
-& "$install\engine\python.exe" -I scripts/smoke_nvidia.py C:\qa\models C:\qa\librispeech-0.wav
-```
-
-The check runs weight verification, CPU VAD, actual transcription and output
-filtering; it requires a known word and reports only counts. Its temporary ORT
-profiles cover the speech model, **excluding** the CUDA preflight. It requires
-CUDA compute events rather than memory copies. Repeat with `--model <id>` or
-`--device cpu`. On a CPU-only machine or with a required native library missing,
-`--device gpu` must report recovery; `--device auto` should still transcribe.
+The record below covers the retired Python packages only.
 
 ### Qualification record (2026-11-23)
 

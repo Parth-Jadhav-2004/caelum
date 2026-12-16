@@ -22,7 +22,7 @@ Use [the GPUI build and fixture instructions](gpui-port.md) for the replacement 
 ```sh
 node --test website/release-check.mjs
 uv sync --locked --extra dev
-uv run ruff check python tests scripts
+uv run ruff check tests scripts
 uv run pytest -q
 bash scripts/check-workflows.sh
 cd native
@@ -54,12 +54,7 @@ cargo run --locked --target-dir target/engine --no-default-features --features p
   launch without pip, upgrade existing 0.3.9 data, signed update/restart and rejection
   of corrupted/expired/wrong-target packages.
 
-Native tests require an interactive Omarchy login and no running daemon:
-`CAELUM_NATIVE_TESTS=1 uv run pytest tests/test_native.py -q`. They can temporarily
-focus their disposable test window and preserve a text clipboard in memory;
-non-text clipboard formats are outside the fixture's preservation guarantee.
-The normal test suite isolates XDG config/data/runtime directories and does not
-use real provider credentials or microphone capture.
+Run live desktop checks in a disposable VM with a dedicated session, synthetic audio and a private test editor. The Rust suite uses temporary profiles. Release tooling tests use isolated config and data directories.
 
 ## Package smoke tests
 

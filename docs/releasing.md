@@ -13,7 +13,7 @@ Both channels use the same candidate package bytes. Development builds are Actio
 
 ## Build once
 
-1. Set the package version in Python, native/Cargo.toml, their lockfiles and the Arch recipe. After finalizing the reviewed release source, set `_commit` in the Arch recipe to that source's full commit ID; the recipe deliberately follows in a later commit so its source pin cannot be self-referential. Add a `## X.Y.Z` section to CHANGELOG.md describing changes since the previous stable. Both release bodies use this section.
+1. Set the package version in pyproject.toml, native/Cargo.toml, their lockfiles and the Arch recipe. After finalizing the reviewed release source, set `_commit` in the Arch recipe to that source's full commit ID; the recipe deliberately follows in a later commit so its source pin cannot be self-referential. Add a `## X.Y.Z` section to CHANGELOG.md describing changes since the previous stable. Both release bodies use this section.
 2. A push to dev or main builds a candidate. For a site-only commit, dispatch `gh workflow run release.yml --ref dev` (or `--ref main` for a candidate on stable) if packages are needed. Inspect the seven downloads and smoke evidence. Record the successful run ID, attempt and full source SHA. A manual dispatch on a topic branch can exercise all seven package builds. Publication accepts only eligible builds from dev or main. The candidate is eligible for seven days. Actions retains its artifacts for fourteen.
 3. Read `rc_number` from the assembled `candidate.json`. At build time the workflow chooses the next number above the existing RC tags for this base version, starting at 1. Candidate provenance records the RC number, run and attempt. The update-enabled executables embed the build ID. Two unpublished builds can have the same number. Publish one, then build a fresh candidate for the next number. A different build cannot replace an existing RC tag.
 
@@ -49,7 +49,7 @@ Signing uses the candidate creation time. An expired candidate needs a fresh bui
 
 ## Signing key rotation
 
-`python/caelum/update-trust.json` is an installed, package-owned trust policy.
+`native/assets/update-trust.json` is an installed, package-owned trust policy.
 It supports up to four Ed25519 public keys, SHA-256 DER fingerprints, activation
 and expiry timestamps, and explicit revocation. A missing policy preserves the
 old pinned-key behavior; a present malformed or inactive policy fails closed.
@@ -96,7 +96,7 @@ trust already granted to a compromised key. Do not claim otherwise.
 ```sh
 node --test website/release-check.mjs
 uv sync --locked --extra dev
-uv run ruff check python tests scripts
+uv run ruff check tests scripts
 uv run pytest -q
 bash scripts/check-workflows.sh
 cd native

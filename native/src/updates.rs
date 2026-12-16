@@ -23,7 +23,7 @@ use std::{
     time::Duration,
 };
 
-const TRUST: &str = include_str!("../../python/caelum/update-trust.json");
+const TRUST: &str = include_str!("../assets/update-trust.json");
 const RELEASES: &str = "https://github.com/Parth-Jadhav-2004/caelum/releases";
 const API: &str = "https://api.github.com/repos/Parth-Jadhav-2004/caelum/releases";
 const LIMIT: u64 = 512 * 1024 * 1024;
