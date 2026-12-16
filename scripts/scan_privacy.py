@@ -32,6 +32,21 @@ PRIVATE_SUFFIXES = {
 PRIVATE_NAMES = {"environment", "credentials.json", "onboarding.json", "config.toml", ".env"}
 
 
+# This build input selects the dynamic MSVC runtime for both CTranslate2
+# and its Rust bridge. Permit only this exact file and setting in the tree.
+CARGO_CONFIG = Path(__file__).resolve().parents[1] / "native/.cargo/config.toml"
+
+
+def is_build_config(path):
+    return (
+        path.absolute() == CARGO_CONFIG
+        and not path.is_symlink()
+        and path.is_file()
+        and path.stat().st_size <= 24
+        and path.read_bytes().replace(b"\r\n", b"\n") == b'[env]\n_CL_ = "/MD"\n'
+    )
+
+
 def scan(paths):
     issues = []
     for path in paths:
@@ -39,7 +54,7 @@ def scan(paths):
         name = path.name.lower()
         if (
             path.suffix.lower() in PRIVATE_SUFFIXES
-            or name in PRIVATE_NAMES
+            or (name in PRIVATE_NAMES and not is_build_config(path))
             or name.startswith(".env.")
             and name != ".env.example"
             or name.endswith(("-wal", "-shm"))

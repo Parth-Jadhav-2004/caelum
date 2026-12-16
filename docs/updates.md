@@ -130,8 +130,7 @@ tag publishing fails closed rather than producing unsigned updater metadata.
 
 `scripts/sign_release.py ASSET_DIRECTORY PRIVATE_KEY_PATH` reproduces manifest
 signing locally. The CI secret is written to a temporary mode-600 file and removed
-on exit. `scripts/build_package.py TARGET` records the installed version, target,
-Python minor version, candidate number, build run and attempt in the native package's `release.json`. The Windows runtime carries the same candidate identity.
+on exit. The native candidate workflow embeds the target and build ID for supported updates. Candidate provenance records the version, RC number, run and attempt.
 
 Existing 0.2.0 installations without this updater must install the first
 updater-enabled package manually. Keep the same signing key for later releases.

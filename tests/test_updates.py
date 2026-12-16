@@ -599,7 +599,7 @@ def test_release_signing_round_trip(release, tmp_path, monkeypatch):
     monkeypatch.setattr(signer, "ROOT", root)
     assets = tmp_path / "assets"
     assets.mkdir()
-    for target, (kind, _) in signer.TARGETS.items():
+    for target, kind in signer.TARGETS.items():
         name = {
             "deb": f"caelum_0.3.0-1_{target}_amd64.deb",
             "arch": "caelum-0.3.0-1-x86_64.pkg.tar.zst",

@@ -1,0 +1,441 @@
+//! Track a specific accessible object, never its text contents. A compositor
+//! window alone cannot distinguish two editor panes or an editor and a password box.
+use super::{bus::*, *};
+use std::collections::HashMap;
+use zbus::{
+    Connection,
+    connection::Builder,
+    zvariant::{OwnedObjectPath, OwnedValue},
+};
+
+const ROOT: &str = "/org/a11y/atspi/accessible/root";
+const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
+const TEXT: &str = "org.a11y.atspi.Text";
+const EDITABLE: &str = "org.a11y.atspi.EditableText";
+const ACTIVE: u32 = 1;
+const EDITABLE_STATE: u32 = 7;
+const FOCUSABLE: u32 = 11;
+const FOCUSED: u32 = 12;
+const READ_ONLY: u32 = 43;
+const PASSWORD: u32 = 40;
+const TERMINAL: u32 = 60;
+const WINDOWS: [u32; 3] = [16, 23, 69];
+const SURFACES: [u32; 3] = [6, 18, 39]; // canvas, drawing area, panel
+
+type Object = (String, OwnedObjectPath);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Field {
+    bus_id: String,
+    owner: String,
+    path: String,
+    window: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) enum Probe {
+    #[default]
+    Unknown,
+    Blocked,
+    Edit(Field),
+    Paste(Field),
+    Terminal(Field),
+}
+fn combine(probes: impl Iterator<Item = Probe>) -> Probe {
+    let mut candidates = probes.filter(|p| p != &Probe::Unknown);
+    let one = candidates.next().unwrap_or_default();
+    if candidates.next().is_some() {
+        Probe::Blocked
+    } else {
+        one
+    }
+}
+fn state(flags: &[u32], index: u32) -> bool {
+    flags
+        .get((index / 32) as usize)
+        .is_some_and(|bits| bits & (1 << (index % 32)) != 0)
+}
+fn eligible(flags: &[u32]) -> bool {
+    state(flags, FOCUSED) && state(flags, EDITABLE_STATE) && !state(flags, READ_ONLY)
+}
+fn classify(
+    field: Field,
+    role: u32,
+    flags: &[u32],
+    interfaces: &[String],
+    password: bool,
+    terminal: bool,
+) -> Probe {
+    if password || role == PASSWORD || state(flags, READ_ONLY) || !state(flags, FOCUSED) {
+        return Probe::Blocked;
+    }
+    if terminal || role == TERMINAL {
+        return Probe::Terminal(field);
+    }
+    if eligible(flags) {
+        if interfaces.iter().any(|s| s == EDITABLE) {
+            return Probe::Edit(field);
+        }
+        if interfaces.iter().any(|s| s == TEXT) {
+            return Probe::Paste(field);
+        }
+    }
+    if SURFACES.contains(&role) && state(flags, FOCUSABLE) {
+        Probe::Paste(field)
+    } else {
+        Probe::Blocked
+    }
+}
+async fn connect() -> Result<(Connection, String)> {
+    let session = Connection::session().await?;
+    let address: String = call(
+        &session,
+        "org.a11y.Bus",
+        "/org/a11y/bus",
+        "org.a11y.Bus",
+        "GetAddress",
+        &(),
+    )
+    .await?;
+    let bus = Builder::address(address.as_str())?.build().await?;
+    let id = daemon(&bus, "GetId", &()).await?;
+    Ok((bus, id))
+}
+async fn flags(bus: &Connection, owner: &str, path: &str) -> Result<Vec<u32>> {
+    call(bus, owner, path, ACCESSIBLE, "GetState", &()).await
+}
+async fn property(
+    bus: &Connection,
+    owner: &str,
+    path: &str,
+    iface: &str,
+    key: &str,
+) -> Result<OwnedValue> {
+    call(bus, owner, path, PROPERTIES, "Get", &(iface, key)).await
+}
+async fn collection(
+    bus: &Connection,
+    bus_id: &str,
+    owner: &str,
+    root: &str,
+    focused_pid: bool,
+) -> Result<Probe> {
+    // Match at most two objects. More than one means focus is ambiguous.
+    let rule = (
+        vec![1i32 << FOCUSED, 0],
+        1i32,
+        HashMap::<String, String>::new(),
+        1i32,
+        Vec::<i32>::new(),
+        1i32,
+        Vec::<String>::new(),
+        1i32,
+        false,
+    );
+    let matches: Vec<Object> = call(
+        bus,
+        owner,
+        root,
+        "org.a11y.atspi.Collection",
+        "GetMatches",
+        &(rule, 1u32, 2i32, true),
+    )
+    .await?;
+    if matches.len() > 1 {
+        return Ok(Probe::Blocked);
+    }
+    let Some((name, path)) = matches.into_iter().next() else {
+        return Ok(Probe::Unknown);
+    };
+    if name != owner {
+        return Ok(Probe::Blocked);
+    }
+    let mut cursor = path.clone();
+    let mut terminal = false;
+    let mut password = false;
+    let mut role = 0;
+    for depth in 0..64 {
+        let kind: u32 = call(bus, owner, &cursor, ACCESSIBLE, "GetRole", &()).await?;
+        if depth == 0 {
+            role = kind;
+        }
+        terminal |= kind == TERMINAL;
+        password |= kind == PASSWORD;
+        if WINDOWS.contains(&kind) {
+            // Chromium sometimes omits ACTIVE even for the compositor's active PID.
+            if !focused_pid && !state(&flags(bus, owner, &cursor).await?, ACTIVE) {
+                return Ok(Probe::Unknown);
+            }
+            if password {
+                return Ok(Probe::Blocked);
+            }
+            let field = Field {
+                bus_id: bus_id.into(),
+                owner: owner.into(),
+                path: path.to_string(),
+                window: cursor.to_string(),
+            };
+            let current = flags(bus, owner, &path).await?;
+            let interfaces: Vec<String> =
+                call(bus, owner, &path, ACCESSIBLE, "GetInterfaces", &()).await?;
+            return Ok(classify(
+                field,
+                role,
+                &current,
+                &interfaces,
+                false,
+                terminal,
+            ));
+        }
+        let parent: Object = property(bus, owner, &cursor, ACCESSIBLE, "Parent")
+            .await?
+            .try_into()?;
+        if parent.0 != owner {
+            break;
+        }
+        cursor = parent.1;
+    }
+    Ok(if password {
+        Probe::Blocked
+    } else {
+        Probe::Unknown
+    })
+}
+
+// Some applications only implement Cache. Discard names and descriptions
+// as soon as the reply is decoded, and retain just the coordinates of focus.
+type Row = (
+    Object,
+    Object,
+    Object,
+    i32,
+    i32,
+    Vec<String>,
+    String,
+    u32,
+    String,
+    Vec<u32>,
+);
+async fn cache(bus: &Connection, bus_id: &str, owner: &str) -> Result<Probe> {
+    let rows: Vec<Row> = call(
+        bus,
+        owner,
+        "/org/a11y/atspi/cache",
+        "org.a11y.atspi.Cache",
+        "GetItems",
+        &(),
+    )
+    .await?;
+    let nodes = rows
+        .into_iter()
+        .filter(|row| row.0.0 == owner)
+        .map(|row| (row.0.1, (row.2, row.5, row.7, row.9)))
+        .collect::<HashMap<_, _>>();
+    let mut results = Vec::new();
+    for (path, first) in nodes.iter().filter(|(_, item)| state(&item.3, FOCUSED)) {
+        let mut cursor = path;
+        let mut password = false;
+        let mut terminal = false;
+        for _ in 0..64 {
+            let Some((parent, _, role, states)) = nodes.get(cursor) else {
+                break;
+            };
+            password |= *role == PASSWORD;
+            terminal |= *role == TERMINAL;
+            if WINDOWS.contains(role) {
+                if state(states, ACTIVE) {
+                    let field = Field {
+                        bus_id: bus_id.into(),
+                        owner: owner.into(),
+                        path: path.to_string(),
+                        window: cursor.to_string(),
+                    };
+                    results.push(classify(
+                        field, first.2, &first.3, &first.1, password, terminal,
+                    ));
+                }
+                break;
+            }
+            if parent.0 != owner {
+                break;
+            }
+            cursor = &parent.1;
+        }
+    }
+    Ok(combine(results.into_iter()))
+}
+
+async fn application(
+    bus: Connection,
+    id: String,
+    owner: String,
+    root: OwnedObjectPath,
+    pid: Option<u32>,
+) -> Result<Probe> {
+    let process: u32 = daemon(&bus, "GetConnectionUnixProcessID", &(owner.as_str(),)).await?;
+    if process == std::process::id() || pid.is_some_and(|p| p != process) {
+        return Ok(Probe::Unknown);
+    }
+    match collection(&bus, &id, &owner, &root, pid.is_some()).await {
+        Ok(probe) => Ok(probe),
+        Err(_) => cache(&bus, &id, &owner).await,
+    }
+}
+
+pub(super) fn focused(pid: Option<u32>) -> Probe {
+    smol::block_on(timeout(650, async {
+        let (bus, id) = connect().await?;
+        let apps: Vec<Object> = call(
+            &bus,
+            "org.a11y.atspi.Registry",
+            ROOT,
+            ACCESSIBLE,
+            "GetChildren",
+            &(),
+        )
+        .await?;
+        if apps.len() > 512 {
+            return Ok(Probe::Blocked);
+        }
+        let tasks = apps
+            .into_iter()
+            .filter(|(owner, _)| owner.starts_with(':'))
+            .map(|(owner, root)| {
+                smol::spawn(application(bus.clone(), id.clone(), owner, root, pid))
+            })
+            .collect::<Vec<_>>();
+        let mut replies = Vec::new();
+        for task in tasks {
+            if let Ok(probe) = task.await {
+                replies.push(probe);
+            }
+        }
+        Ok(combine(replies.into_iter()))
+    }))
+    .unwrap_or_default()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Outcome {
+    Inserted,
+    Declined,
+    Uncertain,
+}
+pub(super) fn insert(field: &Field, text: &str) -> Outcome {
+    if text.is_empty() || text.contains('\0') || text.len() > i32::MAX as usize {
+        return Outcome::Declined;
+    }
+    let mut result = Outcome::Declined;
+    let _ = smol::block_on(timeout(1000, async {
+        let (bus, id) = connect().await?;
+        if id != field.bus_id {
+            return Ok(());
+        }
+        let (owner, path) = (&field.owner, &field.path);
+        let role: u32 = call(&bus, owner, path, ACCESSIBLE, "GetRole", &()).await?;
+        if matches!(role, PASSWORD | TERMINAL) {
+            return Ok(());
+        }
+        // AT-SPI has no atomic replace-selection. Never delete the selection.
+        let selections: i32 = call(&bus, owner, path, TEXT, "GetNSelections", &()).await?;
+        if selections != 0 {
+            return Ok(());
+        }
+        let caret: i32 = property(&bus, owner, path, TEXT, "CaretOffset")
+            .await?
+            .try_into()?;
+        if caret < 0
+            || !state(&flags(&bus, owner, &field.window).await?, ACTIVE)
+            || !eligible(&flags(&bus, owner, path).await?)
+        {
+            return Ok(());
+        }
+        // A timeout after dispatch must never cause a second insertion by paste.
+        result = Outcome::Uncertain;
+        let inserted: bool = call(
+            &bus,
+            owner,
+            path,
+            EDITABLE,
+            "InsertText",
+            &(caret, text, text.len() as i32),
+        )
+        .await?;
+        if !inserted {
+            result = Outcome::Declined;
+            return Ok(());
+        }
+        result = Outcome::Inserted;
+        let after: i32 = property(&bus, owner, path, TEXT, "CaretOffset")
+            .await?
+            .try_into()?;
+        if after == caret
+            && eligible(&flags(&bus, owner, path).await?)
+            && let Some(end) = caret.checked_add(text.chars().count() as i32)
+        {
+            let _: bool = call(&bus, owner, path, TEXT, "SetCaretOffset", &(end,)).await?;
+        }
+        Ok(())
+    }));
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn field() -> Field {
+        Field {
+            bus_id: "a".into(),
+            owner: ":1.2".into(),
+            path: "/edit".into(),
+            window: "/frame".into(),
+        }
+    }
+    #[test]
+    fn only_current_editable_fields_can_receive_text() {
+        let flags = [1 << FOCUSED | 1 << EDITABLE_STATE, 0];
+        let interfaces = [EDITABLE.to_owned()];
+        assert_eq!(
+            classify(field(), 61, &flags, &interfaces, false, false),
+            Probe::Edit(field())
+        );
+        assert_eq!(
+            classify(field(), PASSWORD, &flags, &interfaces, false, false),
+            Probe::Blocked
+        );
+        assert_eq!(
+            classify(field(), 61, &flags, &interfaces, true, false),
+            Probe::Blocked
+        );
+        assert_eq!(
+            classify(
+                field(),
+                61,
+                &[flags[0], 1 << (READ_ONLY - 32)],
+                &interfaces,
+                false,
+                false
+            ),
+            Probe::Blocked
+        );
+        assert_eq!(
+            classify(field(), 61, &flags, &interfaces, false, true),
+            Probe::Terminal(field())
+        );
+        assert_eq!(
+            classify(
+                field(),
+                39,
+                &[1 << FOCUSED | 1 << FOCUSABLE],
+                &[],
+                false,
+                false
+            ),
+            Probe::Paste(field())
+        );
+        assert_eq!(
+            combine([Probe::Unknown, Probe::Edit(field()), Probe::Paste(field())].into_iter()),
+            Probe::Blocked
+        );
+    }
+}

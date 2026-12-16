@@ -31,7 +31,7 @@ jobs:
             echo "::error::The proposed merge changes the candidate tree. Sync main into dev first."
             exit 1
           fi
-          version=$(jq -er .version package.json)
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("native/Cargo.toml", "rb"))["package"]["version"])')
           prefix="v$version-rc."
           tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq '.[] | select(.prerelease and (.draft | not)) | .tag_name')

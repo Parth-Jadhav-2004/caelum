@@ -380,24 +380,6 @@ async def test_slow_update_check_does_not_block_shutdown(tmp_path):
         await asyncio.wait_for(process.communicate(), 5)
 
 
-async def test_configuration_contract_matches_python_dataclasses():
-    import importlib.util
-
-    root = Path(__file__).resolve().parents[1]
-    output = root / "src/lib/config.generated.ts"
-    previous = output.read_text()
-    runtime = root / "src/lib/ipc-contract.generated.json"
-    previous_runtime = runtime.read_text()
-    spec = importlib.util.spec_from_file_location(
-        "generate", root / "scripts/generate-contracts.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    assert output.read_text() == previous
-    assert runtime.read_text() == previous_runtime
-    assert set(asdict(Config())) == {"app", "stt", "cleanup", "desktop"}
-
-
 async def test_cancelled_validation_does_not_save_keys(backend, monkeypatch):
     entered = asyncio.Event()
 

@@ -1,0 +1,727 @@
+//! Verify the raw signed metadata at check, download and install time. The
+//! desktop never accepts URLs, executable paths or shell arguments from it.
+use crate::{
+    models::sha256,
+    profile::{Profile, private_dir},
+};
+use anyhow::{Context, Result, bail, ensure};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use ed25519_dalek::{
+    Signature, VerifyingKey,
+    pkcs8::{DecodePublicKey, EncodePublicKey},
+};
+use reqwest::{blocking::Client, redirect};
+use semver::Version;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File},
+    io::Read,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::Duration,
+};
+
+const TRUST: &str = include_str!("../../python/caelum/update-trust.json");
+const RELEASES: &str = "https://github.com/Parth-Jadhav-2004/caelum/releases";
+const API: &str = "https://api.github.com/repos/Parth-Jadhav-2004/caelum/releases";
+const LIMIT: u64 = 512 * 1024 * 1024;
+const DAY: i64 = 86400;
+const NIGHTLY: Option<&str> = option_env!("CAELUM_NIGHTLY_PUBLIC_KEY");
+const BUILD: Option<&str> = option_env!("CAELUM_BUILD_ID");
+const TARGET: Option<&str> = option_env!("CAELUM_RELEASE_TARGET");
+#[derive(Deserialize)]
+struct Trust {
+    schema: u8,
+    keys: Vec<Key>,
+}
+#[derive(Deserialize)]
+struct Key {
+    id: String,
+    pem: String,
+    not_before: i64,
+    not_after: i64,
+    revoked: bool,
+}
+#[derive(Deserialize)]
+struct Bundle {
+    schema: u8,
+    signatures: Vec<Signed>,
+}
+#[derive(Deserialize)]
+struct Signed {
+    key_id: String,
+    signature: String,
+}
+#[derive(Deserialize)]
+struct Manifest {
+    schema: u8,
+    version: String,
+    issued: i64,
+    expires: i64,
+    assets: BTreeMap<String, Asset>,
+    #[serde(default)]
+    build: String,
+}
+#[derive(Deserialize, Clone)]
+pub struct Asset {
+    pub name: String,
+    pub size: u64,
+    pub sha256: String,
+}
+#[derive(Clone)]
+pub struct Update {
+    pub version: String,
+    pub asset: Asset,
+    raw: Vec<u8>,
+    signature: Vec<u8>,
+}
+fn hex(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+}
+fn key(pem: &str) -> Result<(String, VerifyingKey)> {
+    let public = VerifyingKey::from_public_key_pem(pem)?;
+    let id = format!(
+        "{:x}",
+        Sha256::digest(public.to_public_key_der()?.as_bytes())
+    );
+    Ok((id, public))
+}
+fn keys(now: i64, trust: &str) -> Result<Vec<(String, VerifyingKey)>> {
+    let policy: Trust = serde_json::from_str(trust)?;
+    ensure!(
+        policy.schema == 1 && (1..=16).contains(&policy.keys.len()),
+        "Unknown update trust policy."
+    );
+    let mut ids = BTreeSet::new();
+    let mut allowed = Vec::new();
+    for k in policy.keys {
+        let pair = key(&k.pem)?;
+        ensure!(
+            pair.0 == k.id && ids.insert(k.id) && k.not_before < k.not_after,
+            "Invalid update key identity or lifetime."
+        );
+        if !k.revoked && (k.not_before..k.not_after).contains(&now) {
+            allowed.push(pair);
+        }
+    }
+    ensure!(!allowed.is_empty(), "No currently trusted release key.");
+    Ok(allowed)
+}
+fn version(text: &str) -> Result<Version> {
+    let v = Version::parse(text)?;
+    ensure!(
+        v.build.is_empty()
+            && (v.pre.is_empty()
+                || v.pre
+                    .as_str()
+                    .strip_prefix("rc.")
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .is_some_and(|n| n > 0)),
+        "Invalid release version."
+    );
+    Ok(v)
+}
+fn verify(
+    raw: &[u8],
+    signature: &[u8],
+    channel: &str,
+    now: i64,
+    trust: &str,
+    nightly: Option<&str>,
+) -> Result<Manifest> {
+    ensure!(
+        (1..=65536).contains(&raw.len()) && (1..=4096).contains(&signature.len()),
+        "Invalid update size."
+    );
+    let manifest: Manifest = serde_json::from_slice(raw)?;
+    ensure!(
+        manifest.schema == 1 && matches!(channel, "stable" | "nightly"),
+        "Unsupported update or channel."
+    );
+    let v = version(&manifest.version)?;
+    let trusted = if !v.pre.is_empty() {
+        ensure!(
+            channel == "nightly",
+            "Release candidates need the Nightly channel."
+        );
+        vec![key(
+            nightly.context("This build has no Nightly verification key.")?
+        )?]
+    } else {
+        keys(now, trust)?
+    };
+    let mut signatures = BTreeMap::new();
+    if signature.len() != 64 {
+        let bundle: Bundle = serde_json::from_slice(signature)?;
+        ensure!(
+            bundle.schema == 1 && (1..=4).contains(&bundle.signatures.len()),
+            "Invalid signature bundle."
+        );
+        for item in bundle.signatures {
+            let sig = Signature::from_slice(&STANDARD.decode(item.signature)?)?;
+            ensure!(
+                hex(&item.key_id) && signatures.insert(item.key_id, sig).is_none(),
+                "Invalid or duplicate signing key."
+            );
+        }
+    }
+    let legacy = Signature::from_slice(signature).ok();
+    ensure!(
+        trusted.into_iter().any(|(id, key)| legacy
+            .as_ref()
+            .or_else(|| signatures.get(&id))
+            .is_some_and(|s| key.verify_strict(raw, s).is_ok())),
+        "Update signature verification failed."
+    );
+    ensure!(
+        manifest.issued <= now.saturating_add(DAY)
+            && now < manifest.expires
+            && manifest.issued < manifest.expires
+            && manifest.expires <= manifest.issued.saturating_add(90 * DAY),
+        "Update metadata expired or is not yet valid. Check your clock."
+    );
+    Ok(manifest)
+}
+fn suffix(target: &str) -> Result<&'static str> {
+    match target {
+        "windows-x64" => Ok(".exe"),
+        "ubuntu-24.04" | "ubuntu-26.04" | "debian-12" => Ok(".deb"),
+        "arch" => Ok(".pkg.tar.zst"),
+        "fedora-43" => Ok(".rpm"),
+        _ => bail!("Unsupported update target."),
+    }
+}
+fn compatible() -> Result<&'static str> {
+    let target = TARGET.context(
+        "This development build has no signed release channel. Use a new native build to update.",
+    )?;
+    let _ = suffix(target)?;
+    ensure!(
+        cfg!(target_arch = "x86_64"),
+        "This system needs another installer."
+    );
+    #[cfg(windows)]
+    ensure!(
+        target == "windows-x64",
+        "The update target does not match Windows."
+    );
+    #[cfg(target_os = "linux")]
+    {
+        let os = fs::read_to_string("/etc/os-release")?;
+        let value = |name: &str| {
+            os.lines()
+                .find_map(|l| l.strip_prefix(name))
+                .unwrap_or("")
+                .trim_matches('"')
+        };
+        let id = value("ID=");
+        let matches = if target == "arch" {
+            matches!(id, "arch" | "omarchy")
+        } else {
+            target == format!("{id}-{}", value("VERSION_ID="))
+        };
+        ensure!(
+            matches && std::env::current_exe()? == Path::new("/opt/caelum/bin/caelum"),
+            "Use the system package manager for this installation."
+        );
+    }
+    Ok(target)
+}
+pub fn supported() -> bool {
+    compatible().is_ok()
+}
+fn validate(asset: &Asset, target: &str) -> Result<()> {
+    let name = &asset.name;
+    ensure!(
+        (name.starts_with("caelum-") || name.starts_with("caelum_"))
+            && name.len() <= 200
+            && name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+            && name.ends_with(suffix(target)?)
+            && (1..=LIMIT).contains(&asset.size)
+            && hex(&asset.sha256),
+        "Invalid release package metadata."
+    );
+    Ok(())
+}
+fn current() -> Result<Version> {
+    version(option_env!("CAELUM_RELEASE_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")))
+}
+fn resolve(
+    raw: Vec<u8>,
+    signature: Vec<u8>,
+    channel: &str,
+    expected: Option<&str>,
+) -> Result<Option<Update>> {
+    let target = compatible()?;
+    let mut manifest = verify(
+        &raw,
+        &signature,
+        channel,
+        chrono::Utc::now().timestamp(),
+        TRUST,
+        NIGHTLY,
+    )?;
+    ensure!(
+        expected.is_none_or(|v| v == manifest.version),
+        "The signed version differs from the selected release."
+    );
+    let old = current()?;
+    let new = version(&manifest.version)?;
+    if new <= old
+        || BUILD.is_some_and(|b| {
+            !b.is_empty()
+                && b == manifest.build
+                && (old.major, old.minor, old.patch) == (new.major, new.minor, new.patch)
+        })
+    {
+        return Ok(None);
+    }
+    let Some(asset) = manifest.assets.remove(target) else {
+        return Ok(None);
+    };
+    validate(&asset, target)?;
+    Ok(Some(Update {
+        version: manifest.version,
+        asset,
+        raw,
+        signature,
+    }))
+}
+fn client(seconds: u64) -> Result<Client> {
+    Ok(Client::builder()
+        .https_only(true)
+        .redirect(redirect::Policy::limited(6))
+        .user_agent(concat!("Caelum/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(seconds))
+        .build()?)
+}
+fn fetch(c: &Client, url: &str, limit: u64, optional: bool) -> Result<Option<Vec<u8>>> {
+    let response = c
+        .get(url)
+        .send()
+        .context("Could not reach the release service.")?;
+    if optional && response.status() == 404 {
+        return Ok(None);
+    }
+    let response = response.error_for_status()?;
+    ensure!(
+        response.content_length().is_none_or(|n| n <= limit),
+        "Release data exceeds its limit."
+    );
+    let mut bytes = Vec::new();
+    response.take(limit + 1).read_to_end(&mut bytes)?;
+    ensure!(
+        !bytes.is_empty() && bytes.len() as u64 <= limit,
+        "Invalid response size."
+    );
+    Ok(Some(bytes))
+}
+#[derive(Deserialize)]
+struct Release {
+    draft: bool,
+    prerelease: bool,
+    tag_name: String,
+    assets: Vec<Published>,
+}
+#[derive(Deserialize)]
+struct Published {
+    name: String,
+}
+type Candidates = BTreeMap<Version, Option<BTreeSet<String>>>;
+fn nightly(c: &Client) -> Result<Candidates> {
+    let mut stable = None;
+    let mut versions = BTreeMap::new();
+    if let Some(bytes) = fetch(c, &format!("{API}/latest"), 256 * 1024, true)? {
+        let release: Release = serde_json::from_slice(&bytes)?;
+        let v = version(
+            release
+                .tag_name
+                .strip_prefix('v')
+                .context("Invalid release tag.")?,
+        )?;
+        ensure!(
+            !release.draft && !release.prerelease && v.pre.is_empty(),
+            "Expected a stable release."
+        );
+        stable = Some(v);
+    }
+    for page in 1..=5 {
+        let batch: Vec<Release> = serde_json::from_slice(
+            &fetch(
+                c,
+                &format!("{API}?per_page=20&page={page}"),
+                1024 * 1024,
+                false,
+            )?
+            .unwrap(),
+        )?;
+        ensure!(batch.len() <= 20, "Invalid release list.");
+        let last = batch.len() < 20;
+        for r in batch {
+            if r.draft {
+                continue;
+            }
+            let Some(v) = r.tag_name.strip_prefix('v').and_then(|t| version(t).ok()) else {
+                continue;
+            };
+            if !r.prerelease && v.pre.is_empty() {
+                stable = stable.max(Some(v));
+            } else if r.prerelease && !v.pre.is_empty() {
+                let names: BTreeSet<_> = r.assets.into_iter().map(|a| a.name).collect();
+                if names.contains("update.json") && names.contains("update.json.sig") {
+                    versions.insert(v, Some(names));
+                }
+            }
+        }
+        if last {
+            break;
+        }
+    }
+    if let Some(stable) = stable {
+        versions.retain(|v, _| v > &stable);
+        versions.insert(stable, None);
+    }
+    Ok(versions)
+}
+pub fn check(channel: &str) -> Result<Option<Update>> {
+    compatible()?;
+    ensure!(
+        matches!(channel, "stable" | "nightly"),
+        "Unknown update channel."
+    );
+    let c = client(30)?;
+    let releases = if channel == "nightly" {
+        let old = current()?;
+        nightly(&c)?
+            .into_iter()
+            .rev()
+            .filter(|(v, _)| v > &old)
+            .map(|(v, assets)| (Some(v), assets))
+            .collect()
+    } else {
+        vec![(None, None)]
+    };
+    for (tag, assets) in releases {
+        let root = match &tag {
+            Some(v) => format!("{RELEASES}/download/v{v}"),
+            None => format!("{RELEASES}/latest/download"),
+        };
+        let raw = fetch(&c, &format!("{root}/update.json"), 65536, false)?.unwrap();
+        let mut sig = fetch(&c, &format!("{root}/update.json.sig"), 64, false)?.unwrap();
+        ensure!(sig.len() == 64, "Invalid release signature length.");
+        if assets.is_none()
+            && let Some(bundle) = fetch(&c, &format!("{root}/update-signatures.json"), 4096, true)?
+        {
+            sig = bundle;
+        }
+        if let Some(update) = resolve(raw, sig, channel, tag.map(|v| v.to_string()).as_deref())?
+            && assets
+                .as_ref()
+                .is_none_or(|a| a.contains(&update.asset.name))
+        {
+            return Ok(Some(update));
+        }
+    }
+    Ok(None)
+}
+
+fn pending_path(profile: &Profile) -> PathBuf {
+    profile.data.join("updates").join("pending")
+}
+fn package(path: &Path, asset: &Asset) -> Result<()> {
+    let info = path.symlink_metadata()?;
+    ensure!(
+        info.is_file() && info.len() == asset.size && sha256(path)? == asset.sha256,
+        "Installer verification failed. Discard it and check again."
+    );
+    Ok(())
+}
+fn metadata(path: &Path, limit: u64) -> Result<Vec<u8>> {
+    let info = path.symlink_metadata()?;
+    ensure!(
+        info.is_file() && info.len() <= limit,
+        "Invalid pending update file."
+    );
+    let mut bytes = Vec::new();
+    regular(path)?.take(limit + 1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() as u64 <= limit, "Pending metadata too large.");
+    Ok(bytes)
+}
+fn regular(path: &Path) -> Result<File> {
+    let mut opts = File::options();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let f = opts.open(path)?;
+    ensure!(f.metadata()?.is_file(), "Expected a regular update file.");
+    Ok(f)
+}
+fn load(path: &Path, channel: &str, version: Option<&str>) -> Result<Option<Update>> {
+    ensure!(path.symlink_metadata()?.is_dir(), "Invalid pending update.");
+    resolve(
+        metadata(&path.join("update.json"), 65536)?,
+        metadata(&path.join("update.json.sig"), 4096)?,
+        channel,
+        version,
+    )
+}
+pub fn pending(profile: &Profile, channel: &str) -> Result<Option<Update>> {
+    let path = pending_path(profile);
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    let update = load(&path, channel, None)?;
+    if let Some(update) = &update {
+        package(&path.join(&update.asset.name), &update.asset)?;
+    } else {
+        discard(profile)?;
+    }
+    Ok(update)
+}
+pub fn discard(profile: &Profile) -> Result<()> {
+    let path = pending_path(profile);
+    if path.try_exists()? {
+        ensure!(
+            path.parent().unwrap().symlink_metadata()?.is_dir()
+                && path.symlink_metadata()?.is_dir(),
+            "Invalid update directory."
+        );
+        fs::remove_dir_all(path)?;
+    }
+    Ok(())
+}
+pub fn stage(profile: &Profile, channel: &str, update: &Update) -> Result<Update> {
+    let update = resolve(
+        update.raw.clone(),
+        update.signature.clone(),
+        channel,
+        Some(&update.version),
+    )?
+    .context("This version is already installed.")?;
+    let path = pending_path(profile);
+    let root = path.parent().unwrap();
+    private_dir(root)?;
+    ensure!(!path.try_exists()?, "An installer is already queued.");
+    let staged = tempfile::Builder::new()
+        .prefix("download-")
+        .tempdir_in(root)?;
+    let asset = &update.asset;
+    let dest = staged.path().join(&asset.name);
+    let response = client(120)?
+        .get(format!(
+            "{RELEASES}/download/v{}/{}",
+            update.version, asset.name
+        ))
+        .send()?
+        .error_for_status()?;
+    ensure!(
+        response.content_length().is_none_or(|n| n == asset.size),
+        "Wrong installer length."
+    );
+    let mut file = File::create_new(&dest)?;
+    std::io::copy(&mut response.take(asset.size + 1), &mut file)?;
+    file.sync_all()?;
+    drop(file);
+    package(&dest, asset)?;
+    fs::write(staged.path().join("update.json"), &update.raw)?;
+    fs::write(staged.path().join("update.json.sig"), &update.signature)?;
+    fs::rename(staged.path(), path)?;
+    Ok(update)
+}
+pub fn apply(profile: &Profile, channel: &str, version: &str) -> Result<()> {
+    ensure!(
+        !profile.isolated,
+        "Updates are disabled in isolated profiles."
+    );
+    let path = pending_path(profile);
+    let update =
+        load(&path, channel, Some(version))?.context("This version is already installed.")?;
+    let file = path.join(&update.asset.name);
+    package(&file, &update.asset)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Deny writes and replacement between the final hash and CreateProcess.
+        let _lock = File::options().read(true).share_mode(1).open(&file)?;
+        package(&file, &update.asset)?;
+        Command::new(file)
+            .current_dir(path.parent().unwrap())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("Windows could not open the installer. It is still queued.")?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let status = Command::new("/usr/bin/pkexec")
+            .arg("/opt/caelum/bin/caelum")
+            .arg("install-verified")
+            .arg(path)
+            .args([channel, version])
+            .stdin(Stdio::null())
+            .status()?;
+        ensure!(
+            status.success(),
+            "Installation cancelled or unsuccessful. Try again from Settings."
+        );
+        discard(profile)?;
+    }
+    Ok(())
+}
+#[cfg(target_os = "linux")]
+pub fn install_verified(path: &Path, channel: &str, version: &str) -> Result<()> {
+    // The elevated process uses only its compiled trust policy and a private,
+    // freshly hashed copy. No caller-supplied command, path or URL is executed.
+    ensure!(
+        unsafe { libc::geteuid() } == 0,
+        "Administrator authorization required."
+    );
+    let update =
+        load(path, channel, Some(version))?.context("Refusing to reinstall an older build.")?;
+    let work = tempfile::Builder::new()
+        .prefix("caelum-")
+        .tempdir_in("/tmp")?;
+    let asset = &update.asset;
+    let dest = work.path().join(&asset.name);
+    std::io::copy(
+        &mut regular(&path.join(&asset.name))?.take(asset.size + 1),
+        &mut File::create_new(&dest)?,
+    )?;
+    package(&dest, asset)?;
+    let reinstall = version.split('-').next() == current()?.to_string().split('-').next();
+    let mut cmd = match suffix(compatible()?)? {
+        ".deb" => {
+            let mut c = Command::new("/usr/bin/apt-get");
+            c.arg("install");
+            if reinstall {
+                c.arg("--reinstall");
+            }
+            c.arg("-y");
+            c
+        }
+        ".rpm" => {
+            let mut c = Command::new("/usr/bin/dnf");
+            c.args([if reinstall { "reinstall" } else { "install" }, "-y"]);
+            c
+        }
+        ".pkg.tar.zst" => {
+            let mut c = Command::new("/usr/bin/pacman");
+            c.args(["-U", "--noconfirm"]);
+            c
+        }
+        _ => bail!("Unknown system package format."),
+    };
+    ensure!(
+        cmd.arg("--")
+            .arg(&dest)
+            .env_clear()
+            .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
+            .env("LANG", "C.UTF-8")
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .status()?
+            .success(),
+        "Package installation failed. Check the system package manager."
+    );
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+    use serde_json::json;
+    fn fixture(ver: &str) -> (String, String, Vec<u8>, Vec<u8>, Vec<u8>) {
+        let signing = SigningKey::from_bytes(&[17; 32]);
+        let pem = signing
+            .verifying_key()
+            .to_public_key_pem(Default::default())
+            .unwrap();
+        let (id, _) = key(&pem).unwrap();
+        let trust=json!({"schema":1,"keys":[{"pem":pem,"id":id,"not_before":1,"not_after":1_000_000,"revoked":false}]}).to_string();
+        let raw = json!({"schema":1,"version":ver,"issued":90000,"expires":100000,"assets":{}})
+            .to_string()
+            .into_bytes();
+        let sig = signing.sign(&raw).to_bytes().to_vec();
+        let bundle =
+            json!({"schema":1,"signatures":[{"key_id":id,"signature":STANDARD.encode(&sig)}]})
+                .to_string()
+                .into_bytes();
+        (trust, pem, raw, sig, bundle)
+    }
+    #[test]
+    fn stable_signatures_require_valid_trust_clock_and_exact_bytes() {
+        assert!(keys(90000, TRUST).is_ok());
+        let (trust, _, mut raw, sig, bundle) = fixture("1.1.0");
+        for bytes in [&sig, &bundle] {
+            assert!(verify(&raw, bytes, "stable", 90000, &trust, None).is_ok());
+            for now in [1, 100000, 1_000_001] {
+                assert!(verify(&raw, bytes, "stable", now, &trust, None).is_err());
+            }
+            assert!(
+                verify(
+                    &raw,
+                    bytes,
+                    "stable",
+                    90000,
+                    &trust.replace("false", "true"),
+                    None
+                )
+                .is_err()
+            );
+            assert!(verify(&raw, bytes, "stable", 90000, TRUST, None).is_err());
+        }
+        raw.push(b' ');
+        assert!(verify(&raw, &bundle, "stable", 90000, &trust, None).is_err());
+    }
+    #[test]
+    fn release_candidates_require_distinct_consent_and_key() {
+        let (_, pem, raw, sig, _) = fixture("1.1.0-rc.2");
+        assert!(verify(&raw, &sig, "nightly", 90000, TRUST, Some(&pem)).is_ok());
+        assert!(verify(&raw, &sig, "stable", 90000, TRUST, Some(&pem)).is_err());
+        assert!(verify(&raw, &sig, "nightly", 90000, TRUST, None).is_err());
+        for ver in [
+            "v1.2.0",
+            "1.0.0-beta",
+            "1.0.0-rc.0",
+            "1.0.0+foo",
+            "1.0.0-rc.1.foo",
+        ] {
+            assert!(version(ver).is_err());
+        }
+    }
+    #[test]
+    fn installer_name_size_and_hash_are_all_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("caelum-1.exe");
+        fs::write(&file, b"123").unwrap();
+        let mut a = Asset {
+            name: "caelum-1.exe".into(),
+            size: 3,
+            sha256: sha256(&file).unwrap(),
+        };
+        validate(&a, "windows-x64").unwrap();
+        package(&file, &a).unwrap();
+        fs::write(&file, b"124").unwrap();
+        assert!(package(&file, &a).is_err());
+        for name in [
+            "caelum-../setup.exe",
+            "caelum-name.msi",
+            "caelum-:test.exe",
+            "../caelum-test.exe",
+        ] {
+            a.name = name.into();
+            assert!(validate(&a, "windows-x64").is_err());
+        }
+    }
+}

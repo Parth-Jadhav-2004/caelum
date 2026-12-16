@@ -46,6 +46,8 @@ Caelum holds recordings in memory and saves final transcripts to an unencrypted 
 
 ## Contributing
 
+Try the [Rust and GPUI preview](docs/gpui-port.md) and review the [verification results](docs/gpui-validation.md) for package sizes, speech comparisons and desktop coverage.
+
 [Contribution guide](CONTRIBUTING.md) · [Troubleshooting](docs/troubleshooting.md) · [Release notes](CHANGELOG.md) · [Private security reporting](SECURITY.md)
 
 ## License

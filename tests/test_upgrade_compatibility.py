@@ -1,5 +1,6 @@
 """Load actual release-era formats; never use a developer's configuration/history."""
 
+import os
 import shutil
 import sqlite3
 from pathlib import Path
@@ -12,12 +13,20 @@ from caelum.sidecar import Backend
 FIXTURES = Path(__file__).with_name("fixtures") / "upgrades"
 
 
+def copy_legacy_settings(release, tmp_path):
+    path = tmp_path / "config.toml"
+    shutil.copyfile(FIXTURES / release / "settings.toml", path)
+    if os.name != "nt":
+        # Reproduce an owner-controlled legacy file even in group-writable checkouts.
+        path.chmod(0o644)
+    return path
+
+
 @pytest.mark.parametrize("release", ["v0.3.9", "v0.4.0"])
 async def test_release_upgrade_preserves_config_history_and_lifetime_totals(tmp_path, release):
     root = FIXTURES / release
-    config = tmp_path / "config.toml"
+    config = copy_legacy_settings(release, tmp_path)
     database = tmp_path / "history.sqlite3"
-    shutil.copy2(root / "settings.toml", config)
     with sqlite3.connect(database) as connection:
         connection.executescript((root / "history.sql").read_text())
         original = connection.execute("SELECT * FROM dictations").fetchall()
@@ -25,6 +34,8 @@ async def test_release_upgrade_preserves_config_history_and_lifetime_totals(tmp_
     before = config.read_bytes()
     settings = load(config)
     assert config.read_bytes() == before
+    if os.name != "nt":
+        assert config.stat().st_mode & 0o777 == 0o600
     assert settings.desktop.color_theme == "caelum"
     backend = Backend(config)
     backend.history = History(config, database)
@@ -47,8 +58,7 @@ async def test_release_upgrade_preserves_config_history_and_lifetime_totals(tmp_
 
 @pytest.mark.parametrize("release", ["v0.3.9", "v0.4.0"])
 def test_failed_upgrade_settings_write_keeps_old_file(tmp_path, monkeypatch, release):
-    path = tmp_path / "config.toml"
-    shutil.copy2(FIXTURES / release / "settings.toml", path)
+    path = copy_legacy_settings(release, tmp_path)
     previous = path.read_bytes()
     settings = load(path)
     settings.desktop.color_theme = "iris"

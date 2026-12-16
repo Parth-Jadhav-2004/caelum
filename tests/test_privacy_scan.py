@@ -41,3 +41,15 @@ def test_repository_scan_handles_container_ownership_and_other_working_directory
         check=True,
     )
     assert "Privacy scan passed" in result.stdout
+
+
+def test_only_the_exact_compile_flags_can_use_the_cargo_config_exception(tmp_path, monkeypatch):
+    path = tmp_path / "config.toml"
+    path.write_bytes(b'[env]\r\n_CL_ = "/MD"\r\n')
+    assert scanner.scan([path])
+    monkeypatch.setattr(scanner, "CARGO_CONFIG", path)
+    assert scanner.scan([path]) == []
+    path.write_text("[env]\nKEY = 'test'\n", encoding="utf-8")
+    assert scanner.scan([path])
+    path.write_text("[stt]\n", encoding="utf-8")
+    assert scanner.scan([path])
