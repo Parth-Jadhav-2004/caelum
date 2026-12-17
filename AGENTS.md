@@ -17,7 +17,7 @@ The [native port](docs/gpui-port.md) builds from `native/` with its own pinned t
 
 ## Release tooling and website
 
-The desktop engine and its regression tests live in Rust. Keep runtime assets in native/assets. Python handles release tooling, fixture preparation and verification. For paired replay, pass --reference-source pointing to an archived checkout at 821e74f and run its Python environment. Use [the website download UI](website/app.js) and [release generator](scripts/update-website-release.py) for signed package metadata. Run `node --test website/release-check.mjs` after website changes.
+The desktop engine and its regression tests live in Rust. Keep runtime assets in native/assets. Python handles release tooling, fixture preparation and verification. For paired replay, pass --reference-source pointing to an archived checkout at 821e74f and run its Python environment. Use [the website download UI](website/Download.jsx) and [release generator](scripts/update-website-release.py) for signed package metadata. The [React landing page](website/app.jsx) uses simulated dictation without microphone access. Run `npm ci --prefix website`, `node --test website/release-check.mjs` and `npm run build --prefix website` after website changes. Pages deploys `website/dist`.
 
 ## GitHub Actions
 

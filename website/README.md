@@ -1,17 +1,15 @@
 # Caelum product page
 
-Standalone HTML, CSS, and JavaScript, deployed at
+React, Radix UI and custom CSS, deployed at
 https://parth-jadhav-2004.github.io/caelum/ by `.github/workflows/website.yml`.
-No application build or package installation is needed to serve it.
-
-From the repository root:
+Use the Node version in `.node-version`. From the repository root run
 
 ```sh
-python -m http.server 4173 --bind 127.0.0.1 --directory website
+npm ci --prefix website
+npm run dev --prefix website
 ```
 
-Open `http://localhost:4173`. Serve over HTTP: ES modules and the release manifest
-are not designed to load from a `file://` URL.
+Build with `npm run build --prefix website`. Vite bundles the verified manifest into the site. Pages publishes only `website/dist`.
 
 ## Releases and downloads
 
@@ -49,9 +47,7 @@ failure prevents publication rather than inventing download links.
 
 ## Product and design
 
-The notebook illustrates native hold-to-talk on Hyprland. Holding the configured shortcut starts recording and shows the Listening pill. Releasing it stops capture and shows Processing. The full sentence then appears at once in the notebook, which kept focus throughout. The clock pauses offscreen or in a background tab and resumes at the same point. Visitors can pause it with the keyboard. With reduced motion or JavaScript disabled, the notebook starts with the completed sentence.
-
-“At your desk” uses native radio controls and a paper crossfade to switch examples. The FAQ starts with grouped native disclosures and enhances them with keyboard-operable buttons and panels that expand and contract together. Edit the download buttons and package label directly in `website/index.html`.
+Edit the page and sample phrases in `app.jsx`, the download dialog in `Download.jsx` and the optional ambient audio and fireflies in `Scene.jsx`. The demo simulates cleanup with fixed examples and never accesses the microphone. Motion starts paused for visitors who prefer reduced motion. Sound starts off.
 
 ## Publication and qualification
 

@@ -38,19 +38,24 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: npm ci --prefix website
       - name: Generate verified stable downloads
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/update-website-release.py
       - name: Check release manifest and download commands
         run: node --test website/release-check.mjs
+      - run: npm run build --prefix website
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Name the Pages artifact for this build attempt
         id: artifact
         run: echo "name=github-pages-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: website
+          path: website/dist
           name: ${{ steps.artifact.outputs.name }}
 
   deploy:

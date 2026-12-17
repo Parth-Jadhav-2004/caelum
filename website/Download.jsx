@@ -1,0 +1,120 @@
+import React, { useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import * as Select from "@radix-ui/react-select";
+import { Download, ChevronDown, X, Copy, Check } from "lucide-react";
+import { validateRelease } from "./release";
+import { packageChoices, unsupportedPlatform } from "./downloads";
+import manifest from "./release.json";
+
+function readRelease() {
+  try {
+    return validateRelease(manifest);
+  } catch {
+    return null;
+  }
+}
+const release = readRelease();
+const platform = [navigator.platform, navigator.userAgent];
+const matches = release ? packageChoices(release.packages, ...platform) : [];
+
+function CopyLine({ label, value }) {
+  const [state, set] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      set("Copied");
+    } catch {
+      set("Select text to copy");
+    }
+  }
+  return (
+    <div className="copy">
+      <div>
+        {label}
+        <button onClick={copy} aria-label={"Copy " + label}>
+          {state || <Copy size={16} />}
+        </button>
+      </div>
+      <code>{value}</code>
+    </div>
+  );
+}
+
+function Packages() {
+  const [item, set] = useState(matches[0]);
+  return (
+    <>
+      <Dialog.Description>
+        {unsupportedPlatform(...platform)
+          ? "No build for " + unsupportedPlatform(...platform) + ". "
+          : ""}
+        Caelum {release.version} for x86-64 desktops
+      </Dialog.Description>
+      <Select.Root
+        value={item?.id}
+        onValueChange={(id) => set(release.packages.find((p) => p.id === id))}
+      >
+        <Select.Trigger className="select" aria-label="Package">
+          <Select.Value placeholder="Choose a package" />
+          <ChevronDown size={18} />
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Content className="options" position="popper" sideOffset={4}>
+            <Select.Viewport>
+              {release.packages.map((p) => (
+                <Select.Item key={p.id} value={p.id}>
+                  <Select.ItemText>{p.name}</Select.ItemText>
+                  <Select.ItemIndicator>
+                    <Check size={16} />
+                  </Select.ItemIndicator>
+                </Select.Item>
+              ))}
+            </Select.Viewport>
+          </Select.Content>
+        </Select.Portal>
+      </Select.Root>
+      {item && (
+        <div key={item.id}>
+          <p>
+            {item.file} · {(item.size / 1048576).toFixed(1)} MiB
+          </p>
+          <CopyLine value={item.sha256} label="Signed SHA-256" />
+          {item.command && (
+            <CopyLine value={item.command} label="Install command" />
+          )}
+          <a className="btn primary" href={item.url}>
+            <Download size={18} />
+            Download {item.name}
+          </a>
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function Installer({ children }) {
+  return (
+    <Dialog.Root>
+      <Dialog.Trigger className="btn primary">
+        <Download size={19} />
+        {children}
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade" />
+        <Dialog.Content className="modal">
+          <Dialog.Close aria-label="Close">
+            <X />
+          </Dialog.Close>
+          <Dialog.Title>Download Caelum</Dialog.Title>
+          {release ? (
+            <Packages />
+          ) : (
+            <Dialog.Description>
+              Verified downloads are unavailable.
+            </Dialog.Description>
+          )}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

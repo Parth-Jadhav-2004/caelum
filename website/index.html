@@ -1,115 +1,70 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#eff3ef">
-  <title>Caelum — A first draft, spoken.</title>
-  <meta name="description" content="Caelum is open-source voice dictation for your desktop. See a spoken thought become a draft.">
-  <link rel="canonical" href="https://parth-jadhav-2004.github.io/caelum/">
-  <meta name="twitter:title" content="Caelum — A first draft, spoken.">
-  <meta name="twitter:description" content="Desktop dictation for the way you think. Watch a thought become a note.">
-  <meta property="og:url" content="https://parth-jadhav-2004.github.io/caelum/">
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="Caelum — A first draft, spoken.">
-  <meta property="og:description" content="Desktop dictation for the way you think. Watch a thought become a note.">
-  <meta property="og:image" content="https://parth-jadhav-2004.github.io/caelum/og.png">
-  <meta property="og:image:alt" content="Caelum stable release artwork showing a dictated draft titled Field notes on a laptop.">
-  <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://parth-jadhav-2004.github.io/caelum/og.png">
-  <meta name="twitter:image:alt" content="Caelum stable release artwork showing a dictated draft titled Field notes on a laptop.">
-  <link rel="icon" href="./mark.svg" type="image/svg+xml">
-  <link rel="preload" as="font" type="font/woff2" href="./fonts/inter-latin-wght-normal.woff2" crossorigin>
-  <link rel="stylesheet" href="./style.css?v=18">
-  <script type="module" src="./app.js?v=18"></script>
-</head>
-<body>
-<a class="skip" href="#main">Skip to content</a>
-<header class="wrap mast">
-  <a class="brand" href="#main"><img alt="" src="./mark.svg">Caelum</a>
-  <nav aria-label="Main navigation"><a href="#studio">Demo</a><a href="#features">Features</a><a href="#questions">FAQ</a><a class="repo-icon" href="https://github.com/Parth-Jadhav-2004/caelum" aria-label="Caelum on GitHub" title="Caelum on GitHub"><img src="./media/github.svg" width="20" height="20" alt=""></a></nav>
-</header>
-<main id="main">
-  <section class="hero wrap">
-    <p class="category"><span class="signal" aria-hidden="true">▂▅▇▃</span> Dictation for Linux and Windows</p>
-    <h1>A first draft, <em>spoken.</em></h1>
-    <p class="lede">Dictate with a shortcut or the Record button.<br> Your full draft appears after recording stops and processing finishes.</p>
-    <div class="actions"><!-- ui:hero --><details class="download-menu"><summary data-slot="button" data-variant="default" data-size="lg" class="inline-flex shrink-0 items-center justify-center gap-2 text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 [&amp;_svg:not([class*=&#x27;size-&#x27;])]:size-4 bg-primary text-primary-foreground hover:bg-primary/90 h-10 rounded-md px-6 has-[&gt;svg]:px-4 button"><span class="download-title">Download Caelum</span><svg class="menu-chevron" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"></path></svg></summary><div class="package-options"><a href="#download">Choose a verified package</a></div></details><!-- /ui:hero --><!-- ui:star --><link rel="preload" as="image" href="./media/github.svg"/><a href="https://github.com/Parth-Jadhav-2004/caelum" aria-label="Star Caelum on GitHub" title="Star Caelum on GitHub" data-slot="button" data-variant="outline" data-size="lg" class="inline-flex shrink-0 items-center justify-center gap-2 text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 [&amp;_svg:not([class*=&#x27;size-&#x27;])]:size-4 border bg-background shadow-none hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50 h-10 rounded-md px-6 has-[&gt;svg]:px-4 github-star"><img src="./media/github.svg" width="22" height="22" alt=""/></a><!-- /ui:star --></div>
-  </section>
-
-  <section class="studio wrap" id="studio" aria-label="How Caelum works">
-    <figure class="desk-demo" data-phase="inserted">
-      <div class="desk-stage" aria-hidden="true">
-        <div class="desk-window">
-          <div class="desk-bar"><span class="window-lights"><i></i><i></i><i></i></span>Studio notebook<span>✎</span></div>
-          <div class="desk-page"><small>Notebook &nbsp;/&nbsp; Production</small><h3>Field notes</h3>
-            <p>Pick up the keys on Thursday.</p>
-            <p class="desk-line"><span>Move the sound check to Friday.</span><i></i></p>
-          </div>
-          <div class="desk-hud">
-            <span class="desk-keys"><kbd>Hold your shortcut</kbd></span>
-            <span class="desk-pill listen"><img src="./mark.svg" alt=""> Shortcut held · Listening</span>
-            <span class="desk-pill processing"><img src="./mark.svg" alt=""> Released · Processing</span>
-            <span class="desk-pill done">✓ &nbsp; Inserted</span>
-          </div>
-        </div>
-      </div>
-      <figcaption><span><i class="desk-dot"></i> Hyprland <b>/</b> Notebook in focus</span><button type="button" class="motion-toggle" hidden>Pause animation</button></figcaption>
-      <p class="sr">In this native Hyprland example, holding the configured shortcut starts recording and opens the Listening pill. Releasing the shortcut stops recording. The pill shows Processing. When processing finishes, the complete sentence appears in the notebook that kept focus.</p>
-    </figure>
-  </section>
-  <section class="samples wrap split" aria-labelledby="samples-title">
-    <div><p class="eyebrow">01 / At your desk</p><h2 id="samples-title">What would <br>you write?</h2>
-      <fieldset class="sample-picker"><legend class="sr">Choose an example draft</legend>
-        <label><input type="radio" name="sample" value="note" checked>Note</label>
-        <label><input type="radio" name="sample" value="message">Message</label>
-        <label><input type="radio" name="sample" value="email">Email</label>
-      </fieldset>
-    </div>
-    <div class="paper-stack">
-      <article class="sample-paper note"><small>Field notebook <span>01 / 03</span></small><h3>Location scout</h3><p>Come back just before sunset. The west wall catches the last of the light.</p><span class="paper-sign">Studio notes</span></article>
-      <article class="sample-paper message"><small>Team message <span>02 / 03</span></small><h3>Sound check</h3><p>Meet me at the studio at four. I’ll bring the recorder and a spare cable.</p><span class="paper-sign">To the crew</span></article>
-      <article class="sample-paper email"><small>Email draft <span>03 / 03</span></small><h3>Friday’s session</h3><p>Hi Mira, the first cut is ready. Could you listen to the opening before we meet?</p><span class="paper-sign">To Mira</span></article>
-    </div>
-  </section>
-  <section class="product-info wrap" id="features" aria-labelledby="features-title">
-    <p class="eyebrow">02 / The toolkit</p><h2 id="features-title">The words are yours.</h2>
-    <div class="details">
-      <article><div class="specimen terms" aria-hidden="true"><span>+ Mira</span><span>+ Caelum</span></div><h3>Your vocabulary</h3><p>Give names and specialist terms the spelling you use.</p></article>
-      <article><div class="specimen proof" aria-hidden="true"><s>Um,</s> let’s begin<i>.</i></div><h3>Optional cleanup</h3><p>Smooth out hesitations, or keep the words exactly as spoken.</p></article>
-      <article><div class="specimen device" aria-hidden="true"><span>✓</span> On device</div><h3>Offline dictation</h3><p>Download a speech model once. Then write without Wi-Fi or an API key.</p></article>
-      <article><div class="specimen archive" aria-hidden="true"><i></i><i></i><i></i></div><h3>Local history</h3><p>Find an earlier draft, delete it, or turn saving off.</p></article>
-    </div>
-  </section>
-  <section class="questions wrap split" id="questions" aria-labelledby="questions-title">
-    <div class="faq-heading"><p class="eyebrow">03 / FAQ</p><h2 id="questions-title">Before your <br>first draft.</h2></div>
-    <div class="faq-list">
-      <details name="faq" open><summary>How do I get started?<span aria-hidden="true"></span></summary><div class="answer"><p>Choose a local model or online provider, test your microphone, and pick a shortcut. Try a sentence in setup before returning to your work.</p></div></details>
-      <details name="faq">
-        <summary>Does Caelum work offline?<span aria-hidden="true"></span></summary>
-        <div class="answer"><p>Yes. The stable release supports offline dictation on Linux and Windows. In setup, select <strong>On this computer</strong> under <strong>Transcribe with</strong>. While online, choose a model that supports your dictation language and fits your available memory, then select <strong>Download and continue</strong>. Once the download finishes, you can dictate offline without an API key.</p></div>
-      </details>
-      <details name="faq"><summary>Where do my words go?<span aria-hidden="true"></span></summary><div class="answer"><p>On-device transcription stays on your computer. Online transcription sends speech and vocabulary to your provider; online cleanup sends the transcript. History stores text locally, unencrypted, and never saves audio.</p><a href="https://github.com/Parth-Jadhav-2004/caelum/blob/main/docs/privacy.md">Read the privacy details ↗</a></div></details>
-      <details name="faq"><summary>Can I dictate into my writing app?<span aria-hidden="true"></span></summary>
-        <div class="answer">
-          <p>Click the field where you want to write, then use your dictation shortcut and keep the field focused. Caelum inserts into supported text fields. On native Hyprland, X11 and Windows, it can paste formatted lists into a browser editor or terminal using the system clipboard. You can turn off formatted paste in Privacy &amp; data.</p>
-          <p>If your desktop does not grant a shortcut, use Record and Finish recording on Home. You can view an undelivered transcript there.</p>
-        </div>
-      </details>
-      <details name="faq"><summary>What does it cost?<span aria-hidden="true"></span></summary><div class="answer"><p>Caelum is free and open source. Local transcription runs on your hardware. If you connect an online provider, its pricing applies to your account.</p></div></details>
-    </div>
-  </section>
-  <section class="download" id="download"><div class="wrap download-grid">
-    <div><p class="category" data-release-label>Desktop app</p><h2>Make room<br>for your voice.</h2><p>Get Caelum for your desktop.</p></div>
-    <div class="install"><!-- ui:label --><label data-slot="label" class="flex items-center gap-2 text-sm leading-none font-medium select-none group-data-[disabled=true]:pointer-events-none group-data-[disabled=true]:opacity-50 peer-disabled:cursor-not-allowed peer-disabled:opacity-50" for="distro">Choose your package</label><!-- /ui:label -->
-      <select id="distro" disabled><option>Choose a package</option></select>
-      <p id="distro-info" aria-live="polite"></p>
-      <!-- ui:release --><a id="release-link" aria-disabled="true" data-slot="button" data-variant="default" data-size="default" class="inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 [&amp;_svg:not([class*=&#x27;size-&#x27;])]:size-4 bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 py-2 has-[&gt;svg]:px-3 button">Choose a verified package above</a><!-- /ui:release -->
-      <div id="package-checksum" hidden><label for="package-hash">Signed SHA-256</label><code id="package-hash" tabindex="0"></code></div>
-      <div id="install-instructions" hidden><label for="install-command">Install command</label><code id="install-command" tabindex="0"></code><!-- ui:copy --><button data-slot="button" data-variant="outline" data-size="sm" class="inline-flex shrink-0 items-center justify-center text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 [&amp;_svg:not([class*=&#x27;size-&#x27;])]:size-4 border bg-background shadow-none hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50 h-8 gap-1.5 rounded-md px-3 has-[&gt;svg]:px-2.5" id="copy-install">Copy command</button><!-- /ui:copy --> <span id="copy-status" role="status"></span></div>
-      <a id="checksum-link" hidden>Convenience checksum list ↗</a><small id="checksum-note" class="checksum-note" hidden>Use Signed SHA-256 above to authenticate your package.</small>
-    </div>
-  </div></section>
-</main>
-<footer class="wrap"><a class="brand" href="#main"><img src="./mark.svg" alt="">Caelum</a><a href="https://github.com/Parth-Jadhav-2004/caelum" aria-label="Caelum source on GitHub" title="Caelum source on GitHub"><img src="./media/github.svg" width="22" height="22" alt=""></a></footer>
-</body></html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#081716" />
+    <title>Caelum — Voice dictation for Windows and Linux</title>
+    <meta
+      name="description"
+      content="Caelum is open-source voice dictation for your desktop. See a spoken thought become a draft."
+    />
+    <link rel="canonical" href="https://parth-jadhav-2004.github.io/caelum/" />
+    <meta
+      name="twitter:title"
+      content="Caelum — Voice dictation for Windows and Linux"
+    />
+    <meta
+      name="twitter:description"
+      content="Desktop dictation for the way you think. Watch a thought become a note."
+    />
+    <meta
+      property="og:url"
+      content="https://parth-jadhav-2004.github.io/caelum/"
+    />
+    <meta property="og:type" content="website" />
+    <meta
+      property="og:title"
+      content="Caelum — Voice dictation for Windows and Linux"
+    />
+    <meta
+      property="og:description"
+      content="Desktop dictation for the way you think. Watch a thought become a note."
+    />
+    <meta
+      property="og:image"
+      content="https://parth-jadhav-2004.github.io/caelum/og.png"
+    />
+    <meta
+      property="og:image:alt"
+      content="Caelum voice dictation beside a listener overlooking a moonlit lake."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:image"
+      content="https://parth-jadhav-2004.github.io/caelum/og.png"
+    />
+    <meta
+      name="twitter:image:alt"
+      content="Caelum voice dictation beside a listener overlooking a moonlit lake."
+    />
+    <link rel="icon" href="./mark.svg" type="image/svg+xml" />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="./fonts/inter-latin-wght-normal.woff2"
+      crossorigin
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript
+      >Caelum is open-source desktop dictation.
+      <a href="https://github.com/Parth-Jadhav-2004/caelum/releases/latest"
+        >Get the latest release</a
+      ></noscript
+    >
+    <script type="module" src="./app.jsx"></script>
+  </body>
+</html>
