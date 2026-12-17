@@ -39,7 +39,7 @@ After desktop acceptance and all required checks pass, use **Create a merge comm
 gh workflow run publish.yml --ref main -f channel=production -f candidate_run_id="$RUN" -f rc_number="$RC" -f desktop_qualified=true
 ```
 
-The release job downloads the candidate, reconstructs its RC manifest, verifies the Nightly signature and compares every public RC asset with the tested candidate. It then signs a stable manifest for the same package bytes with the production key. Only this job can mark the stable tag Latest. The stable updater reads signed metadata from Latest. Pages regenerates its download inventory from the published stable assets.
+The release job downloads the candidate, reconstructs its RC manifest, verifies the Nightly signature and compares every public RC asset with the tested candidate. It then signs a stable manifest for the same package bytes with the production key. Only this job can mark the stable tag Latest. The stable updater reads signed metadata from Latest. The website workflow calls the Vercel deploy hook after publication. Vercel regenerates the verified download inventory during the build. See [website setup](../website/README.md).
 
 ## Interrupted releases and recovery
 

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import MarkdownIt from "markdown-it";
 import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
-import { sections, docUrl, repo, newTab } from "../../navigation";
+import { siteOrigin, sections, docUrl, repo, newTab } from "../../navigation";
 
 const pages = sections.flatMap(([, links]) => links);
 
@@ -19,12 +19,16 @@ export async function getStaticProps({ params }) {
   const entry = pages.find(([, id]) => id === slug);
   if (!entry) return { notFound: true };
   const [label, , file] = entry;
-  const source = await readFile(path.resolve("..", file), "utf8");
+  // These files are read only while generating static pages.
+  const source = await readFile(
+    /* turbopackIgnore: true */ path.resolve("..", file),
+    "utf8",
+  );
   const md = new MarkdownIt({ html: false });
   md.renderer.rules.link_open = (tokens, idx, options, env, renderer) => {
     const token = tokens[idx];
     let href = token.attrGet("href");
-    if (!href.startsWith("/caelum/") && !/^(?:[a-z]+:|#)/i.test(href)) {
+    if (!/^(?:[a-z]+:|#|\/)/i.test(href)) {
       const [relative, fragment] = href.split("#");
       const destination = path.posix.join(path.posix.dirname(file), relative);
       const page = pages.find(([, , name]) => name === destination);
@@ -35,7 +39,7 @@ export async function getStaticProps({ params }) {
           asset,
         )
       )
-        href = "/caelum/" + asset;
+        href = "/" + asset;
       else href = repo + "/blob/main/" + destination;
       token.attrSet("href", href + (fragment ? "#" + fragment : ""));
     }
@@ -60,15 +64,15 @@ export default function Documentation({ slug, label, html }) {
     <div className="docs">
       <Head>
         <title>{label} | Caelum Docs</title>
-        <link rel="icon" href="/caelum/mark.svg" />
+        <link rel="icon" href="/mark.svg" />
         <link
           rel="canonical"
-          href={"https://parth-jadhav-2004.github.io" + docUrl(slug)}
+          href={siteOrigin + docUrl(slug)}
         />
       </Head>
       <header className="docsHeader">
-        <a className="brand" href="/caelum/">
-          <img src="/caelum/mark.svg" alt="" />
+        <a className="brand" href="/">
+          <img src="/mark.svg" alt="" />
           Caelum
         </a>
         <a className="docsHome" href={docUrl("")}>

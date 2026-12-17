@@ -540,7 +540,7 @@ nav a:hover,
 }
 .frontEdge {
   aspect-ratio: 1376/55;
-  background: url("/caelum/front-edge.png") 31.91% 46.5% / 125.51% auto
+  background: url("/front-edge.png") 31.91% 46.5% / 125.51% auto
     no-repeat;
   mix-blend-mode: screen;
 }
@@ -549,7 +549,7 @@ nav a:hover,
   inset: 3.36% 1.8% 1.5%;
   overflow: hidden;
   border-radius: 1.25cqw;
-  background: #151719 url("/caelum/wallpaper.webp") center/100% 100% no-repeat;
+  background: #151719 url("/wallpaper.webp") center/100% 100% no-repeat;
   color: #202124;
 }
 .appWindow {

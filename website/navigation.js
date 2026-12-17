@@ -1,3 +1,4 @@
+export const siteOrigin = "https://caelum.parthjadhav.dev";
 export const repo = "https://github.com/Parth-Jadhav-2004/caelum";
 export const newTab = { target: "_blank", rel: "noopener noreferrer" };
 
@@ -33,5 +34,5 @@ export const sections = [
   ],
 ];
 export function docUrl(slug) {
-  return "/caelum/docs/" + (slug ? slug + "/" : "");
+  return "/docs/" + (slug ? slug + "/" : "");
 }

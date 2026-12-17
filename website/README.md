@@ -1,7 +1,6 @@
 # Caelum product page
 
-Next.js, Radix UI and custom CSS, deployed at
-https://parth-jadhav-2004.github.io/caelum/ by `.github/workflows/website.yml`.
+Vercel serves the Next.js site at https://caelum.parthjadhav.dev/.
 Use the Node version in `.node-version`. From the repository root run
 
 ```sh
@@ -10,16 +9,22 @@ npm run dev --prefix website
 # Open http://localhost:3000/caelum
 ```
 
-Build with `npm run build --prefix website`. Next.js statically exports the verified manifest into the site. Pages publishes only `website/dist`.
+Build locally with `npm run build --prefix website`.
+
+## Vercel setup
+
+Import the repository with the Next.js preset, root directory `website` and default output directory. Enable **Include files outside the root directory in the Build Step** for the guides, signature verifier and trust files. Leave the build command override off so [vercel.json](vercel.json) refreshes and checks the signed downloads before building.
+
+Connect the production branch to Vercel for Git deployments. Create a deploy hook for that branch and store its URL in the GitHub Actions repository secret `VERCEL_DEPLOY_HOOK`. The [website workflow](../.github/workflows/website.yml) requests a rebuild on stable releases or manual dispatch. The publish workflow dispatches it explicitly because releases created with the GitHub token do not trigger release events.
 
 ## Documentation
 
-Open /caelum/docs/ for the user guide. Edit platform and first-run instructions in `guides/`. The [page list](navigation.js) supplies both footer links and documentation navigation. The build renders Markdown with raw HTML disabled, resolves links to other guides locally, and opens external links in new tabs. Keep the website workflow's path filters in sync with source files outside this directory.
+Open /docs/ for the user guide. Edit platform and first-run instructions in `guides/`. The [page list](navigation.js) supplies both footer links and documentation navigation. The build renders Markdown with raw HTML disabled, resolves links to other guides locally, and opens external links in new tabs.
 
 ## Releases and downloads
 
 `release.json` is the only source of the version, supported distributions, and
-package filenames. Pages regenerates it from Latest after verifying `update.json`
+package filenames. Vercel regenerates it from Latest after verifying `update.json`
 with the repository's committed Ed25519 trust policy. Every displayed filename,
 size, and SHA-256 digest comes from that authenticated metadata. The Windows
 installer and AppImage links appear when their signed release assets are available.
@@ -43,26 +48,19 @@ HTTP HEAD. Missing signed targets and packages returning 404 are omitted; invali
 expired, mismatched, or untrusted metadata aborts publication. Users compare their
 download with the signed hash displayed by the page.
 
-Pages runs this generator before deployment on website changes, a published
-release, or an explicit dispatch from successful production publication (needed
-because releases created using GITHUB_TOKEN do not trigger release workflows). It checks
-out `main` for the site and updates the deployment artifact without committing
-back to the repository. The workflow can also be run manually. A generation
-failure prevents publication rather than inventing download links.
-
 ## Product and design
 
 Edit the app previews and looping shortcut sequence in `Demo.jsx`, the online and offline model cards and FAQs in `app.jsx`, the download dialog in `Download.jsx` and the river in `Scene.jsx`. The demo shows the meter while the keys are held, hides it on release and then inserts the example in the app field. It never accesses the microphone. Reduced motion shows the finished text.
 
 ## Publication and qualification
 
-The selector and no-JavaScript link lead to the published stable release. Pages regenerates its inventory from Latest after publication. Check the deployed version, download buttons and checksums before updating the checked-in manifest.
+The selector and no-JavaScript link lead to the published stable release. Vercel regenerates its inventory from Latest after publication. Check the deployed version, download buttons and checksums before updating the checked-in manifest.
 
 ## Download counts
 
 Run `scripts/download-counts.sh` with GitHub CLI and jq to retrieve GitHub's cumulative installer requests for every published release. The **Installer downloads** workflow saves a daily JSON snapshot and a per-release summary. Counts include repeat downloads and updater requests. Checksums, signatures and provenance files are excluded.
 
-GitHub Pages is the primary deployment. The website has no Vercel visitor analytics integration. Release download totals come from GitHub independently of visits to the site.
+The website has no Vercel visitor analytics integration. Release download totals come from GitHub independently of visits to the site.
 
 ## Demo assets
 

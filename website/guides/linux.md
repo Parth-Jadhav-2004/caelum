@@ -4,7 +4,7 @@ Choose a package for your x86-64 distribution or use the portable AppImage. On-d
 
 ## Choose a package
 
-Select **Download Caelum** on the [Caelum homepage](/caelum/). Choose the package that matches your distribution and version. If the menu cannot identify your distribution, select it manually.
+Select **Download Caelum** on the [Caelum homepage](/). Choose the package that matches your distribution and version. If the menu cannot identify your distribution, select it manually.
 
 - **Ubuntu or Debian** uses a DEB package.
 - **Fedora** uses an RPM package.
