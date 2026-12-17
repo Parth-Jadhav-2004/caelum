@@ -21,6 +21,8 @@ The desktop engine and its regression tests live in Rust. Keep runtime assets in
 
 ## GitHub Actions
 
+The [Windows installer](native/packaging/windows.nsi) uses the existing Caelum registration and preserves the profile in AppData. It retires the old Tauri launcher and converts the Caelum Native preview registration to Caelum. Check migration and removal in the disposable Windows CI runner with synthetic data.
+
 [Checks](.github/workflows/ci.yml) and [Windows desktop](.github/workflows/windows.yml) cancel superseded runs independently per PR. [Desktop candidate](.github/workflows/release.yml) calls both workflows and retains separate builds for each commit. Keep manual runs independent. The GPUI job runs on pull requests and candidate builds for Windows and Linux with its own toolchain, lockfile and runtime archive cache. Rust caches are scoped by platform, toolchain and Cargo lockfile. Bump the cache prefix when changing the build environment. Native checks and release provenance reject tracked changes after building.
 
 Run `bash scripts/check-workflows.sh` for workflow edits. Run `uv sync --locked --extra dev`, `uv run ruff check tests scripts` and `uv run pytest -q` on Linux. On Windows use the selection in windows.yml. [Native build commands](docs/desktop-reference.md) · [Desktop acceptance](docs/acceptance.md) · [Release procedure](docs/releasing.md) · [Website and aggregate download counts](website/README.md)

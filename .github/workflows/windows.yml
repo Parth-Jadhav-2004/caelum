@@ -60,6 +60,7 @@ jobs:
           $install = Start-Process $installer.FullName -WindowStyle Hidden -ArgumentList "/S /PORTABLE /D=$dest" -Wait -PassThru
           if ($install.ExitCode) { throw 'Install failed' }
           & "$dest\caelum.exe" --profile "$env:RUNNER_TEMP\smoke" models list | Out-String
+          ./scripts/check-windows-upgrade.ps1 -Installer $installer.FullName
           git diff --exit-code HEAD --
           New-Item -ItemType Directory dist/candidate
           $version = python -c "import tomllib; print(tomllib.load(open('native/Cargo.toml','rb'))['package']['version'])"
