@@ -150,15 +150,13 @@ fn printable(text: &str) -> bool {
             .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
 }
 #[cfg(any(windows, feature = "desktop", test))]
-fn paste_text(text: &str, terminal: bool, allow_layout: bool) -> Option<String> {
+fn insertion_text(text: &str, terminal: bool) -> Option<String> {
     if text.trim().is_empty() {
         return None;
     }
     let lines = text.replace("\r\n", "\n");
     if !printable(text)
-        && !(allow_layout
-            && lines.contains(['\n', '\t'])
-            && printable(&lines.replace(['\n', '\t'], " ")))
+        && !(lines.contains(['\n', '\t']) && printable(&lines.replace(['\n', '\t'], " ")))
     {
         return None;
     }
@@ -191,15 +189,14 @@ mod tests {
     #[test]
     fn preserve_lists_only_in_editors_and_never_forward_controls() {
         let s = "Intro\r\n1. One\n2. Two\tend";
-        assert_eq!(paste_text(s, false, true).as_deref(), Some(s));
+        assert_eq!(insertion_text(s, false).as_deref(), Some(s));
         assert_eq!(
-            paste_text(s, true, true).as_deref(),
+            insertion_text(s, true).as_deref(),
             Some("Intro 1. One 2. Two end")
         );
-        assert_eq!(paste_text(s, false, false), None);
         for bad in ["\u{1b}", "a\0b", "a\n\u{7}", "a\u{7f}b", "x\r"] {
-            assert!(paste_text(bad, true, true).is_none());
-            assert!(paste_text(bad, false, true).is_none());
+            assert!(insertion_text(bad, true).is_none());
+            assert!(insertion_text(bad, false).is_none());
         }
     }
 }

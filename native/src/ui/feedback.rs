@@ -54,7 +54,11 @@ impl Feedback {
                         .into(),
                 ),
                 Problem::Expired => {
-                    Some("Retry window expired. Pending audio discarded; record again.".into())
+                    let expiry = "Retry window expired. Pending audio discarded. Record again.";
+                    Some(match &self.dictation {
+                        Some(reason) => format!("{reason} — {expiry}"),
+                        None => expiry.into(),
+                    })
                 }
                 _ => return,
             },
@@ -405,6 +409,12 @@ mod tests {
         );
         assert!(state.dictation.is_none());
         state.observe_dictation(
+            &Event::RetryProblem(online::Failure::NoMemory),
+            Dictation,
+            Phase::Retry,
+            10,
+        );
+        state.observe_dictation(
             &Event::Notice(session::Notice {
                 kind: Dictation,
                 problem: session::Problem::Expired,
@@ -414,6 +424,13 @@ mod tests {
             10,
         );
         assert!(state.dictation.as_ref().unwrap().contains("expired"));
+        assert!(
+            state
+                .dictation
+                .as_ref()
+                .unwrap()
+                .contains(&online::Failure::NoMemory.to_string())
+        );
         state.observe_dictation(&Event::Forget, Dictation, Phase::Idle, 10);
         assert!(state.dictation.is_none());
     }

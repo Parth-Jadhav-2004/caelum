@@ -2,12 +2,12 @@
 pkgname=caelum
 pkgver=0.5.9
 pkgrel=1
-_commit=689ed4b6edfb59e611c0f5eb0260781fe52f5a29
+_commit=c609e9c66481dbad655bcfec072a6c435fc83b39
 pkgdesc='Linux dictation with GPUI and local transcript history'
 arch=('x86_64')
 url='https://github.com/Parth-Jadhav-2004/caelum'
 license=('MIT')
-depends=('glibc' 'gcc-libs' 'alsa-lib' 'libpulse' 'libxcb' 'libxkbcommon-x11' 'wayland' 'vulkan-icd-loader' 'libglvnd' 'libnotify' 'libsecret' 'wl-clipboard' 'xclip' 'xdotool' 'systemd' 'polkit' 'xdg-utils' 'ca-certificates')
+depends=('glibc' 'gcc-libs' 'alsa-lib' 'libpulse' 'libxcb' 'libxkbcommon-x11' 'wayland' 'vulkan-icd-loader' 'libglvnd' 'libnotify' 'libsecret' 'systemd' 'polkit' 'xdg-utils' 'ca-certificates')
 makedepends=('git' 'rustup' 'zstd' 'cmake' 'ninja' 'patchelf' 'fontconfig' 'pkgconf')
 # VCS sources cannot be checksummed by makepkg; the full reviewed commit binds the source identity.
 source=("git+$url.git#commit=$_commit")

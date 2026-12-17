@@ -92,6 +92,9 @@ fn report(next: Phase, kind: Kind) -> Option<(&'static str, bool)> {
         Phase::Starting => "Recording. Release your shortcut or choose Finish recording in Caelum.",
         Phase::Processing => "Processing dictation…",
         Phase::Refining => "Cleaning up your words…",
+        Phase::WaitingForFocus => {
+            "Return to the original field within 60 seconds to insert your text."
+        }
         Phase::Retry => "Dictation failed. Retry or cancel in Caelum.",
         _ => return None,
     };
@@ -386,6 +389,12 @@ impl X11Pill {
         self.connection.configure_window(self.id, &position)?;
         self.connection.flush()?;
         Ok(())
+    }
+}
+
+pub fn pill_visibility(window: &gpui::Window, show: bool) {
+    if let Some(id) = x11_window(window) {
+        let _ = map_x11(id, show);
     }
 }
 

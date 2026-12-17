@@ -271,7 +271,12 @@ impl Workspace {
                 );
             }
             "language" => self.put("language", value, w, cx),
-            "shortcut" => self.put("hotkey", value, w, cx),
+            "shortcut" => {
+                let mut next = cfg.app.clone();
+                next.hotkey = value.into();
+                platform::validate_hotkey(&self.cfg.app, &next)?;
+                self.put("hotkey", value, w, cx);
+            }
             "retention" => {
                 cfg.desktop.history_forever = value == "forever";
                 if !cfg.desktop.history_forever {
@@ -287,7 +292,10 @@ impl Workspace {
         if matches!(key, "appearance" | "accent") {
             self.apply_theme(w, cx);
         }
-        if !self.progress.complete && matches!(key, "mic" | "shortcut" | "mode") {
+        if self.progress.complete && matches!(key, "engine" | "shortcut") {
+            // Apply the new route or binding before the next shortcut press.
+            self.flush(w, cx)?;
+        } else if !self.progress.complete && matches!(key, "mic" | "shortcut" | "mode") {
             self.save_setup_changes(w, cx)?;
             if key == "mic" {
                 self.shell.mic_passed = false;
@@ -317,7 +325,6 @@ impl Workspace {
         let d = &mut self.draft.desktop;
         match key {
             "history" => d.history_enabled = !d.history_enabled,
-            "paste" => d.paste_formatted = !d.paste_formatted,
             "updates" => d.check_updates = !d.check_updates,
             "online-rules" => {
                 self.draft.cleanup.online_replacements = !self.draft.cleanup.online_replacements
@@ -470,6 +477,7 @@ impl Workspace {
             Cmd::ListenShortcut => {
                 self.can_edit()?;
                 self.end_test();
+                w.focus(&self.focus, cx);
                 self.shell.shortcut = Some(Vec::new());
                 self.control.send(CaptureAction::TestShortcut(true));
             }
@@ -558,28 +566,6 @@ impl Workspace {
             Cmd::Launcher => {
                 platform::install_launcher(&self.profile)?;
                 self.info("Added to app launcher.");
-            }
-            Cmd::Copy(id, value) => {
-                self.shell.copy_hints.dismiss(cx);
-                ensure!(
-                    platform::copy(&value),
-                    "The clipboard is unavailable. Try copying again."
-                );
-                self.shell.copied = Some(id);
-                self.shell.notice_id += 1;
-                let revision = self.shell.notice_id;
-                cx.spawn_in(w, async move |weak, cx| {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(1800))
-                        .await;
-                    let _ = weak.update(cx, |v, cx| {
-                        if v.shell.notice_id == revision {
-                            v.shell.copied = None;
-                            cx.notify();
-                        }
-                    });
-                })
-                .detach();
             }
             Cmd::View(id) => {
                 self.opened = (self.opened.as_ref() != Some(&id)).then_some(id);

@@ -3,7 +3,7 @@ use gpui::{FontWeight, Hsla, Stateful};
 
 gpui_kit_assets::icon_assets!(pub(super) Assets,[
     House,ChartNoAxesColumn,RotateCcwClock,BookOpen,Settings,PanelLeft,PanelLeftClose,PanelLeftOpen,Clock3,Square,RotateCcw,ChevronLeft,Ellipsis,Mic,CircleStop,Pause,Play,
-    CircleCheck,Check,Copy,Eye,Trash,Search,Download,RefreshCw,Plus,X,ArrowRight,ArrowLeft,
+    CircleCheck,Check,Eye,Trash,Search,Download,RefreshCw,Plus,X,ArrowRight,ArrowLeft,
     ArrowUpRight,ChevronRight,ChevronDown,AudioLines,CalendarDays,Cloud,Cpu,ShieldCheck,Sun,Moon,KeyRound,FlaskConical,EyeOff,OctagonX,Info,
 ]);
 
@@ -71,9 +71,6 @@ pub(super) fn solid(surface: Hsla, color: Hsla, opacity: f32) -> Hsla {
 impl Palette {
     pub(super) fn field_fill(self) -> Hsla {
         solid(self.bg, self.input, 0.3)
-    }
-    pub(super) fn selection_on(self, surface: Hsla) -> Hsla {
-        solid(surface, self.primary, 0.25)
     }
     pub fn from(cfg: &Config, appearance: WindowAppearance) -> Self {
         let dark = match cfg.desktop.theme.as_str() {
@@ -263,6 +260,7 @@ pub(super) fn brand(p: Palette, sidebar: bool) -> Div {
 }
 pub(super) fn keycaps(shortcut: &str, p: Palette, large: bool) -> Stateful<Div> {
     let mut keys = hstack()
+        .when(large, |d| d.focus_target())
         .id("keycaps")
         .flex_wrap()
         .gap(px(if large { 5. } else { 4. }))
@@ -584,7 +582,7 @@ pub(super) fn icon_button(
         .when(
             !matches!(
                 cmd,
-                Cmd::Sidebar | Cmd::Copy(..) | Cmd::Model("menu", _) | Cmd::Expand("history-menu")
+                Cmd::Sidebar | Cmd::Model("menu", _) | Cmd::Expand("history-menu")
             ),
             |d| {
                 d.tooltip(move |window, cx| {

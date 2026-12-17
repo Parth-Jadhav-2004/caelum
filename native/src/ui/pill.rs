@@ -7,6 +7,11 @@ const WIDTH: f32 = 120.;
 const HEIGHT: f32 = 36.;
 const DOT_WIDTH: f32 = 5.;
 const BAR_WIDTH: f32 = 5.;
+const START_HEIGHT: f32 = 9.;
+
+fn recording(phase: Phase) -> bool {
+    matches!(phase, Phase::Starting | Phase::Listening)
+}
 
 pub(super) struct Pill {
     phase: Phase,
@@ -29,8 +34,13 @@ pub(super) fn enabled(profile: &Profile) -> Result<bool> {
 
 fn targets(phase: Phase, level: &Level) -> [f32; 13] {
     match phase {
-        Phase::Listening => std::array::from_fn(|i| 5. + 19. * level.bars[i + 2].clamp(0., 1.)),
-        Phase::Starting => [6.; 13],
+        Phase::Starting => [START_HEIGHT; 13],
+        Phase::Listening if !level.has_meter_reading() => [START_HEIGHT; 13],
+        Phase::Listening => {
+            // The newest 20 ms block is at the right edge of the history.
+            let recent = &level.bars[level.bars.len() - 13..];
+            std::array::from_fn(|i| DOT_WIDTH + 19. * recent[i].clamp(0., 1.))
+        }
         _ => [DOT_WIDTH; 13],
     }
 }
@@ -190,6 +200,13 @@ impl Pill {
 
 impl Render for Pill {
     fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(target_os = "linux")]
+        if !recording(self.phase) && self.placement.x11.is_none() {
+            // A hidden layer must not intercept clicks in the editor.
+            window.set_input_region(Some(&[]));
+            self.placement.input_dirty = true;
+            return div().into_any_element();
+        }
         let now = Instant::now();
         let dt = now.duration_since(self.frame).as_secs_f32().min(0.033);
         self.frame = now;
@@ -226,7 +243,7 @@ impl Render for Pill {
         }
         #[cfg(target_os = "linux")]
         let base = self.placement.draggable(base, window, _cx);
-        base.child(bars)
+        base.child(bars).into_any_element()
     }
 }
 
@@ -257,15 +274,34 @@ impl Pill {
             entity.update(cx, |state, _| {
                 state.placement.x11 = platform::pill(window, WIDTH);
             });
+            if !recording(entity.read(cx).phase) {
+                platform::pill_visibility(window, false);
+            }
         }
         entity
     }
     fn update(entity: &Entity<Self>, phase: Phase, level: Level, cx: &mut App) {
-        entity.update(cx, |state, cx| {
+        let changed = entity.update(cx, |state, cx| {
+            let changed = recording(state.phase) != recording(phase);
+            #[cfg(target_os = "linux")]
+            if !recording(phase) {
+                state.placement.grab = None;
+            }
+            // Starting and Listening can arrive before the same render pass.
+            // Acknowledge the shortcut immediately, then smooth live audio.
+            if phase == Phase::Starting {
+                state.heights = targets(phase, &level);
+            }
             state.phase = phase;
             state.level = level;
             cx.notify();
+            changed.then_some(state.window).flatten()
         });
+        if let Some(handle) = changed {
+            let _ = handle.update(cx, |_, window, _| {
+                platform::pill_visibility(window, recording(phase));
+            });
+        }
     }
 }
 
@@ -301,7 +337,12 @@ impl Workspace {
             Phase::Idle
         };
         if let Some(pill) = &self.pill {
-            Pill::update(pill, phase, self.level, cx);
+            if recording(phase) || recording(pill.read(cx).phase) {
+                Pill::update(pill, phase, self.level, cx);
+            }
+            return;
+        }
+        if !recording(phase) {
             return;
         }
         let entity = Pill::create(phase, self.level, cx);
@@ -321,7 +362,7 @@ pub fn demo(seconds: f64) {
             cx.quit();
             return;
         }
-        let pill = Pill::create(Phase::Idle, Level::default(), cx);
+        let pill = Pill::create(Phase::Starting, Level::default(), cx);
         let attach = pill.clone();
         let opts = options(cx);
         let open = cx.open_window(opts, move |w, cx| Pill::attach(attach, w, cx));
@@ -334,7 +375,10 @@ pub fn demo(seconds: f64) {
             let duration = Duration::from_secs_f64(seconds);
             let start = std::time::Instant::now();
             while start.elapsed() < duration {
-                let mut level = Level::default();
+                let mut level = Level {
+                    samples: crate::audio::RATE / 25,
+                    ..Level::default()
+                };
                 for (i, bar) in level.bars.iter_mut().enumerate() {
                     *bar = (i as f32 * 0.71 + start.elapsed().as_secs_f32() * 8.)
                         .sin()
@@ -375,11 +419,55 @@ mod tests {
     }
 
     #[test]
-    fn live_levels_are_continuous_and_ignored_after_release() {
+    fn pill_only_appears_while_starting_or_listening() {
+        assert!(super::recording(Phase::Starting));
+        assert!(super::recording(Phase::Listening));
+        for phase in [
+            Phase::Idle,
+            Phase::Processing,
+            Phase::Refining,
+            Phase::WaitingForFocus,
+            Phase::Retry,
+            Phase::Paused,
+            Phase::Stopped,
+        ] {
+            assert!(!super::recording(phase));
+        }
+    }
+
+    #[test]
+    fn newest_meter_block_is_visible_without_waiting_for_more_audio() {
+        let mut level = Level {
+            samples: crate::audio::RATE / 50,
+            ..Level::default()
+        };
+        level.bars[16] = 1.;
+        let bars = targets(Phase::Listening, &level);
+        assert_eq!(bars[12], 24.);
+        assert_eq!(bars[..12], [super::DOT_WIDTH; 12]);
+    }
+
+    #[test]
+    fn startup_cue_survives_listening_before_the_first_meter_update() {
         let mut level = Level::default();
-        level.bars[2] = 0.19;
-        level.bars[8] = 0.5;
-        level.bars[14] = 1.;
+        let cue = targets(Phase::Starting, &level);
+        assert_eq!(targets(Phase::Listening, &level), cue);
+        level.samples = crate::audio::RATE / 50 - 1;
+        assert_eq!(targets(Phase::Listening, &level), cue);
+        level.samples += 1;
+        assert_eq!(targets(Phase::Listening, &level), [super::DOT_WIDTH; 13]);
+        assert!(cue[0] > super::DOT_WIDTH);
+    }
+
+    #[test]
+    fn live_levels_are_continuous_and_ignored_after_release() {
+        let mut level = Level {
+            samples: crate::audio::RATE,
+            ..Level::default()
+        };
+        level.bars[4] = 0.19;
+        level.bars[10] = 0.5;
+        level.bars[16] = 1.;
         let bars = targets(Phase::Listening, &level);
         assert!((bars[0] - 8.61).abs() < 0.01);
         assert_eq!((bars[6], bars[12]), (14.5, 24.));
@@ -391,7 +479,6 @@ mod tests {
             targets(Phase::Idle, &Level::default()),
             [super::DOT_WIDTH; 13]
         );
-        assert_eq!(targets(Phase::Starting, &Level::default()), [6.; 13]);
     }
 
     #[test]

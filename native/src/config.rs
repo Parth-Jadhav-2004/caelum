@@ -144,7 +144,6 @@ impl Default for Cleanup {
 #[serde(default, deny_unknown_fields)]
 pub struct Desktop {
     pub history_enabled: bool,
-    pub paste_formatted: bool,
     pub check_updates: bool,
     pub update_channel: String,
     pub theme: String,
@@ -158,7 +157,6 @@ impl Default for Desktop {
     fn default() -> Self {
         Self {
             history_enabled: true,
-            paste_formatted: true,
             check_updates: true,
             update_channel: "stable".into(),
             theme: "dark".into(),
@@ -179,7 +177,7 @@ impl Config {
             .map_err(|_| anyhow::anyhow!("Settings contain invalid TOML."))?;
         for (section, retired) in [
             ("app", &["reduced_motion"][..]),
-            ("desktop", &["auto_copy"]),
+            ("desktop", &["auto_copy", "paste_formatted"]),
             ("stt", &["local_binary", "local_model_path"]),
             ("cleanup", &["style"]),
         ] {
@@ -377,7 +375,8 @@ mod tests {
     use super::*;
     #[test]
     fn old_settings_keep_refinement_and_replacements_private() {
-        let cfg=Config::parse("\u{feff}[app]\nreduced_motion=true\n[stt]\nengine='cloud'\nlocal_binary='ignored'\n[cleanup]\nstyle='old'\nreplacements={'sea lum'='Caelum'}\n[desktop]\nauto_copy=true").unwrap();
+        let cfg=Config::parse("\u{feff}[app]\nreduced_motion=true\n[stt]\nengine='cloud'\nlocal_binary='ignored'\n[cleanup]\nstyle='old'\nreplacements={'sea lum'='Caelum'}\n[desktop]\nauto_copy=true\npaste_formatted=true").unwrap();
+        assert!(!toml::to_string(&cfg).unwrap().contains("paste_formatted"));
         assert_eq!(cfg.stt.engine, "online");
         assert!(cfg.cleanup.model.is_empty());
         assert!(!cfg.cleanup.online_replacements);

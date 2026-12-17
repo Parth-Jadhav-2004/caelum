@@ -231,8 +231,7 @@ fn doctor(p: &Profile) -> Result<()> {
     #[cfg(all(feature = "desktop", target_os = "linux"))]
     let mut capabilities = crate::platform::diagnostics(&cfg.app, &mut checks);
     #[cfg(not(all(feature = "desktop", target_os = "linux")))]
-    let mut capabilities =
-        json!({"automatic_paste":cfg!(all(windows,feature="desktop")),"manual_recording":false});
+    let mut capabilities = json!({"automatic_paste":false,"direct_insertion":cfg!(all(windows,feature="desktop")),"manual_recording":false});
     capabilities["direct_16khz_mono"] = json!(input.unwrap_or(false));
     println!(
         "{}",

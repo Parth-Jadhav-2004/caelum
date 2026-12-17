@@ -14,13 +14,11 @@ const TEXT: &str = "org.a11y.atspi.Text";
 const EDITABLE: &str = "org.a11y.atspi.EditableText";
 const ACTIVE: u32 = 1;
 const EDITABLE_STATE: u32 = 7;
-const FOCUSABLE: u32 = 11;
 const FOCUSED: u32 = 12;
 const READ_ONLY: u32 = 43;
 const PASSWORD: u32 = 40;
 const TERMINAL: u32 = 60;
 const WINDOWS: [u32; 3] = [16, 23, 69];
-const SURFACES: [u32; 3] = [6, 18, 39]; // canvas, drawing area, panel
 
 type Object = (String, OwnedObjectPath);
 
@@ -38,8 +36,6 @@ pub(super) enum Probe {
     Unknown,
     Blocked,
     Edit(Field),
-    Paste(Field),
-    Terminal(Field),
 }
 fn combine(probes: impl Iterator<Item = Probe>) -> Probe {
     let mut candidates = probes.filter(|p| p != &Probe::Unknown);
@@ -66,25 +62,15 @@ fn classify(
     password: bool,
     terminal: bool,
 ) -> Probe {
-    if password || role == PASSWORD || state(flags, READ_ONLY) || !state(flags, FOCUSED) {
+    if password
+        || terminal
+        || matches!(role, PASSWORD | TERMINAL)
+        || !eligible(flags)
+        || !interfaces.iter().any(|s| s == EDITABLE)
+    {
         return Probe::Blocked;
     }
-    if terminal || role == TERMINAL {
-        return Probe::Terminal(field);
-    }
-    if eligible(flags) {
-        if interfaces.iter().any(|s| s == EDITABLE) {
-            return Probe::Edit(field);
-        }
-        if interfaces.iter().any(|s| s == TEXT) {
-            return Probe::Paste(field);
-        }
-    }
-    if SURFACES.contains(&role) && state(flags, FOCUSABLE) {
-        Probe::Paste(field)
-    } else {
-        Probe::Blocked
-    }
+    Probe::Edit(field)
 }
 async fn connect() -> Result<(Connection, String)> {
     let session = Connection::session().await?;
@@ -318,10 +304,15 @@ pub(super) fn focused(pid: Option<u32>) -> Probe {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Outcome {
     Inserted,
+    FocusLost,
     Declined,
     Uncertain,
 }
-pub(super) fn insert(field: &Field, text: &str) -> Outcome {
+fn insertion_focus(window: &[u32], field: &[u32], verify_pid: impl FnOnce() -> bool) -> bool {
+    (state(window, ACTIVE) || verify_pid()) && eligible(field)
+}
+
+pub(super) fn insert(field: &Field, text: &str, verify_pid: impl FnOnce() -> bool) -> Outcome {
     if text.is_empty() || text.contains('\0') || text.len() > i32::MAX as usize {
         return Outcome::Declined;
     }
@@ -344,13 +335,17 @@ pub(super) fn insert(field: &Field, text: &str) -> Outcome {
         let caret: i32 = property(&bus, owner, path, TEXT, "CaretOffset")
             .await?
             .try_into()?;
-        if caret < 0
-            || !state(&flags(&bus, owner, &field.window).await?, ACTIVE)
-            || !eligible(&flags(&bus, owner, path).await?)
-        {
+        if caret < 0 {
             return Ok(());
         }
-        // A timeout after dispatch must never cause a second insertion by paste.
+        let window = flags(&bus, owner, &field.window).await?;
+        let focused = flags(&bus, owner, path).await?;
+        // Chromium can omit ACTIVE. Only a fresh compositor check can replace it.
+        if !insertion_focus(&window, &focused, verify_pid) {
+            result = Outcome::FocusLost;
+            return Ok(());
+        }
+        // A timeout after dispatch must never cause a second insertion.
         result = Outcome::Uncertain;
         let inserted: bool = call(
             &bus,
@@ -392,6 +387,15 @@ mod tests {
         }
     }
     #[test]
+    fn compositor_evidence_only_replaces_the_window_active_flag() {
+        let edit = [1 << FOCUSED | 1 << EDITABLE_STATE, 0];
+        assert!(insertion_focus(&[0], &edit, || true));
+        assert!(!insertion_focus(&[0], &edit, || false));
+        assert!(insertion_focus(&[1 << ACTIVE], &edit, || false));
+        assert!(!insertion_focus(&[0], &[1 << EDITABLE_STATE], || true));
+        assert!(!insertion_focus(&[0], &[1 << FOCUSED], || true));
+    }
+    #[test]
     fn only_current_editable_fields_can_receive_text() {
         let flags = [1 << FOCUSED | 1 << EDITABLE_STATE, 0];
         let interfaces = [EDITABLE.to_owned()];
@@ -420,21 +424,21 @@ mod tests {
         );
         assert_eq!(
             classify(field(), 61, &flags, &interfaces, false, true),
-            Probe::Terminal(field())
+            Probe::Blocked
         );
         assert_eq!(
             classify(
                 field(),
                 39,
-                &[1 << FOCUSED | 1 << FOCUSABLE],
+                &[1 << FOCUSED | 1 << EDITABLE_STATE],
                 &[],
                 false,
                 false
             ),
-            Probe::Paste(field())
+            Probe::Blocked
         );
         assert_eq!(
-            combine([Probe::Unknown, Probe::Edit(field()), Probe::Paste(field())].into_iter()),
+            combine([Probe::Unknown, Probe::Edit(field()), Probe::Blocked].into_iter()),
             Probe::Blocked
         );
     }

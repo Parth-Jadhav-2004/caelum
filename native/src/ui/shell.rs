@@ -37,8 +37,6 @@ pub(super) struct Shell {
     pub palette: bool,
     pub index: usize,
     pub correction: Option<String>,
-    pub copied: Option<String>,
-    pub copy_hints: copy::CopyHints,
     pub focused_field: Option<&'static str>,
     pub return_focus: Option<FocusHandle>,
     pub manage_keys: bool,
@@ -49,7 +47,6 @@ pub(super) struct Shell {
     pub mic: bool,
     pub mic_passed: bool,
     pub save_id: u64,
-    pub notice_id: u64,
 }
 
 fn backdrop(id: &'static str) -> Stateful<Div> {
@@ -257,7 +254,6 @@ impl Workspace {
             }
             "left" | "right" | "up" | "down"
                 if self.move_model_focus(matches!(key.key.as_str(), "right" | "down"), w, cx) => {}
-            "escape" if self.shell.copy_hints.dismiss(cx) => {}
             "escape" if self.shell.menu.is_some() => {
                 self.shell.menu = None;
                 cx.notify();
@@ -653,7 +649,6 @@ impl Render for Workspace {
             self.p.keyboard_cues = true;
         }
         let p = self.p;
-        self.shell.copy_hints.begin_frame();
         self.shell.width = window.viewport_size().width.into();
         let mobile = self.shell.width < MOBILE_WIDTH;
         if !mobile {
@@ -682,7 +677,6 @@ impl Render for Workspace {
             .tab_group()
             .capture_key_down(cx.listener(Self::shortcut))
             .capture_any_mouse_down(cx.listener(|v, _, _, cx| {
-                v.shell.copy_hints.dismiss(cx);
                 if std::mem::take(&mut v.p.keyboard_cues) {
                     cx.notify();
                 }
