@@ -3,10 +3,6 @@ export default function Scene() {
   return (
     <div className="scene" aria-hidden="true">
       <div className="sky" />
-      <div className="orbit">
-        <div className="moon" />
-        <div className="sun" />
-      </div>
       <div className="hills" />
       <svg
         className="water"

@@ -1,3 +1,4 @@
+import { newTab } from "./navigation";
 import { Primitive } from "@radix-ui/react-primitive";
 import React, { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -83,7 +84,7 @@ function Packages() {
           {item.command && (
             <CopyLine value={item.command} label="Install command" />
           )}
-          <Primitive.a className="btn primary" href={item.url}>
+          <Primitive.a className="btn primary" href={item.url} {...newTab}>
             <Download size={18} />
             Download {item.name}
           </Primitive.a>

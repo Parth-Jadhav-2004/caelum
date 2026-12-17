@@ -1,0 +1,192 @@
+﻿.docs {
+  width: min(90%, 1140px);
+  margin: auto;
+  --rule: #ffffff21;
+}
+.docsHeader {
+  padding: 23px 0;
+  gap: 18px;
+  border-bottom: 1px solid var(--rule);
+}
+.docsHeader > a:last-child {
+  margin-left: auto;
+  font-size: 14px;
+}
+.docsHome {
+  padding-left: 18px;
+  border-left: 1px solid var(--line);
+  color: var(--muted);
+}
+.docsLayout {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 740px);
+  gap: clamp(44px, 8vw, 112px);
+  padding: 44px 0 90px;
+}
+.docsNav {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  max-height: calc(100svh - 48px);
+  overflow: auto;
+  display: grid;
+  gap: 26px;
+  font-size: 14px;
+}
+.docsNav strong {
+  display: block;
+  margin: 0 0 8px 12px;
+  font-weight: 600;
+}
+.docsNav a {
+  display: block;
+  border-radius: 8px;
+  padding: 9px 12px;
+  color: var(--muted);
+}
+.docsNav a[aria-current],
+.docsNav a:hover {
+  background: #ffffff10;
+  color: white;
+}
+.docPager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.docsTools {
+  display: none;
+}
+.docs article {
+  font-size: 17px;
+  line-height: 1.75;
+  color: #cfcfcf;
+  overflow-wrap: anywhere;
+}
+.docs article h1,
+.docs article h2,
+.docs article h3 {
+  color: white;
+  letter-spacing: -0.045em;
+  line-height: 1.14;
+  text-wrap: balance;
+}
+.docs article h1 {
+  font-size: clamp(36px, 4.4vw, 60px);
+  margin-bottom: 26px;
+}
+.docs article h2 {
+  font-size: clamp(25px, 2.3vw, 32px);
+  margin: 1.7em 0 0.6em;
+}
+.docs article h3 {
+  font-size: 22px;
+  margin: 1.5em 0 0.5em;
+}
+.docs article p {
+  color: inherit;
+  font: inherit;
+  letter-spacing: -0.01em;
+  margin: 1em 0;
+}
+.docs article a {
+  display: inline;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: #888;
+  color: white;
+}
+.docs article strong {
+  color: #f7f7f7;
+  font-weight: 600;
+}
+.docs article li {
+  padding-left: 5px;
+  margin: 0.65em 0;
+}
+.docs article ul,
+.docs article ol {
+  padding-left: 1.35em;
+}
+.docs article li::marker {
+  color: #aaa;
+}
+.docs article code {
+  display: inline;
+  font-size: 0.9em;
+  padding: 0.12em 0.3em;
+  background: #222;
+  border-radius: 5px;
+}
+.docs article pre {
+  white-space: pre-wrap;
+  background: #151515;
+  padding: 18px 22px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  font-size: 15px;
+}
+.docs article pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+.docs article table {
+  display: block;
+  overflow: auto;
+  border-collapse: collapse;
+}
+.docs article th,
+.docs article td {
+  text-align: left;
+  border: 1px solid var(--rule);
+  padding: 10px;
+}
+.docPager {
+  border-top: 1px solid var(--rule);
+  margin-top: 60px;
+  padding-top: 24px;
+  font-size: 14px;
+}
+.docPager a:has(svg:last-child) {
+  margin-left: auto;
+}
+@media (max-width: 800px) {
+  .docsLayout {
+    display: block;
+    padding-top: 24px;
+  }
+  .docsNav {
+    display: none;
+  }
+  .docsTools {
+    display: block;
+    margin-bottom: 28px;
+  }
+  .docsTools label {
+    display: block;
+    font-size: 0;
+    min-width: 0;
+  }
+  .docsTools select {
+    font:
+      14px Inter,
+      sans-serif;
+    max-width: 100%;
+    border: 1px solid var(--line);
+    background: #171717;
+    color: white;
+    border-radius: 9px;
+    padding: 10px 6px;
+  }
+  .docs article {
+    font-size: 16px;
+  }
+  .docsHeader {
+    gap: 12px;
+  }
+  .docsHome {
+    padding-left: 12px;
+  }
+}

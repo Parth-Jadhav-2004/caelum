@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - "website/**"
+      - "docs/privacy.md"
+      - "CHANGELOG.md"
+      - "SECURITY.md"
+      - "LICENSE"
+      - "THIRD_PARTY_NOTICES.md"
       - ".github/workflows/website.yml"
       - "scripts/update-website-release.py"
       - "scripts/updates.py"

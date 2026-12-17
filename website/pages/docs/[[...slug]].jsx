@@ -1,0 +1,138 @@
+import Head from "next/head";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import MarkdownIt from "markdown-it";
+import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
+import { sections, docUrl, repo, newTab } from "../../navigation";
+
+const pages = sections.flatMap(([, links]) => links);
+
+export function getStaticPaths() {
+  return {
+    paths: pages.map(([, slug]) => ({ params: { slug: slug ? [slug] : [] } })),
+    fallback: false,
+  };
+}
+
+export async function getStaticProps({ params }) {
+  const slug = (params.slug || []).join("/");
+  const entry = pages.find(([, id]) => id === slug);
+  if (!entry) return { notFound: true };
+  const [label, , file] = entry;
+  const source = await readFile(path.resolve("..", file), "utf8");
+  const md = new MarkdownIt({ html: false });
+  md.renderer.rules.link_open = (tokens, idx, options, env, renderer) => {
+    const token = tokens[idx];
+    let href = token.attrGet("href");
+    if (!href.startsWith("/caelum/") && !/^(?:[a-z]+:|#)/i.test(href)) {
+      const [relative, fragment] = href.split("#");
+      const destination = path.posix.join(path.posix.dirname(file), relative);
+      const page = pages.find(([, , name]) => name === destination);
+      const asset = path.posix.basename(destination);
+      if (page) href = docUrl(page[1]);
+      else if (
+        ["Newsreader-LICENSE.txt", "OFL.txt", "octicons-LICENSE.txt"].includes(
+          asset,
+        )
+      )
+        href = "/caelum/" + asset;
+      else href = repo + "/blob/main/" + destination;
+      token.attrSet("href", href + (fragment ? "#" + fragment : ""));
+    }
+    if (/^https?:/.test(href)) {
+      token.attrSet("target", newTab.target);
+      token.attrSet("rel", newTab.rel);
+    }
+    return renderer.renderToken(tokens, idx, options);
+  };
+  const html =
+    file === "LICENSE"
+      ? "<h1>License</h1><pre>" + md.utils.escapeHtml(source) + "</pre>"
+      : md.render(source);
+  return { props: { slug, label, html } };
+}
+
+export default function Documentation({ slug, label, html }) {
+  const i = pages.findIndex(([, id]) => id === slug);
+  const previous = pages[i - 1],
+    next = pages[i + 1];
+  return (
+    <div className="docs">
+      <Head>
+        <title>{label} | Caelum Docs</title>
+        <link rel="icon" href="/caelum/mark.svg" />
+        <link
+          rel="canonical"
+          href={"https://parth-jadhav-2004.github.io" + docUrl(slug)}
+        />
+      </Head>
+      <header className="docsHeader">
+        <a className="brand" href="/caelum/">
+          <img src="/caelum/mark.svg" alt="" />
+          Caelum
+        </a>
+        <a className="docsHome" href={docUrl("")}>
+          Docs
+        </a>
+        <a {...newTab} href={repo}>
+          GitHub <ArrowUpRight size={16} />
+        </a>
+      </header>
+      <div className="docsLayout">
+        <nav aria-label="Documentation" className="docsNav">
+          {sections.map(([title, links]) => (
+            <div key={title}>
+              <strong>{title}</strong>
+              {links.map(([name, id]) => (
+                <a
+                  key={id}
+                  href={docUrl(id)}
+                  aria-current={slug === id ? "page" : undefined}
+                >
+                  {name}
+                </a>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <main>
+          <div className="docsTools">
+            <label>
+              Docs{" "}
+              <select
+                aria-label="Choose a page"
+                value={slug}
+                onChange={(e) => window.location.assign(docUrl(e.target.value))}
+              >
+                {sections.map(([title, links]) => (
+                  <optgroup key={title} label={title}>
+                    {links.map(([name, id]) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+          </div>
+          <article dangerouslySetInnerHTML={{ __html: html }} />
+          <div className="docPager">
+            {previous && (
+              <a href={docUrl(previous[1])}>
+                <ArrowLeft size={16} />
+                {previous[0]}
+              </a>
+            )}
+            {next && (
+              <a href={docUrl(next[1])}>
+                {next[0]}
+                <ArrowRight size={16} />
+              </a>
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

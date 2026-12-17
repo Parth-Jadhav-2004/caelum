@@ -1,3 +1,4 @@
+import { repo, newTab } from "../navigation";
 import { Primitive } from "@radix-ui/react-primitive";
 import valley from "../media/valley.webp";
 import Head from "next/head";
@@ -62,7 +63,7 @@ export default function Home() {
       </Head>
       <Landing />
       <noscript>
-        <Primitive.a href="https://github.com/Parth-Jadhav-2004/caelum/releases/latest">
+        <Primitive.a href={repo + "/releases/latest"} {...newTab}>
           Get the latest release
         </Primitive.a>
       </noscript>
