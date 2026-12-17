@@ -663,7 +663,7 @@ fn owned_shortcut(path: &std::path::Path, exe: &std::path::Path) -> Result<bool>
 }
 
 // Update shortcuts belonging to this installation, including its Tauri launcher.
-pub fn installer_shortcuts(remove: bool) -> Result<()> {
+pub fn installer_shortcuts(remove: bool, preview: Option<&std::path::Path>) -> Result<()> {
     let exe = std::env::current_exe()?;
     let legacy = exe.with_file_name("caelum-desktop.exe");
     let startup = startup_path()?;
@@ -674,8 +674,13 @@ pub fn installer_shortcuts(remove: bool) -> Result<()> {
         &menu.join("Caelum Native.lnk"),
     ] {
         let current = owned_shortcut(file, &exe).unwrap_or(false);
-        let old_startup =
-            !remove && file == &startup && owned_shortcut(file, &legacy).unwrap_or(false);
+        let old_startup = !remove
+            && file == &startup
+            && (owned_shortcut(file, &legacy)?
+                || match preview {
+                    Some(target) => owned_shortcut(file, target)?,
+                    None => false,
+                });
         if !current && !old_startup {
             continue;
         }

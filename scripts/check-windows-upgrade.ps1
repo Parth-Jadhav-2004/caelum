@@ -42,7 +42,8 @@ foreach ($name in @('caelum-desktop.exe', 'uninstall.exe', 'history.sqlite3', 'm
 }
 $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut($startup)
-$shortcut.TargetPath = "$legacy\caelum-desktop.exe"
+$shortcut.TargetPath = "$previewFolder\caelum.exe"
+$shortcut.Arguments = '--background'
 $shortcut.Save()
 $data = @("$legacy\history.sqlite3", "$legacy\models\fixture")
 $hashes = (Get-FileHash -LiteralPath $data).Hash -join ','
@@ -61,6 +62,7 @@ foreach ($path in @($menu, $startup)) {
         throw "Shortcut did not migrate at $path"
     }
 }
+if ($shell.CreateShortcut($startup).Arguments -ne '--background') { throw 'Startup arguments were lost' }
 & "$legacy\caelum.exe" --profile (Join-Path $env:RUNNER_TEMP 'caelum-upgrade-smoke') models list
 if ($LASTEXITCODE) { throw 'Upgraded executable failed' }
 if (((Get-FileHash -LiteralPath $data).Hash -join ',') -ne $hashes) { throw 'Upgrade modified profile data' }

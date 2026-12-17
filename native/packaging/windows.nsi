@@ -96,30 +96,6 @@ Section "Caelum" Main
   ${Loop}
   FindClose $0
   directory_ok:
-  ; Retire a separate preview through its own package file list.
-  ${If} $Portable == 0
-  ${AndIf} $Preview != ""
-  ${AndIf} $Preview != $INSTDIR
-    SetOutPath "$TEMP"
-    ${If} ${FileExists} "$Preview\caelum-native.install"
-    ${AndIf} ${FileExists} "$Preview\uninstall.exe"
-      ClearErrors
-      ExecWait '"$Preview\uninstall.exe" /S _?=$Preview' $0
-      ${IfNot} ${Errors}
-      ${AndIf} $0 == 0
-        ReadRegStr $1 HKCU "${PREVIEW}" "InstallLocation"
-        ${If} $1 == ""
-          Delete "$Preview\uninstall.exe"
-          RMDir "$Preview"
-          Goto copy_files
-        ${EndIf}
-      ${EndIf}
-    ${EndIf}
-    MessageBox MB_ICONSTOP "Close and uninstall Caelum Native before upgrading Caelum." /SD IDOK
-    SetErrorLevel 2
-    Abort
-  ${EndIf}
-  copy_files:
   SetOutPath "$INSTDIR"
   ClearErrors
   File /r "${STAGE}\*"
@@ -128,6 +104,40 @@ Section "Caelum" Main
     SetErrorLevel 2
     Abort
   ${EndIf}
+  ; Retire a separate preview through its own package file list.
+  ${If} $Portable == 0
+  ${AndIf} $Preview != ""
+  ${AndIf} $Preview != $INSTDIR
+    SetOutPath "$TEMP"
+    ${If} ${FileExists} "$Preview\caelum-native.install"
+    ${AndIf} ${FileExists} "$Preview\uninstall.exe"
+      ; Move the startup link before the preview uninstaller can remove it.
+      ClearErrors
+      ExecWait '"$INSTDIR\caelum.exe" --upgrade-shortcuts "$Preview\caelum.exe"' $0
+      ${If} ${Errors}
+      ${OrIf} $0 != 0
+        MessageBox MB_ICONSTOP "Could not migrate Caelum startup settings. Run setup again." /SD IDOK
+        SetErrorLevel 2
+        Abort
+      ${EndIf}
+      ClearErrors
+      ExecWait '"$Preview\uninstall.exe" /S _?=$Preview' $0
+      ${IfNot} ${Errors}
+      ${AndIf} $0 == 0
+        ReadRegStr $1 HKCU "${PREVIEW}" "InstallLocation"
+        ${If} $1 == ""
+          Delete "$Preview\uninstall.exe"
+          RMDir "$Preview"
+          Goto finish_install
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    MessageBox MB_ICONSTOP "Close and uninstall Caelum Native before upgrading Caelum." /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+  finish_install:
+  SetOutPath "$INSTDIR"
   ${If} $Portable == 0
     ${If} ${FileExists} "$INSTDIR\caelum-desktop.exe"
       ClearErrors

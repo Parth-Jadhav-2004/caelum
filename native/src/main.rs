@@ -27,7 +27,16 @@ fn run() -> Result<()> {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     #[cfg(windows)]
     if args == ["--upgrade-shortcuts"] || args == ["--remove-shortcuts"] {
-        return caelum_native::platform::installer_shortcuts(args[0] == "--remove-shortcuts");
+        return caelum_native::platform::installer_shortcuts(args[0] == "--remove-shortcuts", None);
+    }
+    #[cfg(windows)]
+    if let [flag, preview] = args.as_slice()
+        && flag == "--upgrade-shortcuts"
+    {
+        return caelum_native::platform::installer_shortcuts(
+            false,
+            Some(std::path::Path::new(preview)),
+        );
     }
     #[cfg(target_os = "linux")]
     if args.first().is_some_and(|a| a == "install-verified") {
