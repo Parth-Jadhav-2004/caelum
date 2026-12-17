@@ -2,6 +2,8 @@
 
 # Caelum
 
+[![Caelum waveform logo above a river valley. Speak freely. Type less. Voice dictation for Windows and Linux.](docs/media/caelum.png)](https://parth-jadhav-2004.github.io/caelum/)
+
 **Dictate directly into your editor, browser, or terminal with a keyboard shortcut.**
 
 [![Stable release](https://img.shields.io/github/v/release/Parth-Jadhav-2004/caelum)](https://github.com/Parth-Jadhav-2004/caelum/releases/latest) [![Checks](https://github.com/Parth-Jadhav-2004/caelum/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/Parth-Jadhav-2004/caelum/actions/workflows/ci.yml) [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -12,9 +14,9 @@ Offline and online speech recognition for **Linux x86-64** and **Windows x64**.
 
 ## Install
 
-[Download Caelum](https://parth-jadhav-2004.github.io/caelum/#download) and choose the Windows installer or the package for your Linux distribution. Before running it, compare its hash with the **Signed SHA-256** shown on the download page. [Verify and install your package](docs/install.md)
+[Download Caelum](https://parth-jadhav-2004.github.io/caelum/) and choose the Windows installer or the package for your Linux distribution. Before running it, compare its hash with the **Signed SHA-256** shown on the download page. [Verify and install your package](docs/install.md)
 
-Check for updates in **Settings → System**. To try dictation in your browser first, open the [interactive demo](https://parth-jadhav-2004.github.io/caelum/#studio).
+Check for updates in **Settings → System**. To try dictation in your browser first, open the [interactive demo](https://parth-jadhav-2004.github.io/caelum/#demo).
 
 ## First dictation
 
@@ -38,7 +40,7 @@ If a dictation comes back as `sea lum`, open the entry in History and use **Reme
 
 ![Caelum’s History screen showing a sample sentence in the Linux desktop app](docs/media/history.png)
 
-The examples use the released Linux app with a disposable profile.
+These captures show the Linux app with a disposable profile. The laptop frame is illustrative.
 
 ## Privacy and history
 
