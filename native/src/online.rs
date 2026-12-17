@@ -81,23 +81,19 @@ impl Failure {
     }
     pub fn retry_guidance(self) -> String {
         let message = match self {
-            Self::InvalidKey => {
-                "Replace the key in Settings → Transcription → Manage keys, then retry."
-            }
-            Self::MissingKey => {
-                "Add the key in Settings → Transcription → Manage keys, then retry."
-            }
+            Self::InvalidKey => "Replace the key in Models → Manage keys, then retry.",
+            Self::MissingKey => "Add the key in Models → Manage keys, then retry.",
             Self::Quota => "Check provider usage or billing before retrying.",
             Self::RateLimit => "Wait for the provider rate limit to reset, then retry.",
             Self::Offline => "Check your network connection, then retry.",
             Self::Timeout => "The provider timed out. Retry when the connection is stable.",
-            Self::Model => "Choose an available model in Settings.",
+            Self::Model => "Choose an available model in Models.",
             Self::MissingModel => return "Open Caelum to download a speech model.".into(),
             Self::NoMemory => {
                 "Not enough memory. Close other apps or choose a smaller model, then retry."
             }
             Self::UnsupportedLanguage => "Select a language supported by this model, then retry.",
-            Self::LocalSetup => "Speech model needs attention. Open Settings and check files.",
+            Self::LocalSetup => "Speech model needs attention. Open Models and check files.",
             _ => "Retry or cancel before the recording expires.",
         };
         format!("{message} Pending audio stays in memory only.")
@@ -135,13 +131,13 @@ impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self{
             Self::Invalid=>"The provider returned an invalid or oversized response.",
-            Self::MissingKey=>"Add the provider key in Settings.",
-            Self::KeyStore=>"Could not unlock the saved key. Check key storage in Settings.",
+            Self::MissingKey=>"Add the provider key in Models.",
+            Self::KeyStore=>"Could not unlock the saved key. Check key storage in Models.",
             Self::Denied=>"Access denied. Check the key permissions.",
-            Self::InvalidKey=>"Invalid provider key. Update the key in Settings.",
+            Self::InvalidKey=>"Invalid provider key. Update the key in Models.",
             Self::Quota=>"Provider quota exhausted. Check usage or billing.",
             Self::RateLimit=>"The provider is rate limiting requests. Retry later.",
-            Self::Model=>"Provider model or endpoint unavailable. Check Settings.",
+            Self::Model=>"Provider model or endpoint unavailable. Check Models.",
             Self::Timeout=>"The provider timed out. Retry or discard the recording.",
             Self::Offline=>"Provider unreachable. Check the connection.",
             Self::Unavailable=>"The provider is unavailable. Try again.",
@@ -707,7 +703,7 @@ mod tests {
         );
         assert_eq!(
             Failure::LocalSetup.retry_guidance(),
-            "Speech model needs attention. Open Settings and check files. Pending audio stays in memory only."
+            "Speech model needs attention. Open Models and check files. Pending audio stays in memory only."
         );
     }
 

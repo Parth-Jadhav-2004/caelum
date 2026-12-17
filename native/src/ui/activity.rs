@@ -34,6 +34,16 @@ impl Activity {
     pub fn current(&self, revision: u64) -> bool {
         revision == self.revision
     }
+    pub fn saved_transcript(&self, id: &str) -> Option<&str> {
+        if !self.current(self.last_result) {
+            return None;
+        }
+        self.rows
+            .as_ref()?
+            .iter()
+            .find(|entry| entry.id == id)
+            .map(|entry| entry.final_transcript.as_str())
+    }
     pub fn can_delete_all(&self) -> bool {
         self.current(self.last_result) && self.rows.as_ref().is_some_and(|rows| !rows.is_empty())
     }
@@ -60,6 +70,28 @@ impl Activity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_uses_the_full_current_entry_and_preserves_layout() {
+        let mut state = Activity::default();
+        let full = "One\nTwo\n  Three\nFour";
+        let revision = state.begin();
+        state.apply(
+            revision,
+            Ok(Snapshot {
+                summary: Ok(Summary::default()),
+                rows: Ok(vec![Entry {
+                    id: "saved".into(),
+                    final_transcript: full.into(),
+                    ..Default::default()
+                }]),
+            }),
+        );
+        assert_eq!(state.saved_transcript("saved"), Some(full));
+        assert_eq!(state.saved_transcript("missing"), None);
+        state.begin();
+        assert_eq!(state.saved_transcript("saved"), None);
+    }
 
     #[test]
     fn stale_rows_never_authorize_clear_during_a_new_search() {

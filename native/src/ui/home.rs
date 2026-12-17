@@ -6,7 +6,7 @@ const ROW_HEIGHT: f32 = 88.;
 const ROW_GAP: f32 = 12.;
 const DAY_GAP: f32 = 32.;
 
-// The row itself is not a tab stop. Track its two controls so
+// The row itself is not a tab stop. Track its controls so
 // keyboard focus reveals the same strip as hovering anywhere on the row.
 #[derive(IntoElement)]
 struct TranscriptRow {
@@ -14,7 +14,7 @@ struct TranscriptRow {
     history_top: Option<Pixels>,
     time: Div,
     text: Div,
-    buttons: [Stateful<Div>; 2],
+    buttons: [Stateful<Div>; 3],
     background: Hsla,
     ring: Hsla,
     keyboard_cues: bool,
@@ -22,7 +22,7 @@ struct TranscriptRow {
 impl RenderOnce for TranscriptRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.key, cx, |_, cx| {
-            let handles = std::array::from_fn::<_, 2, _>(|_| cx.focus_handle().tab_stop(true));
+            let handles = std::array::from_fn::<_, 3, _>(|_| cx.focus_handle().tab_stop(true));
             (handles, Cell::new(false))
         });
         let (handles, measured) = state.read(cx);
@@ -38,25 +38,18 @@ impl RenderOnce for TranscriptRow {
         measured.set(render_text);
         let (bg, ring) = (self.background, self.ring);
         let handles = handles.clone();
-        let [show, delete] = self.buttons;
         let actions = hstack()
             .flex_shrink_0()
             .opacity(if visible { 1. } else { 0. })
             .group_hover("entry", |s| s.opacity(1.))
-            .children(
-                [show, delete]
-                    .into_iter()
-                    .zip(&handles)
-                    .map(|(btn, handle)| {
-                        btn.track_focus(handle)
-                            .keyboard_focus(self.keyboard_cues, move |s| {
-                                s.bg(bg).shadow(vec![
-                                    BoxShadow::new(px(0.), px(0.), ring.opacity(0.5))
-                                        .spread_radius(px(3.)),
-                                ])
-                            })
-                    }),
-            );
+            .children(self.buttons.into_iter().zip(&handles).map(|(btn, handle)| {
+                btn.track_focus(handle)
+                    .keyboard_focus(self.keyboard_cues, move |s| {
+                        s.bg(bg).shadow(vec![
+                            BoxShadow::new(px(0.), px(0.), ring.opacity(0.5)).spread_radius(px(3.)),
+                        ])
+                    })
+            }));
         let row = hstack().items_start().gap(px(16.));
         if render_text {
             row.child(self.time).child(self.text).child(actions)
@@ -285,7 +278,7 @@ impl Workspace {
             Phase::Stopped => "Start the service to record.",
             Phase::Idle if self.library.loading.is_some() => "Getting the local model ready.",
             Phase::Idle if cfg.engine == "local" && cfg.local_model.is_empty() => {
-                "Open Settings to download a model."
+                "Open Models to download a model."
             }
             Phase::Idle
                 if cfg.engine == "local"
@@ -407,7 +400,37 @@ impl Workspace {
                 )),
             );
         }
+        header = header.child(self.dropdown(
+            "engine",
+            "Transcription engine",
+            &self.draft.stt.engine,
+            &[("online", "Online"), ("local", "Offline")],
+            cx,
+        ));
         let mut card = panel(p).gap(px(24.)).child(header);
+        let needs_setup = if self.cfg.stt.engine == "local" {
+            self.cfg.stt.local_model.is_empty()
+                || self.library.installed.get(&self.cfg.stt.local_model) == Some(&false)
+        } else {
+            matches!(
+                self.key_status[0],
+                credentials::Storage::Missing | credentials::Storage::Unavailable
+            )
+        };
+        if needs_setup {
+            card = card.child(hstack().child(button(
+                p,
+                cx,
+                "configure-models",
+                if self.cfg.stt.engine == "local" {
+                    "Choose an offline model"
+                } else {
+                    "Set up online transcription"
+                },
+                Tone::NeutralOn(p.panel),
+                Cmd::Page(Page::Models),
+            )));
+        }
         if !native {
             card = card.child(
                 hstack()
@@ -670,6 +693,7 @@ impl Workspace {
         let timestamp = local_time(entry)
             .map(|d| d.format("%I:%M %P").to_string())
             .unwrap_or_default();
+        let copied = self.copied.as_ref() == Some(id);
         let row = TranscriptRow {
             key: format!("actions-{id}").into(),
             history_top,
@@ -707,6 +731,14 @@ impl Workspace {
                     Cmd::View(id.clone()),
                 )
                 .aria_expanded(open),
+                icon_button(
+                    p,
+                    cx,
+                    format!("copy-{id}"),
+                    if copied { "Copied" } else { "Copy transcript" },
+                    if copied { Icon::Check } else { Icon::Copy },
+                    Cmd::CopyTranscript(id.clone()),
+                ),
                 icon_button(
                     p,
                     cx,

@@ -3,7 +3,7 @@ use gpui::{FontWeight, Hsla, Stateful};
 
 gpui_kit_assets::icon_assets!(pub(super) Assets,[
     House,ChartNoAxesColumn,RotateCcwClock,BookOpen,Settings,PanelLeft,PanelLeftClose,PanelLeftOpen,Clock3,Square,RotateCcw,ChevronLeft,Ellipsis,Mic,CircleStop,Pause,Play,
-    CircleCheck,Check,Eye,Trash,Search,Download,RefreshCw,Plus,X,ArrowRight,ArrowLeft,
+    CircleCheck,Check,Eye,Copy,Trash,Search,Download,RefreshCw,Plus,X,ArrowRight,ArrowLeft,
     ArrowUpRight,ChevronRight,ChevronDown,AudioLines,CalendarDays,Cloud,Cpu,ShieldCheck,Sun,Moon,KeyRound,FlaskConical,EyeOff,OctagonX,Info,
 ]);
 

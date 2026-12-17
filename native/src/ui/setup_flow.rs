@@ -172,8 +172,7 @@ impl Workspace {
         self.wizard = Wizard::default();
         self.hide_keys(w, cx);
         self.restore(w, cx);
-        self.tab = Tab::Speech;
-        self.go(Page::Settings, w, cx);
+        self.go(Page::Models, w, cx);
     }
     pub(super) fn hide_keys(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.wizard.revealed = false;

@@ -7,7 +7,7 @@
 - **Direct insertion** works in editors that expose an editable text field through AT-SPI. Focus the field before using your shortcut. If insertion fails, open **View transcript** on Home.
 - **No tray icon:** some desktops have no tray watcher. Keep the window open while dictating; reopen Caelum from the app launcher.
 - **Blank window:** quit Caelum, then try `WEBKIT_DISABLE_DMABUF_RENDERER=1 caelum-desktop` for this launch only. See the driver notes below.
-- **Local model unavailable:** choose a compatible downloaded model in Settings → Transcription. On x86-64, local inference needs AVX2 and sufficient available RAM. A model download needs network and disk space; local dictation does not require an online fallback.
+- **Local model unavailable:** choose a compatible downloaded model in Models. On x86-64, local inference needs AVX2 and sufficient available RAM. A model download needs network and disk space; local dictation does not require an online fallback.
 - **Uninstall:** quit the app, then `sudo apt remove caelum`, `sudo dnf remove caelum`, or `sudo pacman -R caelum`, depending on your package. Personal settings and fallback credentials remain in `~/.config/caelum`; history, models and pending downloads remain in `~/.local/share/caelum` (or the corresponding XDG directories). To remove saved keys, use the app before uninstalling; a keyring entry, clipboard history, exports and backups are independent of these directories.
 
 ## Building and desktop integration

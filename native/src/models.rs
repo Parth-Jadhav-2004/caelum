@@ -97,6 +97,7 @@ pub fn pending_selection(profile: &Profile) -> Result<Option<String>> {
     Ok(serde_json::from_slice::<Value>(&bytes)
         .ok()
         .and_then(|value| value["id"].as_str().and_then(find))
+        .filter(|model| !model.retired())
         .map(|model| model.id.clone()))
 }
 
@@ -104,7 +105,10 @@ pub fn pending_selection(profile: &Profile) -> Result<Option<String>> {
 pub fn save_pending_selection(profile: &Profile, id: Option<&str>) -> Result<()> {
     let path = profile.data.join("models/pending-use.json");
     if let Some(id) = id {
-        ensure!(find(id).is_some(), "Unknown speech model.");
+        ensure!(
+            find(id).is_some_and(|m| !m.retired()),
+            "Unknown speech model."
+        );
         crate::profile::write_private(&path, &serde_json::to_vec(&json!({"id": id}))?)?;
     } else if crate::profile::open_private(&path, true)?.is_some() {
         fs::remove_file(&path)?;
@@ -115,22 +119,6 @@ pub fn save_pending_selection(profile: &Profile, id: Option<&str>) -> Result<()>
 pub fn find(id: &str) -> Option<&'static Model> {
     catalog().iter().find(|m| m.id == id)
 }
-/// A previous model's timings still belong to it after idle eviction.
-pub fn timings(profile: &Profile) -> std::collections::BTreeMap<String, f64> {
-    let data = crate::profile::read_private(&profile.data.join("models/stats.json"), true)
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    let values: Value = serde_json::from_slice(&data).unwrap_or_default();
-    catalog()
-        .iter()
-        .filter_map(|m| {
-            let ms = values[&m.id]["decode_ms"].as_f64()?;
-            (ms.is_finite() && ms > 0.).then(|| (m.id.clone(), ms))
-        })
-        .collect()
-}
-
 pub fn storage_bytes(profile: &Profile) -> u64 {
     fn size(path: &Path, depth: u8) -> u64 {
         if depth > 12 || path.is_symlink() {
@@ -256,12 +244,12 @@ pub fn recommend(language: &str) -> Option<&'static str> {
         return Some(if matches("cohere-transcribe") && total >= 8192 {
             "cohere-transcribe"
         } else {
-            "whisper-turbo"
+            "whisper-large-v3"
         });
     }
     if total < 6144 || available < 2500 || logical_cores() < 4 {
         if language == "en" || language.is_empty() {
-            return Some("parakeet-110m");
+            return None;
         }
         if available < 2048 {
             return None;
@@ -310,6 +298,13 @@ fn stats(dir: &Path, model: &Model) -> Result<Value> {
     Ok(result)
 }
 impl Model {
+    // Keep pinned manifests for existing profiles, verification and safe removal.
+    pub fn retired(&self) -> bool {
+        matches!(
+            self.id.as_str(),
+            "parakeet-110m" | "whisper-turbo" | "moonshine-base"
+        )
+    }
     pub fn path(&self, p: &Profile) -> PathBuf {
         p.data.join("models").join(&self.id)
     }
@@ -407,6 +402,14 @@ impl Model {
         if path.exists() {
             self.verify_dir(&path, false)
                 .context("Cannot remove an unrecognized model folder.")?;
+            for entry in fs::read_dir(&path)? {
+                let name = entry?.file_name();
+                ensure!(
+                    name == "receipt.json"
+                        || self.files.iter().any(|file| name == file.path.as_str()),
+                    "The model folder contains unrelated files. Move them before deleting this model."
+                );
+            }
             fs::remove_dir_all(path)?;
         }
         Ok(())
@@ -438,6 +441,10 @@ impl Model {
         stop: &AtomicBool,
         mut on_progress: impl FnMut(Download),
     ) -> Result<()> {
+        ensure!(
+            !self.retired(),
+            "This model has been retired. Choose another model."
+        );
         ensure!(
             supported(),
             "This processor does not support local speech recognition."
@@ -744,22 +751,39 @@ impl Transfer<'_> {
 mod tests {
     use super::*;
     #[test]
+    fn retired_models_remain_recognizable_but_cannot_be_queued() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let p = Profile::open(Some(dir.path().to_owned()))?;
+        let pending = p.data.join("models/pending-use.json");
+        for id in ["parakeet-110m", "whisper-turbo", "moonshine-base"] {
+            let m = find(id).unwrap();
+            assert!(m.retired());
+            assert!(save_pending_selection(&p, Some(id)).is_err());
+            crate::profile::write_private(&pending, &serde_json::to_vec(&json!({"id":id}))?)?;
+            assert_eq!(pending_selection(&p)?, None);
+            assert!(
+                m.download(&p, &AtomicBool::new(true), |_| {})
+                    .unwrap_err()
+                    .to_string()
+                    .contains("retired")
+            );
+        }
+        assert!(!p.data.join("models/.download").exists());
+        assert!(!find("distil-large-v3.5").unwrap().retired());
+        Ok(())
+    }
+
+    #[test]
     fn setup_choice_survives_restart_without_queuing_a_download() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let open = || Profile::open(Some(dir.path().to_owned()));
         let p = open()?;
         let path = p.data.join("models/pending-use.json");
         assert_eq!(pending_selection(&p)?, None);
-        save_pending_selection(&p, Some("parakeet-110m"))?;
-        assert_eq!(
-            pending_selection(&open()?)?.as_deref(),
-            Some("parakeet-110m")
-        );
+        save_pending_selection(&p, Some("parakeet-v3"))?;
+        assert_eq!(pending_selection(&open()?)?.as_deref(), Some("parakeet-v3"));
         assert!(save_pending_selection(&p, Some("../unknown")).is_err());
-        assert_eq!(
-            pending_selection(&open()?)?.as_deref(),
-            Some("parakeet-110m")
-        );
+        assert_eq!(pending_selection(&open()?)?.as_deref(), Some("parakeet-v3"));
         assert!(!p.data.join("models/.download").exists());
         save_pending_selection(&p, None)?;
         save_pending_selection(&p, None)?;
@@ -984,8 +1008,20 @@ mod tests {
         assert!(!model.installed(&p, false));
         assert_eq!(model.verify(&p)?["ok"], true);
         assert!(model.installed(&p, true));
+        let extra = dir.join("unrelated.txt");
+        fs::write(&extra, b"keep")?;
+        assert!(model.remove(&p, "").is_err());
+        assert_eq!(fs::read(&extra)?, b"keep");
+        fs::remove_file(extra)?;
+        assert!(model.remove(&p, &model.id).is_err());
+        assert!(model.installed(&p, true));
         model.revision.push_str("-changed");
         assert!(!model.has_current_receipt(&p));
+        model
+            .revision
+            .truncate(model.revision.len() - "-changed".len());
+        model.remove(&p, "")?;
+        assert!(!dir.exists());
         Ok(())
     }
 

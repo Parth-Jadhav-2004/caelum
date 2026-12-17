@@ -23,6 +23,7 @@ impl Workspace {
     pub(super) fn queue_selection(&mut self, id: Option<&str>) -> Result<()> {
         models::save_pending_selection(&self.profile, id)?;
         self.library.pending = id.map(str::to_owned);
+        self.library.activate_local = false;
         Ok(())
     }
 
@@ -56,17 +57,15 @@ impl Workspace {
                     needs_check,
                     partial,
                     models::storage_bytes(&p),
-                    models::timings(&p),
                     available,
                 ))
             },
             |v, result, w, cx| {
-                if let Ok((installed, needs_check, partial, storage, decode, available)) = result {
+                if let Ok((installed, needs_check, partial, storage, available)) = result {
                     v.library.installed = installed;
                     v.library.needs_check = needs_check;
                     v.library.partial = partial;
                     v.library.storage_bytes = storage;
-                    v.library.decode = decode;
                     v.library.available = available;
                     v.try_pending_model(w, cx);
                     if !v.progress.complete {
@@ -111,9 +110,7 @@ impl Workspace {
                         if let Some(active) = &mut view.library.active {
                             active.progress = event;
                         }
-                        if view.page == Page::Settings && view.tab == Tab::Speech
-                            || !view.progress.complete
-                        {
+                        if view.page == Page::Models || !view.progress.complete {
                             cx.notify();
                         }
                     })
@@ -165,11 +162,19 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let m = models::find(id).context("Unknown model.")?;
+        ensure!(
+            !m.retired() || !matches!(verb, "choose" | "download" | "use"),
+            "This model is retired. Choose another model."
+        );
         if verb != "menu" {
             self.close_model_menu(w, cx);
         }
         match verb {
             "choose" => {
+                if self.progress.complete && self.library.installed.get(id) == Some(&true) {
+                    w.focus(&self.library.radios[id].focus, cx);
+                    return self.model_action("use", id, w, cx);
+                }
                 self.library.selected = Some(id.into());
                 self.notice = None;
                 w.focus(&self.library.radios[id].focus, cx);
@@ -181,7 +186,7 @@ impl Workspace {
                 self.ask(
                     format!("Remove {}?", m.label),
                     format!(
-                        "This frees {}. You can download it again anytime.",
+                        "This deletes the local model files and frees {}.",
                         bytes(m.disk_bytes)
                     ),
                     Cmd::Model("remove", id.to_owned()),
@@ -197,7 +202,10 @@ impl Workspace {
                 );
                 // Save a just-changed speech mode before recording the new selection.
                 self.flush(w, cx)?;
-                self.queue_selection(Some(id))?;
+                if self.cfg.stt.engine == "local" || self.cfg.stt.fallback == "local" {
+                    self.queue_selection(Some(id))?;
+                }
+                self.library.selected = Some(id.into());
                 self.library.errors.remove(id);
                 self.library.queue.push_back(m.id.clone());
                 self.notice = None;
@@ -219,10 +227,7 @@ impl Workspace {
                     self.refresh_models(w, cx);
                 }
             }
-            "details" => {
-                self.library.detail =
-                    (self.library.detail.as_deref() != Some(id)).then(|| id.into());
-            }
+
             "use" => {
                 self.can_edit()?;
                 ensure!(
@@ -231,6 +236,7 @@ impl Workspace {
                 );
                 self.flush(w, cx)?;
                 self.library.pending = Some(id.into());
+                self.library.activate_local = self.cfg.stt.engine != "local";
                 self.try_pending_model(w, cx);
             }
             "remove" | "verify" => {
@@ -264,6 +270,10 @@ impl Workspace {
                             Ok(true) => {
                                 v.library.errors.remove(&m.id);
                                 if remove {
+                                    v.library.installed.insert(m.id.clone(), false);
+                                    if v.library.selected.as_ref() == Some(&m.id) {
+                                        v.library.selected = None;
+                                    }
                                     v.info("Model removed.");
                                 }
                             }
@@ -301,12 +311,17 @@ impl Workspace {
         {
             return;
         }
-        if self.cfg.stt.engine != "local" && self.cfg.stt.fallback != "local" {
+        let activate_local = self.library.activate_local;
+        if !activate_local && self.cfg.stt.engine != "local" && self.cfg.stt.fallback != "local" {
             self.library.pending = None;
             return;
         }
         let mut speech = self.cfg.stt.clone();
         let previous = speech.clone();
+        if activate_local {
+            speech.engine = "local".into();
+            speech.fallback = "none".into();
+        }
         speech.local_model = id.clone();
         self.library.loading = Some(id.clone());
         let engine = self.engine.clone();
@@ -333,8 +348,13 @@ impl Workspace {
                     return;
                 }
                 v.library.pending = None;
+                v.library.activate_local = false;
                 match r.and_then(|()| {
                     let mut cfg = v.cfg.clone();
+                    if activate_local {
+                        cfg.stt.engine = "local".into();
+                        cfg.stt.fallback = "none".into();
+                    }
                     cfg.stt.local_model = id.clone();
                     let unchanged = v.cfg.stt.local_model == id;
                     v.store_settings(cfg, w, cx)?;
@@ -346,6 +366,10 @@ impl Workspace {
                     Ok(()) => {
                         v.library.errors.remove(&id);
                         v.draft.stt.local_model = id.clone();
+                        if activate_local {
+                            v.draft.stt.engine = "local".into();
+                            v.draft.stt.fallback = "none".into();
+                        }
                         v.library.selected = Some(id);
                         if v.cfg.stt.engine == "local" {
                             v.checked("provider");
@@ -370,7 +394,7 @@ impl Workspace {
             .as_deref()
             .and_then(models::find)
             .or_else(|| self.library.pending.as_deref().and_then(models::find))
-            .or_else(|| models::find(&self.draft.stt.local_model))
+            .or_else(|| models::find(&self.draft.stt.local_model).filter(|m| !m.retired()))
             .or_else(|| {
                 (!self.progress.complete)
                     .then(|| models::recommend(language).and_then(models::find))

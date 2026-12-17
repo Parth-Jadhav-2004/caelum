@@ -204,7 +204,7 @@ impl Workspace {
             self.put("query", "", w, cx);
             self.refresh(w, cx);
         }
-        if page == Page::Settings {
+        if matches!(page, Page::Settings | Page::Models) {
             self.refresh_devices(w, cx);
             self.key_info();
         }
@@ -228,6 +228,18 @@ impl Workspace {
                 }
                 return Ok(());
             }
+            "online-model" => {
+                if self.library.activate_local {
+                    self.library.pending = None;
+                    self.library.activate_local = false;
+                }
+                if cfg.stt.engine != "online" {
+                    self.online_consent = false;
+                    cfg.stt.engine = "online".into();
+                    cfg.stt.fallback = "none".into();
+                }
+                self.put("stt-model", value, w, cx);
+            }
             "engine" => {
                 if cfg.stt.engine == value {
                     return Ok(());
@@ -245,7 +257,8 @@ impl Workspace {
                 self.put("stt-name", "GROQ_API_KEY", w, cx);
             }
             "provider" => {
-                self.tab = Tab::Advanced;
+                self.fields["stt-url"].update(cx, |s, cx| s.focus(w, cx));
+                scroll::reveal_focus(w, cx);
                 return Ok(());
             }
             "appearance" => cfg.desktop.theme = value.into(),
@@ -292,7 +305,7 @@ impl Workspace {
         if matches!(key, "appearance" | "accent") {
             self.apply_theme(w, cx);
         }
-        if self.progress.complete && matches!(key, "engine" | "shortcut") {
+        if self.progress.complete && matches!(key, "engine" | "online-model" | "shortcut") {
             // Apply the new route or binding before the next shortcut press.
             self.flush(w, cx)?;
         } else if !self.progress.complete && matches!(key, "mic" | "shortcut" | "mode") {
@@ -411,6 +424,9 @@ impl Workspace {
                 }
             }
             Cmd::Tab(tab) => {
+                if self.page != Page::Settings || self.shell.drawer {
+                    self.go(Page::Settings, w, cx);
+                }
                 self.reset_scroll();
                 self.end_edit();
                 self.shell.menu = None;
@@ -566,6 +582,21 @@ impl Workspace {
             Cmd::Launcher => {
                 platform::install_launcher(&self.profile)?;
                 self.info("Added to app launcher.");
+            }
+            Cmd::CopyTranscript(id) => {
+                let transcript = self
+                    .activity
+                    .saved_transcript(&id)
+                    .context("Could not copy this entry. Check History and try again.")?;
+                cx.write_to_clipboard(ClipboardItem::new_string(transcript.to_owned()));
+                self.copied = Some(id);
+                self.copy_reset = Some(cx.spawn_in(w, async move |weak, cx| {
+                    cx.background_executor().timer(Duration::from_secs(2)).await;
+                    let _ = weak.update(cx, |v, cx| {
+                        v.copied = None;
+                        cx.notify();
+                    });
+                }));
             }
             Cmd::View(id) => {
                 self.opened = (self.opened.as_ref() != Some(&id)).then_some(id);

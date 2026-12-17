@@ -23,7 +23,7 @@ Windows also needs the Microsoft Visual C++ x64 runtime. See qualification below
    extracted AppImage (`./caelum-…AppImage --appimage-extract`).
    **Windows:** in PowerShell, from the Caelum installation directory run
    `& ".\engine\python.exe" -I -m caelum.cli install-nvidia`.
-3. In **Settings → Transcription**, select a downloaded model and choose **GPU**
+3. In **Models**, select a downloaded model and choose **GPU**
    (requires CUDA), **Auto** (can use CPU) or **CPU**. If the model is already
    loaded, reselect the device or restart Caelum. Read the active device beneath
    **Run local models on** while the local engine is ready.

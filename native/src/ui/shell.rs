@@ -4,7 +4,7 @@ const MOBILE_WIDTH: f32 = 768.;
 const FULL_RAIL: f32 = 240.;
 const ICON_RAIL: f32 = 48.;
 
-fn compact_settings(width: f32, show_labels: bool) -> bool {
+fn pane_width(width: f32, show_labels: bool) -> f32 {
     // Once the main navigation docks it consumes part of the viewport.
     // Evaluate the secondary navigation against the space it actually gets.
     let rail = if width < MOBILE_WIDTH {
@@ -14,14 +14,33 @@ fn compact_settings(width: f32, show_labels: bool) -> bool {
     } else {
         ICON_RAIL
     };
-    width - rail < 640.
+    width - rail
+}
+fn compact_settings(width: f32, show_labels: bool) -> bool {
+    pane_width(width, show_labels) < 640.
+}
+impl Workspace {
+    pub(super) fn model_layout(&self) -> (bool, usize) {
+        let width = pane_width(self.shell.width, self.cfg.desktop.sidebar_visible);
+        (
+            width >= 480.,
+            if width >= 1240. {
+                3
+            } else if width >= 840. || (400. ..480.).contains(&width) {
+                2
+            } else {
+                1
+            },
+        )
+    }
 }
 
-const PAGES: [Page; 5] = [
+const PAGES: [Page; 6] = [
     Page::Home,
     Page::History,
     Page::Dictionary,
     Page::Insights,
+    Page::Models,
     Page::Settings,
 ];
 
@@ -417,23 +436,35 @@ impl Workspace {
                     .flex_shrink_0()
                     .child(
                         button(p, cx, "help", "Help", Tone::QuietOn(p.rail), Cmd::Help)
-                            .when(mobile, |d| d.track_focus(&self.overlay[7]))
+                            .when(mobile, |d| d.track_focus(&self.overlay[8]))
                             .px(px(12.))
                             .h(px(32.)),
                     )
                     .child(space())
-                    .when(self.update.is_some(), |d| {
-                        d.child(
-                            div()
-                                .id("update-indicator")
-                                .role(Role::Image)
-                                .aria_label("Update available")
-                                .rounded_full()
-                                .size(px(6.))
-                                .mr(px(8.))
-                                .bg(p.ink),
+                    .child(
+                        icon_button(
+                            p,
+                            cx,
+                            "app-updates",
+                            if self.update.is_some() {
+                                "App update available"
+                            } else {
+                                "App updates"
+                            },
+                            Icon::Download,
+                            Cmd::Tab(Tab::Updates),
                         )
-                    })
+                        .size(px(30.))
+                        .mr(px(8.))
+                        .when(mobile, |d| d.track_focus(&self.overlay[9]))
+                        .when(self.update.is_some(), |d| {
+                            d.bg(p.wash).text_color(p.primary).shadow(vec![
+                                BoxShadow::new(px(0.), px(0.), p.primary.opacity(0.45))
+                                    .blur_radius(px(10.))
+                                    .spread_radius(px(1.)),
+                            ])
+                        }),
+                    )
                     .child(note(env!("CARGO_PKG_VERSION"), p)),
             )
         })
@@ -608,20 +639,25 @@ impl Workspace {
         let mut page = vstack()
             .w_full()
             .flex_shrink_0()
-            .max_w(px(1024.))
+            .max_w(px(if self.page == Page::Models {
+                1440.
+            } else {
+                1024.
+            }))
             .px(px(if small { 16. } else { 32. }))
             .py(px(32.))
             .gap(px(32.));
         if self.page != Page::Home {
             page = page.child(heading(self.page.label(), p).track_focus(&self.heading_focus));
         }
-        if self.page == Page::Settings {
+        if matches!(self.page, Page::Settings | Page::Models) {
             page = self.settings_alerts(page, cx);
         }
         let screen = match self.page {
             Page::Home => self.home(window, cx),
             Page::History => self.history(window, cx),
             Page::Insights => self.insights(cx),
+            Page::Models => self.models_page(cx),
             Page::Settings => {
                 let content = self.settings(cx);
                 if self.compact_settings() {
