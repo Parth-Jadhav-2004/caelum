@@ -4,6 +4,8 @@ import valley from "../media/valley.webp";
 import Head from "next/head";
 import Landing from "../app";
 
+const previewImage = siteOrigin + "/og.png?v=2";
+
 export default function Home() {
   return (
     <>
@@ -41,19 +43,13 @@ export default function Home() {
           property="og:description"
           content="Desktop dictation for the way you think. Watch a thought become a note."
         />
-        <meta
-          property="og:image"
-          content={siteOrigin + "/og.png"}
-        />
+        <meta property="og:image" content={previewImage} />
         <meta
           property="og:image:alt"
           content="Caelum voice dictation over a monochrome river valley."
         />
         <meta name="twitter:card" content="summary_large_image" />
-        <meta
-          name="twitter:image"
-          content={siteOrigin + "/og.png"}
-        />
+        <meta name="twitter:image" content={previewImage} />
         <meta
           name="twitter:image:alt"
           content="Caelum voice dictation over a monochrome river valley."
