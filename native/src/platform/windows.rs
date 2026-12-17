@@ -662,10 +662,10 @@ fn owned_shortcut(path: &std::path::Path, exe: &std::path::Path) -> Result<bool>
     Ok(std::ffi::OsString::from_wide(&raw[..len]).eq_ignore_ascii_case(exe.as_os_str()))
 }
 
-// The candidate and the shipping desktop may coexist. Upgrade only a
-// shortcut whose stored target is this installation.
+// Update shortcuts belonging to this installation, including its Tauri launcher.
 pub fn installer_shortcuts(remove: bool) -> Result<()> {
     let exe = std::env::current_exe()?;
+    let legacy = exe.with_file_name("caelum-desktop.exe");
     let startup = startup_path()?;
     let menu = startup.parent().and_then(|p| p.parent()).unwrap();
     for file in [
@@ -673,13 +673,21 @@ pub fn installer_shortcuts(remove: bool) -> Result<()> {
         &menu.join("Caelum.lnk"),
         &menu.join("Caelum Native.lnk"),
     ] {
-        if !owned_shortcut(file, &exe).unwrap_or(false) {
+        let current = owned_shortcut(file, &exe).unwrap_or(false);
+        let old_startup =
+            !remove && file == &startup && owned_shortcut(file, &legacy).unwrap_or(false);
+        if !current && !old_startup {
             continue;
         }
         if remove {
             std::fs::remove_file(file)?;
         } else if file == &startup {
             write_shortcut(file, &exe, true)?;
+        } else if file
+            .file_name()
+            .is_some_and(|name| name == "Caelum Native.lnk")
+        {
+            std::fs::remove_file(file)?;
         }
     }
     Ok(())

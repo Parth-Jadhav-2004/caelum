@@ -6,18 +6,18 @@ SetCompressorDictSize 32
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
 !include "x64.nsh"
-!define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\CaelumNative"
-Name "Caelum Native"
+!define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\Caelum"
+!define PREVIEW "Software\Microsoft\Windows\CurrentVersion\Uninstall\CaelumNative"
+Name "Caelum"
 OutFile "${OUT}"
-InstallDir "$LOCALAPPDATA\Programs\Caelum Native"
-InstallDirRegKey HKCU "${UNINSTALL}" "InstallLocation"
+InstallDir "$LOCALAPPDATA\Programs\Caelum"
 Icon "..\assets\icons\icon.ico"
 UninstallIcon "..\assets\icons\icon.ico"
 ShowInstDetails show
 ShowUninstDetails show
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "Caelum Native"
-VIAddVersionKey "FileDescription" "Caelum Native setup"
+VIAddVersionKey "ProductName" "Caelum"
+VIAddVersionKey "FileDescription" "Caelum setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Caelum contributors"
 
@@ -30,6 +30,8 @@ VIAddVersionKey "LegalCopyright" "Caelum contributors"
 !insertmacro MUI_LANGUAGE "English"
 
 Var Portable
+Var Existing
+Var Preview
 Function .onInit
   SetShellVarContext current
   SetRegView 64
@@ -43,24 +45,50 @@ Function .onInit
   ${GetOptions} $0 "/PORTABLE" $1
   ${IfNot} ${Errors}
     StrCpy $Portable 1
+    Return
+  ${EndIf}
+  ; Tauri stored the install location in quotes.
+  ReadRegStr $Existing HKCU "${UNINSTALL}" "InstallLocation"
+  StrCpy $0 $Existing 1
+  StrCpy $1 $Existing 1 -1
+  ${If} $0 == '"'
+  ${AndIf} $1 == '"'
+    StrCpy $Existing $Existing -1 1
+  ${EndIf}
+  ReadRegStr $Preview HKCU "${PREVIEW}" "InstallLocation"
+  ${If} $Existing == ""
+    StrCpy $Existing $Preview
+  ${EndIf}
+  ${If} $Existing != ""
+    StrCpy $INSTDIR $Existing
   ${EndIf}
 FunctionEnd
 
 Section "Caelum" Main
-  ; File /r would silently replace unrelated DLLs in a nonempty folder.
-  ; Only a registered install may reuse its own marked directory.
-  ReadRegStr $2 HKCU "${UNINSTALL}" "InstallLocation"
+  ; A registered upgrade stays in place. Other destinations must be empty.
   ${If} $Portable == 0
-  ${AndIf} $2 == $INSTDIR
-  ${AndIf} ${FileExists} "$INSTDIR\caelum-native.install"
-    Goto directory_ok
+  ${AndIf} $Existing != ""
+    ${If} $INSTDIR != $Existing
+      MessageBox MB_ICONSTOP "Choose your existing Caelum installation to upgrade." /SD IDOK
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+    ${If} ${FileExists} "$INSTDIR\caelum-native.install"
+      Goto directory_ok
+    ${EndIf}
+    ReadRegStr $0 HKCU "${UNINSTALL}" "MainBinaryName"
+    ${If} $0 == "caelum-desktop.exe"
+    ${AndIf} ${FileExists} "$INSTDIR\caelum-desktop.exe"
+    ${AndIf} ${FileExists} "$INSTDIR\uninstall.exe"
+      Goto directory_ok
+    ${EndIf}
   ${EndIf}
   FindFirst $0 $1 "$INSTDIR\*"
   ${DoWhile} $1 != ""
     ${If} $1 != "."
     ${AndIf} $1 != ".."
       FindClose $0
-      MessageBox MB_ICONSTOP "Choose an empty directory or your existing Caelum Native installation." /SD IDOK
+      MessageBox MB_ICONSTOP "Choose an empty directory or your existing Caelum installation." /SD IDOK
       SetErrorLevel 2
       Abort
     ${EndIf}
@@ -68,16 +96,57 @@ Section "Caelum" Main
   ${Loop}
   FindClose $0
   directory_ok:
-  SetOutPath "$INSTDIR"
-  File /r "${STAGE}\*"
+  ; Retire a separate preview through its own package file list.
   ${If} $Portable == 0
+  ${AndIf} $Preview != ""
+  ${AndIf} $Preview != $INSTDIR
+    SetOutPath "$TEMP"
+    ${If} ${FileExists} "$Preview\caelum-native.install"
+    ${AndIf} ${FileExists} "$Preview\uninstall.exe"
+      ClearErrors
+      ExecWait '"$Preview\uninstall.exe" /S _?=$Preview' $0
+      ${IfNot} ${Errors}
+      ${AndIf} $0 == 0
+        ReadRegStr $1 HKCU "${PREVIEW}" "InstallLocation"
+        ${If} $1 == ""
+          Delete "$Preview\uninstall.exe"
+          RMDir "$Preview"
+          Goto copy_files
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    MessageBox MB_ICONSTOP "Close and uninstall Caelum Native before upgrading Caelum." /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+  copy_files:
+  SetOutPath "$INSTDIR"
+  ClearErrors
+  File /r "${STAGE}\*"
+  ${If} ${Errors}
+    MessageBox MB_ICONSTOP "Could not copy Caelum files. Close Caelum and run setup again." /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+  ${If} $Portable == 0
+    ${If} ${FileExists} "$INSTDIR\caelum-desktop.exe"
+      ClearErrors
+      ; Retire the launcher without running the old uninstaller in the shared profile.
+      Delete "$INSTDIR\caelum-desktop.exe"
+      ${If} ${Errors}
+        MessageBox MB_ICONSTOP "Close the older Caelum app and run setup again." /SD IDOK
+        SetErrorLevel 2
+        Abort
+      ${EndIf}
+    ${EndIf}
     FileOpen $0 "$INSTDIR\caelum-native.install" w
     FileWrite $0 "${VERSION}$\r$\n"
     FileClose $0
     WriteUninstaller "$INSTDIR\uninstall.exe"
-    CreateShortcut "$SMPROGRAMS\Caelum Native.lnk" "$INSTDIR\caelum.exe"
+    CreateShortcut "$SMPROGRAMS\Caelum.lnk" "$INSTDIR\caelum.exe"
     ExecWait '"$INSTDIR\caelum.exe" --upgrade-shortcuts'
-    WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "Caelum Native"
+    WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "Caelum"
+    WriteRegStr HKCU "${UNINSTALL}" "MainBinaryName" "caelum.exe"
     WriteRegStr HKCU "${UNINSTALL}" "DisplayIcon" "$INSTDIR\caelum.exe"
     WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "${VERSION}"
     WriteRegStr HKCU "${UNINSTALL}" "InstallLocation" "$INSTDIR"
@@ -86,6 +155,9 @@ Section "Caelum" Main
     WriteRegDWORD HKCU "${UNINSTALL}" "EstimatedSize" "${KIB}"
     WriteRegDWORD HKCU "${UNINSTALL}" "NoModify" 1
     WriteRegDWORD HKCU "${UNINSTALL}" "NoRepair" 1
+    ${If} $Preview == $INSTDIR
+      DeleteRegKey HKCU "${PREVIEW}"
+    ${EndIf}
   ${EndIf}
 SectionEnd
 

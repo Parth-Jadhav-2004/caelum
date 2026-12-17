@@ -1,0 +1,71 @@
+param([Parameter(Mandatory)][string]$Installer)
+
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or !$env:RUNNER_TEMP) {
+    throw 'Run this test on the disposable Windows CI runner.'
+}
+
+function Invoke-Installer([string]$Path, [string]$Arguments) {
+    $process = Start-Process -FilePath $Path -ArgumentList $Arguments -WindowStyle Hidden -Wait -PassThru
+    if ($process.ExitCode -ne 0) { throw "Installer exited with $($process.ExitCode)" }
+}
+
+$registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+$app = Join-Path $registry 'Caelum'
+$preview = Join-Path $registry 'CaelumNative'
+$legacy = Join-Path $env:LOCALAPPDATA 'Caelum'
+$previewFolder = Join-Path $env:LOCALAPPDATA 'Programs\Caelum Native'
+$programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+$menu = Join-Path $programs 'Caelum.lnk'
+$startup = Join-Path $programs 'Startup\Caelum.lnk'
+$previewMenu = Join-Path $programs 'Caelum Native.lnk'
+foreach ($path in @($app, $preview, $legacy, $previewFolder, $menu, $startup, $previewMenu)) {
+    if (Test-Path -LiteralPath $path) { throw "Unexpected existing Caelum installation at $path" }
+}
+
+# Use the published preview's actual registration, links and uninstaller.
+$previewSetup = Join-Path $env:RUNNER_TEMP 'caelum-rc4-preview.exe'
+Invoke-WebRequest -Uri 'https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.9-rc.4/caelum-0.5.9-x64-setup.exe' -OutFile $previewSetup
+if ((Get-FileHash $previewSetup).Hash -ne '27726784a4349181f5a9477f04546e7b2447c40e81949c0650bd1947672f45cf') {
+    throw 'Preview installer checksum mismatch'
+}
+Invoke-Installer $previewSetup '/S'
+if (!(Test-Path -LiteralPath $preview)) { throw 'Preview setup failed' }
+
+# Reproduce the original NSIS registration with a quoted path and a synthetic profile.
+New-Item -ItemType Directory -Path "$legacy\models",(Split-Path $startup) -Force | Out-Null
+New-Item -Path $app | Out-Null
+New-ItemProperty -Path $app -Name InstallLocation -Value ('"' + $legacy + '"') | Out-Null
+New-ItemProperty -Path $app -Name MainBinaryName -Value 'caelum-desktop.exe' | Out-Null
+foreach ($name in @('caelum-desktop.exe', 'uninstall.exe', 'history.sqlite3', 'models\fixture')) {
+    Set-Content -LiteralPath (Join-Path $legacy $name) -Value 'synthetic fixture'
+}
+$shell = New-Object -ComObject WScript.Shell
+$shortcut = $shell.CreateShortcut($startup)
+$shortcut.TargetPath = "$legacy\caelum-desktop.exe"
+$shortcut.Save()
+$data = @("$legacy\history.sqlite3", "$legacy\models\fixture")
+$hashes = (Get-FileHash -LiteralPath $data).Hash -join ','
+
+Invoke-Installer $Installer '/S'
+Invoke-Installer $Installer '/S'
+$registration = Get-ItemProperty -LiteralPath $app
+if ($registration.DisplayName -ne 'Caelum' -or $registration.InstallLocation -ne $legacy) {
+    throw 'Caelum did not upgrade in place'
+}
+foreach ($path in @($preview, $previewMenu, "$previewFolder\caelum.exe", "$legacy\caelum-desktop.exe")) {
+    if (Test-Path -LiteralPath $path) { throw "An older app entry remains at $path" }
+}
+foreach ($path in @($menu, $startup)) {
+    if (!(Test-Path -LiteralPath $path) -or $shell.CreateShortcut($path).TargetPath -ne "$legacy\caelum.exe") {
+        throw "Shortcut did not migrate at $path"
+    }
+}
+& "$legacy\caelum.exe" --profile (Join-Path $env:RUNNER_TEMP 'caelum-upgrade-smoke') models list
+if ($LASTEXITCODE) { throw 'Upgraded executable failed' }
+if (((Get-FileHash -LiteralPath $data).Hash -join ',') -ne $hashes) { throw 'Upgrade modified profile data' }
+Invoke-Installer "$legacy\uninstall.exe" '/S'
+foreach ($path in @($app, $menu, $startup, "$legacy\caelum.exe")) {
+    if (Test-Path -LiteralPath $path) { throw "Uninstall left a Caelum entry at $path" }
+}
+if (((Get-FileHash -LiteralPath $data).Hash -join ',') -ne $hashes) { throw 'Uninstall modified profile data' }
