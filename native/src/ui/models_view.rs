@@ -7,24 +7,40 @@ pub(super) fn bytes(n: u64) -> String {
         format!("{} MB", n.div_ceil(1_000_000))
     }
 }
+impl Library {
+    fn save_download_choice(
+        &mut self,
+        profile: &Profile,
+        stt: &crate::config::Speech,
+        id: Option<&str>,
+    ) -> Result<()> {
+        models::save_pending_selection(profile, id)?;
+        self.set_download_choice(id.map(str::to_owned), stt);
+        Ok(())
+    }
+
+    fn set_download_choice(&mut self, id: Option<String>, stt: &crate::config::Speech) {
+        // An online profile with local fallback is choosing its fallback decoder.
+        // Otherwise a download from Online requests a switch after validation.
+        self.activate_local = id.is_some() && stt.engine == "online" && stt.fallback != "local";
+        self.pending = id;
+    }
+}
+
 impl Workspace {
     pub(super) fn restore_pending_model(&mut self) {
-        self.library.pending = None;
-        if self.invalid.is_none()
-            && (self.cfg.stt.engine == "local" || self.cfg.stt.fallback == "local")
-        {
+        self.library.set_download_choice(None, &self.cfg.stt);
+        if self.invalid.is_none() {
             match models::pending_selection(&self.profile) {
-                Ok(selection) => self.library.pending = selection,
+                Ok(selection) => self.library.set_download_choice(selection, &self.cfg.stt),
                 Err(e) => self.error(format!("Could not restore the pending model. {e}")),
             }
         }
     }
 
     pub(super) fn queue_selection(&mut self, id: Option<&str>) -> Result<()> {
-        models::save_pending_selection(&self.profile, id)?;
-        self.library.pending = id.map(str::to_owned);
-        self.library.activate_local = false;
-        Ok(())
+        self.library
+            .save_download_choice(&self.profile, &self.cfg.stt, id)
     }
 
     fn can_switch_model(&self) -> bool {
@@ -202,9 +218,7 @@ impl Workspace {
                 );
                 // Save a just-changed speech mode before recording the new selection.
                 self.flush(w, cx)?;
-                if self.cfg.stt.engine == "local" || self.cfg.stt.fallback == "local" {
-                    self.queue_selection(Some(id))?;
-                }
+                self.queue_selection(Some(id))?;
                 self.library.selected = Some(id.into());
                 self.library.errors.remove(id);
                 self.library.queue.push_back(m.id.clone());
@@ -400,5 +414,38 @@ impl Workspace {
                     .then(|| models::recommend(language).and_then(models::find))
                     .flatten()
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Config, Library, Profile, Result, models};
+
+    #[test]
+    fn online_download_survives_restart_without_switching_before_validation() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let profile = Profile::open(Some(dir.path().to_owned()))?;
+        let mut cfg = Config::default();
+        let mut library = Library::default();
+        for id in ["parakeet-v3", "parakeet-v2"] {
+            library.save_download_choice(&profile, &cfg.stt, Some(id))?;
+            assert!(library.activate_local);
+            assert_eq!(library.pending.as_deref(), Some(id));
+        }
+        let mut restored = Library::default();
+        restored.set_download_choice(models::pending_selection(&profile)?, &cfg.stt);
+        assert_eq!(restored.pending.as_deref(), Some("parakeet-v2"));
+        assert!(restored.activate_local);
+        assert!(restored.queue.is_empty());
+        assert_eq!(cfg.stt.engine, "online");
+        restored.save_download_choice(&profile, &cfg.stt, None)?;
+        assert!(!restored.activate_local);
+        assert_eq!(models::pending_selection(&profile)?, None);
+
+        cfg.stt.fallback = "local".into();
+        restored.save_download_choice(&profile, &cfg.stt, Some("parakeet-v3"))?;
+        assert!(!restored.activate_local);
+        assert_eq!(restored.pending.as_deref(), Some("parakeet-v3"));
+        Ok(())
     }
 }

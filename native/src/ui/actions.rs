@@ -91,6 +91,7 @@ impl Workspace {
         {
             // Only retire the deferred choice after both files were saved.
             self.library.pending = None;
+            self.library.activate_local = false;
             if let Err(e) = models::save_pending_selection(&self.profile, None) {
                 self.error(format!(
                     "The pending model choice could not be cleared. {e}"
@@ -218,6 +219,11 @@ impl Workspace {
     ) -> Result<()> {
         self.can_edit()?;
         self.shell.menu = None;
+        if self.library.activate_local
+            && (key == "online-model" || (key == "engine" && value == "online"))
+        {
+            self.queue_selection(None)?;
+        }
         let cfg = &mut self.draft;
         match key {
             "key-select" => {
@@ -229,10 +235,6 @@ impl Workspace {
                 return Ok(());
             }
             "online-model" => {
-                if self.library.activate_local {
-                    self.library.pending = None;
-                    self.library.activate_local = false;
-                }
                 if cfg.stt.engine != "online" {
                     self.online_consent = false;
                     cfg.stt.engine = "online".into();

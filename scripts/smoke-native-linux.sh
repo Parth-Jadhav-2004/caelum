@@ -34,7 +34,7 @@ sed -i 's/^check_updates = .*/check_updates = false/; s/^local_timeout_seconds =
 grep -qx 'check_updates = false' "$config"
 grep -qx 'fallback = "none"' "$config"
 "${app[@]}" models list >"$out/models.txt"
-grep -q 'parakeet-110m' "$out/models.txt"
+grep -q '^parakeet-v3[[:space:]]' "$out/models.txt"
 
 # Linux must be able to resolve a fallback even without a font package.
 # Keep the test configuration private to the test process.
