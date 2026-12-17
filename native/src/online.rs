@@ -621,39 +621,39 @@ impl Online {
     ) -> Result<(String, bool)> {
         check(stop)?;
         let raw = quality::commands(dictated, language);
-        let mut text = raw.clone();
-        let mut refined = false;
-        if !cfg.model.is_empty() && !raw.trim().is_empty() && raw != "- " {
-            let list = quality::spoken_list(&raw, language);
-            if list != raw {
-                text = list;
-                refined = true;
-            } else if !needs_consent(cfg) {
-                let explicit = raw != dictated;
-                let mut content = raw.as_str();
-                if explicit {
-                    while let Some((head, tail)) = content.rsplit_once('\n') {
-                        if !matches!(tail.trim(), "" | "-") {
-                            break;
-                        }
-                        content = head;
+        // Explicit list cues work even with remote cleanup disabled.
+        let mut text = quality::spoken_list(&raw, language);
+        let mut refined = text != raw;
+        if !refined
+            && !cfg.model.is_empty()
+            && !raw.trim().is_empty()
+            && raw != "- "
+            && !needs_consent(cfg)
+        {
+            let explicit = raw != dictated;
+            let mut content = raw.as_str();
+            if explicit {
+                while let Some((head, tail)) = content.rsplit_once('\n') {
+                    if !matches!(tail.trim(), "" | "-") {
+                        break;
                     }
-                    content = content.trim();
+                    content = head;
                 }
-                if !content.is_empty() {
-                    refining();
-                    // The budget includes the dictated layout retained here,
-                    // even when the provider receives trimmed text.
-                    if let Ok(candidate) = self.refine(cfg, content, raw.chars().count(), stop) {
-                        let result = if content.trim() == content {
-                            candidate.trim()
-                        } else {
-                            &candidate
-                        };
-                        if quality::validate(content, result, explicit) {
-                            text = raw.replacen(content, result, 1);
-                            refined = true;
-                        }
+                content = content.trim();
+            }
+            if !content.is_empty() {
+                refining();
+                // The budget includes the dictated layout retained here,
+                // even when the provider receives trimmed text.
+                if let Ok(candidate) = self.refine(cfg, content, raw.chars().count(), stop) {
+                    let result = if content.trim() == content {
+                        candidate.trim()
+                    } else {
+                        &candidate
+                    };
+                    if quality::validate(content, result, explicit) {
+                        text = raw.replacen(content, result, 1);
+                        refined = true;
                     }
                 }
             }
@@ -669,6 +669,36 @@ impl Online {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn lists_work_without_remote_cleanup() {
+        let dir = tempfile::tempdir().unwrap();
+        let online = Online::new(Profile::open(Some(dir.path().into())).unwrap()).unwrap();
+        let cfg = Cleanup {
+            model: String::new(),
+            ..Cleanup::default()
+        };
+        for (spoken, expected) in [
+            (
+                "Bullet points: first point was tea, second one was coffee.",
+                "Bullet points:\n\n- Tea\n- Coffee",
+            ),
+            (
+                "Steps first open settings second choose audio",
+                "Steps:\n\n1. Open settings\n2. Choose audio",
+            ),
+            (
+                "I first noticed it on Monday.",
+                "I first noticed it on Monday.",
+            ),
+        ] {
+            let (text, _) = online
+                .cleanup(&cfg, spoken, "en", &AtomicBool::new(false), || {
+                    panic!("unexpected remote cleanup")
+                })
+                .unwrap();
+            assert_eq!(text, expected);
+        }
+    }
     #[test]
     fn absent_local_weights_are_distinct_from_a_load_failure() {
         assert_eq!(

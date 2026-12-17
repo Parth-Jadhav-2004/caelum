@@ -209,7 +209,7 @@ impl Workspace {
         }
         root
     }
-    fn model_notes(&self, m: &Model, cx: &Context<Self>) -> Div {
+    fn model_notes(&self, m: &Model) -> Div {
         let p = self.p;
         let full = |s: String| note(s, p).line_height(px(24.));
         let field = |label: &str, value: String| {
@@ -239,7 +239,6 @@ impl Workspace {
         };
         let url = m.licence.url.clone();
         let directory = m.path(&self.profile).display().to_string();
-        let key = format!("model-path-{}", m.id);
         vstack()
             .pt(px(8.))
             .gap(px(4.))
@@ -278,8 +277,7 @@ impl Workspace {
                     .flex_wrap()
                     .gap(px(8.))
                     .child(full("Stored in:".into()).font_weight(FontWeight::MEDIUM))
-                    .child(full(directory.clone()))
-                    .child(self.copy_button(key, directory, cx)),
+                    .child(full(directory)),
             )
     }
     pub(super) fn model_progress(&self, m: &Model) -> Option<Div> {
@@ -622,6 +620,6 @@ impl Workspace {
                 )
             });
         card.child(tools)
-            .when(open, |d| d.child(self.model_notes(m, cx)))
+            .when(open, |d| d.child(self.model_notes(m)))
     }
 }

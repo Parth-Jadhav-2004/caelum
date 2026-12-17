@@ -296,7 +296,7 @@ impl Workspace {
             }
         };
         format!(
-            "{processing} Regular dictations save final text in local history when Save dictation history is on (disable it in Settings → Privacy & data). Automatic paste may use the clipboard. After consent, practice records up to 15 seconds. The result is only shown in setup. History is not encrypted by Caelum. Exports and clipboard managers keep independent copies. Groq free usage has provider limits."
+            "{processing} Regular dictations save final text in local history when Save dictation history is on (disable it in Settings → Privacy & data). Dictation goes directly to supported fields without using the clipboard. After consent, practice records up to 15 seconds. The result is only shown in setup. History is not encrypted by Caelum. Exports remain separate. Groq free usage has provider limits."
         )
     }
     fn privacy(&self, cx: &Context<Self>) -> Div {
@@ -313,16 +313,9 @@ impl Workspace {
             ("90", "90 days"),
             ("forever", "Forever"),
         ];
-        let paste = "Paste formatted dictation";
         let history = "Save dictation history";
         vstack()
             .child(note("Text only, stored on this device", p).mb(px(16.)))
-            .child(self.setting(
-                paste,
-                "",
-                toggle(p, cx, paste, d.paste_formatted, Cmd::Toggle("paste")),
-                false,
-            ))
             .child(self.setting(
                 history,
                 "",
@@ -383,7 +376,7 @@ impl Workspace {
             .when(self.supports_pill(), |d| {
                 d.child(self.setting(
                     "Recording pill",
-                    "Keep the meter on screen. Drag it to move it.",
+                    "Show the meter while recording. Drag it to move it.",
                     toggle(
                         p,
                         cx,

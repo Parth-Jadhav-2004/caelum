@@ -14,13 +14,11 @@ const TEXT: &str = "org.a11y.atspi.Text";
 const EDITABLE: &str = "org.a11y.atspi.EditableText";
 const ACTIVE: u32 = 1;
 const EDITABLE_STATE: u32 = 7;
-const FOCUSABLE: u32 = 11;
 const FOCUSED: u32 = 12;
 const READ_ONLY: u32 = 43;
 const PASSWORD: u32 = 40;
 const TERMINAL: u32 = 60;
 const WINDOWS: [u32; 3] = [16, 23, 69];
-const SURFACES: [u32; 3] = [6, 18, 39]; // canvas, drawing area, panel
 
 type Object = (String, OwnedObjectPath);
 
@@ -38,8 +36,6 @@ pub(super) enum Probe {
     Unknown,
     Blocked,
     Edit(Field),
-    Paste(Field),
-    Terminal(Field),
 }
 fn combine(probes: impl Iterator<Item = Probe>) -> Probe {
     let mut candidates = probes.filter(|p| p != &Probe::Unknown);
@@ -66,25 +62,15 @@ fn classify(
     password: bool,
     terminal: bool,
 ) -> Probe {
-    if password || role == PASSWORD || state(flags, READ_ONLY) || !state(flags, FOCUSED) {
+    if password
+        || terminal
+        || matches!(role, PASSWORD | TERMINAL)
+        || !eligible(flags)
+        || !interfaces.iter().any(|s| s == EDITABLE)
+    {
         return Probe::Blocked;
     }
-    if terminal || role == TERMINAL {
-        return Probe::Terminal(field);
-    }
-    if eligible(flags) {
-        if interfaces.iter().any(|s| s == EDITABLE) {
-            return Probe::Edit(field);
-        }
-        if interfaces.iter().any(|s| s == TEXT) {
-            return Probe::Paste(field);
-        }
-    }
-    if SURFACES.contains(&role) && state(flags, FOCUSABLE) {
-        Probe::Paste(field)
-    } else {
-        Probe::Blocked
-    }
+    Probe::Edit(field)
 }
 async fn connect() -> Result<(Connection, String)> {
     let session = Connection::session().await?;
@@ -350,7 +336,7 @@ pub(super) fn insert(field: &Field, text: &str) -> Outcome {
         {
             return Ok(());
         }
-        // A timeout after dispatch must never cause a second insertion by paste.
+        // A timeout after dispatch must never cause a second insertion.
         result = Outcome::Uncertain;
         let inserted: bool = call(
             &bus,
@@ -420,21 +406,21 @@ mod tests {
         );
         assert_eq!(
             classify(field(), 61, &flags, &interfaces, false, true),
-            Probe::Terminal(field())
+            Probe::Blocked
         );
         assert_eq!(
             classify(
                 field(),
                 39,
-                &[1 << FOCUSED | 1 << FOCUSABLE],
+                &[1 << FOCUSED | 1 << EDITABLE_STATE],
                 &[],
                 false,
                 false
             ),
-            Probe::Paste(field())
+            Probe::Blocked
         );
         assert_eq!(
-            combine([Probe::Unknown, Probe::Edit(field()), Probe::Paste(field())].into_iter()),
+            combine([Probe::Unknown, Probe::Edit(field()), Probe::Blocked].into_iter()),
             Probe::Blocked
         );
     }

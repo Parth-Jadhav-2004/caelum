@@ -30,11 +30,11 @@ The Windows desktop workflow tests the native build, installs it in portable mod
 - Complete setup with a real microphone, once with an online provider and once
   with a downloaded model and the network disconnected.
 - Focus a browser text box and dictate a sentence with **Ctrl+Win** or your configured shortcut.
-  The sentence should appear at the caret and the clipboard should contain the sentence.
+  The sentence should appear at the caret and the clipboard should remain unchanged.
   Repeat at a Windows Terminal prompt and confirm the sentence appears without executing.
   In Notepad, select some text and check that dictation replaces the selection.
-- Dictate a list into a browser editor or Windows Terminal. With **Paste formatted dictation** enabled, confirm the browser preserves the list's line breaks and Windows Terminal receives the same words on one non-submitting line. With formatted paste off, supported native controls still receive multiline text directly. If the target changes, inspect the result on Home using **View transcript**.
-- Save the Dictionary rule “update the Redmi” → “update the README”. Dictate “update the Redmi” and “Redmi phone” in each target. Expect “update the README” and “Redmi phone”. If direct insertion is unavailable, **View transcript** should show the same corrected text. Browser and console integration tests use synthetic recognition and check the received characters in Edge, Chrome and a Windows console. Native Edit and RichEdit tests check selection replacement and clipboard contents.
+- Dictate a list into a multiline editor. Confirm the line breaks and verify that clipboard contents and sequence number stay unchanged. In a supported Windows terminal, check that the text stays on one line without submitting. Switch fields during recording and return before release. Repeat with the original field unfocused until transcription finishes. Verify a single insertion on return and no changes to the other field. Stay away for 60 seconds and check **View transcript** on Home.
+- Save the Dictionary rule “update the Redmi” → “update the README”. Dictate “update the Redmi” and “Redmi phone” in each target. Expect “update the README” and “Redmi phone”. If direct insertion is unavailable, **View transcript** should show the same corrected text. Browser and console integration tests use synthetic recognition and check the received characters in Edge, Chrome and a Windows console. Native Edit and RichEdit tests check selection replacement.
 - Cancel with Escape, lock during capture, change input devices and test
   retry after a network interruption. Check tray hide/show and quit.
 - Check light, dark and high-contrast appearances, the history calendar,

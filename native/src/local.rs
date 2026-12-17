@@ -112,7 +112,11 @@ impl Preparation {
     fn consume(&mut self, recording: &Weak<AtomicBool>) -> Result<()> {
         if self.recording.ptr_eq(recording) {
             let initial = std::mem::take(self);
-            if let Some(problem) = initial.failure {
+            // Available RAM can recover while the user speaks. Let Decoder::load
+            // enforce the same memory limits again at release.
+            if let Some(problem) = initial.failure
+                && problem != Failure::NoMemory
+            {
                 return Err(problem);
             }
         }
@@ -1128,18 +1132,29 @@ mod tests {
     }
 
     #[test]
+    fn transient_memory_pressure_during_warmup_allows_load_at_release() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut prepared = Preparation {
+            recording: Arc::downgrade(&stop),
+            failure: Some(Failure::NoMemory),
+        };
+        assert_eq!(prepared.consume(&Arc::downgrade(&stop)), Ok(()));
+        assert!(prepared.failure.is_none());
+    }
+
+    #[test]
     fn failed_preparation_belongs_to_one_recording_and_never_to_a_retry() {
         let stop = Arc::new(AtomicBool::new(false));
         let other = Arc::new(AtomicBool::new(false));
         let mut failed = Preparation {
             recording: Arc::downgrade(&stop),
-            failure: Some(Failure::NoMemory),
+            failure: Some(Failure::LocalSetup),
         };
         assert!(!failed.active());
         assert_eq!(failed.consume(&Arc::downgrade(&other)), Ok(()));
         assert_eq!(
             failed.consume(&Arc::downgrade(&stop)),
-            Err(Failure::NoMemory)
+            Err(Failure::LocalSetup)
         );
         assert_eq!(failed.consume(&Arc::downgrade(&stop)), Ok(()));
     }

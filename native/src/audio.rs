@@ -146,6 +146,10 @@ pub struct Level {
     pub full: bool,
 }
 impl Level {
+    pub fn has_meter_reading(&self) -> bool {
+        self.samples >= BLOCK
+    }
+
     pub fn audible(self) -> bool {
         self.speech >= SPEECH
     }

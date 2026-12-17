@@ -158,13 +158,13 @@ Section: sound
 Priority: optional
 Architecture: amd64
 Maintainer: Parth Jadhav <Parth-Jadhav-2004@users.noreply.github.com>
-Depends: libc6 (>= 2.36), libgcc-s1, libstdc++6, libxcb1, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, libvulkan1, libegl1, {alsa}, pulseaudio-utils, libnotify-bin, libsecret-tools, wl-clipboard, xclip, xdotool, systemd, pkexec, xdg-utils, ca-certificates
+Depends: libc6 (>= 2.36), libgcc-s1, libstdc++6, libxcb1, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, libvulkan1, libegl1, {alsa}, pulseaudio-utils, libnotify-bin, libsecret-tools, systemd, pkexec, xdg-utils, ca-certificates
 Recommends: libgl1-mesa-dri, mesa-vulkan-drivers | vulkan-icd
 Installed-Size: {kib}
 Homepage: {URL}
 Description: {SUMMARY}
  Use a downloaded speech model or an online transcription provider.
- You can disable local history. Exports and clipboard managers retain separate copies.
+ You can disable local history. Exports remain separate.
 ")
 }
 
@@ -247,9 +247,6 @@ license = MIT
         "libglvnd",
         "libnotify",
         "libsecret",
-        "wl-clipboard",
-        "xclip",
-        "xdotool",
         "systemd",
         "polkit",
         "xdg-utils",
@@ -281,10 +278,10 @@ License: MIT
 URL: {URL}
 BuildArch: x86_64
 AutoReqProv: no
-Requires: glibc, libgcc, libstdc++, alsa-lib, libxcb, libxkbcommon-x11, libwayland-client, libwayland-egl, vulkan-loader, libglvnd-egl, pulseaudio-utils, libnotify, libsecret, wl-clipboard, xclip, xdotool, systemd, polkit, xdg-utils, ca-certificates
+Requires: glibc, libgcc, libstdc++, alsa-lib, libxcb, libxkbcommon-x11, libwayland-client, libwayland-egl, vulkan-loader, libglvnd-egl, pulseaudio-utils, libnotify, libsecret, systemd, polkit, xdg-utils, ca-certificates
 %description
 Use a downloaded speech model or an online transcription provider.
-You can disable local history. Exports and clipboard managers retain separate copies.
+You can disable local history. Exports remain separate.
 %install
 mkdir -p "$RPM_BUILD_ROOT"
 cp -a -- "$CAELUM_PAYLOAD/." "$RPM_BUILD_ROOT/"

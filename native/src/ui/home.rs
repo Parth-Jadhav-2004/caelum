@@ -6,7 +6,7 @@ const ROW_HEIGHT: f32 = 88.;
 const ROW_GAP: f32 = 12.;
 const DAY_GAP: f32 = 32.;
 
-// The row itself is not a tab stop. Track its three existing controls so
+// The row itself is not a tab stop. Track its two controls so
 // keyboard focus reveals the same strip as hovering anywhere on the row.
 #[derive(IntoElement)]
 struct TranscriptRow {
@@ -14,7 +14,6 @@ struct TranscriptRow {
     history_top: Option<Pixels>,
     time: Div,
     text: Div,
-    copy: copy::CopyButton,
     buttons: [Stateful<Div>; 2],
     background: Hsla,
     ring: Hsla,
@@ -23,7 +22,7 @@ struct TranscriptRow {
 impl RenderOnce for TranscriptRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.key, cx, |_, cx| {
-            let handles = std::array::from_fn::<_, 3, _>(|_| cx.focus_handle().tab_stop(true));
+            let handles = std::array::from_fn::<_, 2, _>(|_| cx.focus_handle().tab_stop(true));
             (handles, Cell::new(false))
         });
         let (handles, measured) = state.read(cx);
@@ -40,13 +39,12 @@ impl RenderOnce for TranscriptRow {
         let (bg, ring) = (self.background, self.ring);
         let handles = handles.clone();
         let [show, delete] = self.buttons;
-        let copy = self.copy.with_focus(Some(&handles[1]), window, cx);
         let actions = hstack()
             .flex_shrink_0()
             .opacity(if visible { 1. } else { 0. })
             .group_hover("entry", |s| s.opacity(1.))
             .children(
-                [show, copy, delete]
+                [show, delete]
                     .into_iter()
                     .zip(&handles)
                     .map(|(btn, handle)| {
@@ -144,24 +142,17 @@ fn streak(summary: &Summary, today: NaiveDate) -> i64 {
 const EXPORT_WARNING: &str =
     "Exports contain unencrypted transcripts. Exported files remain after history deletion.";
 
-fn selectable(id: impl Into<SharedString>, value: &str, p: Palette, surface: Hsla) -> Div {
-    let id = id.into();
-    let label = SharedString::from(value.to_owned());
+fn transcript_text(value: &str, p: Palette) -> Div {
     div()
         .min_w_0()
-        .cursor_text()
         .text_size(px(14.))
         .line_height(px(20.))
         .text_color(p.ink)
-        .child(transcript::TranscriptText::new(
-            id,
-            label,
-            p.selection_on(surface),
-        ))
+        .child(StyledText::new(value.to_owned()))
 }
 // CSS pre-wrap hangs the space at a soft break. GPUI includes that space
 // in the line width, so let it occupy the gutter without changing the
-// original text or the byte offsets used by selection and copy.
+// original text.
 fn hanging_space(cx: &App) -> Pixels {
     let system = cx.text_system();
     let inter = system.resolve_font(&font("Inter"));
@@ -282,6 +273,7 @@ impl Workspace {
         match self.phase {
             Phase::Starting | Phase::Listening => "Recording…",
             Phase::Processing | Phase::Refining => "Turning your speech into text…",
+            Phase::WaitingForFocus => "Return to the original field within 60 seconds to insert your text. Escape cancels.",
             Phase::Retry => self.result_detail.as_deref().unwrap_or(
                 "Retry or cancel before the recording expires. Pending audio stays in memory only.",
             ),
@@ -326,7 +318,13 @@ impl Workspace {
             .text_size(px(20.))
             .line_height(px(28.))
             .font_weight(FontWeight::MEDIUM);
-        if native {
+        if native && self.shell.shortcut.is_some() {
+            header = header.child(
+                heading
+                    .aria_label("Change recording shortcut")
+                    .child(self.shortcut_button(true, cx)),
+            );
+        } else if native {
             let verb = if self.cfg.app.recording_mode == "toggle" {
                 "Press"
             } else {
@@ -335,7 +333,30 @@ impl Workspace {
             let title = heading
                 .aria_label(format!("{verb} {} to dictate", self.cfg.app.hotkey))
                 .child(div().relative().top(px(-2.)).child(verb))
-                .child(keycaps(&self.cfg.app.hotkey, p, true))
+                .child(
+                    keycaps(&self.cfg.app.hotkey, p, true).when(!self.phase.busy(), |keys| {
+                        keys.role(Role::Button)
+                            .aria_label(format!(
+                                "Change recording shortcut, currently {}",
+                                self.cfg.app.hotkey
+                            ))
+                            .tab_index(0)
+                            .cursor_pointer()
+                            .rounded(px(8.))
+                            .keyboard_focus(p.keyboard_cues, move |s| {
+                                s.bg(p.hover).shadow(vec![
+                                    BoxShadow::new(px(0.), px(0.), p.ring).spread_radius(px(2.)),
+                                ])
+                            })
+                            .tooltip(|w, cx| {
+                                gpui_component::tooltip::Tooltip::new("Change recording shortcut")
+                                    .build(w, cx)
+                            })
+                            .on_click(
+                                cx.listener(|v, _, w, cx| v.dispatch(Cmd::ListenShortcut, w, cx)),
+                            )
+                    }),
+                )
                 .child(div().relative().top(px(-2.)).child("to dictate"));
             header = header.child(title);
             if recording {
@@ -387,8 +408,17 @@ impl Workspace {
             );
         }
         let mut card = panel(p).gap(px(24.)).child(header);
-        if !native && let Some(description) = &self.shortcut_label {
-            card = card.child(note(format!("Active shortcut: {description}"), p));
+        if !native {
+            card = card.child(
+                hstack()
+                    .flex_wrap()
+                    .gap(px(8.))
+                    .child(note("Recording shortcut", p))
+                    .child(self.shortcut_button(false, cx))
+                    .when_some(self.shortcut_label.as_ref(), |row, description| {
+                        row.child(note(format!("Active shortcut: {description}"), p))
+                    }),
+            );
         }
         if let Err(error) = &self.shortcut {
             card = card.child(note(error.clone(), p));
@@ -455,7 +485,7 @@ impl Workspace {
             let mut disclosure = vstack().child(summary);
             if opened {
                 disclosure = disclosure.w_full().flex_shrink_0().child(
-                    selectable("last-text", &entry.final_transcript, p, p.panel)
+                    transcript_text(&entry.final_transcript, p)
                         .mr(-hanging_space(cx))
                         .line_height(px(21.)),
                 );
@@ -649,26 +679,20 @@ impl Workspace {
                 .whitespace_nowrap()
                 .flex_shrink_0()
                 .w(px(55.44)),
-            text: selectable(
-                format!("text-{id}"),
-                &entry.final_transcript,
-                p,
-                if open { p.hover } else { p.panel },
-            )
-            .flex_1()
-            .pt(px(6.))
-            .min_h(px(32.))
-            .when(expanded, |d| d.mr(-hanging_space(cx)))
-            .when(!expanded, |d| {
-                d.line_clamp(2)
-                    .text_ellipsis()
-                    .max_h(px(46.))
-                    .overflow_hidden()
-            }),
+            text: transcript_text(&entry.final_transcript, p)
+                .flex_1()
+                .pt(px(6.))
+                .min_h(px(32.))
+                .when(expanded, |d| d.mr(-hanging_space(cx)))
+                .when(!expanded, |d| {
+                    d.line_clamp(2)
+                        .text_ellipsis()
+                        .max_h(px(46.))
+                        .overflow_hidden()
+                }),
             background: if open { p.hover } else { p.panel },
             ring: p.ring,
             keyboard_cues: p.keyboard_cues,
-            copy: self.copy_button(id.clone(), entry.final_transcript.clone(), cx),
             buttons: [
                 icon_button(
                     p,
@@ -878,10 +902,7 @@ impl Workspace {
                             .h(px(21.))
                             .pt(px(4.)),
                         )
-                        .child(
-                            selectable("detail-text", &entry.final_transcript, p, p.panel)
-                                .mr(-hanging_space(cx)),
-                        ),
+                        .child(transcript_text(&entry.final_transcript, p).mr(-hanging_space(cx))),
                 )
                 .child(self.details(entry))
                 .child(hstack().child(self.correction_button(entry, window, cx)));
@@ -938,7 +959,7 @@ fn delete_cmd(id: Option<String>) -> Cmd {
         } else {
             "Delete all saved dictations?"
         },
-        "This permanently deletes local transcripts. Clipboard copies, exports, and lifetime word totals remain.",
+        "This permanently deletes local transcripts. Exports and lifetime word totals remain.",
         Box::new(Cmd::Delete(id)),
     )
 }

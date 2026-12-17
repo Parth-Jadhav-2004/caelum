@@ -1,10 +1,9 @@
-//! Bind delivery to the input that had focus when recording started. Either
-//! send to an exact AT-SPI object or recheck focus on both sides of a copy.
+//! Bind delivery to the original focused AT-SPI editable object.
 use super::{
     atspi::{self, Outcome, Probe},
     *,
 };
-use crate::session::{Desktop, Destination, Media};
+use crate::session::{Delivery, Desktop, Destination, Media};
 use serde_json::Value;
 use std::{env, sync::mpsc};
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
@@ -50,7 +49,7 @@ fn wayland() -> bool {
 }
 
 pub fn locked() -> bool {
-    // No reliable answer must still prevent capture and paste.
+    // No reliable answer must still prevent capture and insertion.
     lock_state().unwrap_or(true)
 }
 
@@ -81,27 +80,6 @@ pub(super) fn lock_state() -> Option<bool> {
         "no" => Some(false),
         _ => None,
     }
-}
-
-fn copy_result(text: &str) -> bool {
-    if text.contains('\0') {
-        return false;
-    }
-    if wayland() {
-        command(
-            "wl-copy",
-            &["--type", "text/plain;charset=utf-8"],
-            Some(text.as_bytes()),
-        )
-        .is_ok()
-    } else if env::var_os("DISPLAY").is_some() {
-        command("xclip", &["-selection", "clipboard"], Some(text.as_bytes())).is_ok()
-    } else {
-        false
-    }
-}
-pub fn copy(text: &str) -> bool {
-    !locked() && copy_result(text)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -205,98 +183,27 @@ impl Window {
 
 struct Target {
     window: Window,
-    focus: thread::JoinHandle<Probe>,
-}
-// Keep a single probe for an entire session, including a provider retry.
-struct ReadyTarget {
-    window: Window,
+    lookup: Option<thread::JoinHandle<Probe>>,
     focus: Probe,
 }
-impl ReadyTarget {
-    fn current(&self) -> bool {
-        self.focus != Probe::Blocked
-            && !locked()
-            && atspi::focused(self.window.pid) == self.focus
-            && self.window.current()
-    }
-    fn send(&self, text: &str, allow_layout: bool) -> bool {
-        if text.contains('\0') || !self.current() {
-            return false;
+impl Destination for Target {
+    fn insert(&mut self, text: &str) -> Delivery {
+        if let Some(lookup) = self.lookup.take() {
+            self.focus = lookup.join().unwrap_or(Probe::Blocked);
         }
-        let terminal = self.window.terminal || matches!(self.focus, Probe::Terminal(_));
-        let content = paste_text(text, terminal, allow_layout);
-        // Portable desktops prefer editing the exact object. Hyprland uses an
-        // addressed paste, except when clipboard layout delivery is disabled.
-        if !terminal
-            && let Probe::Edit(field) = &self.focus
-            && (!matches!(self.window.surface, Surface::Hyprland(_)) || content.is_none())
-        {
-            match atspi::insert(field, text) {
-                Outcome::Inserted => {
-                    if !locked() {
-                        let _ = copy_result(text);
-                    }
-                    return true;
-                }
-                Outcome::Uncertain => return false,
-                Outcome::Declined => {}
-            }
-        }
-        let Some(content) = content else { return false };
-        if matches!(self.window.surface, Surface::Accessible)
-            || (self.focus == Probe::Unknown
-                && matches!(self.window.surface, Surface::X11(_))
-                && !terminal)
-        {
-            return false;
-        }
-        if !copy_result(&content) || !self.current() {
-            return false;
-        }
-        match &self.window.surface {
-            Surface::Hyprland(addr) => {
-                let state = |which: &str| {
-                    let mods = if terminal { "CTRL SHIFT" } else { "CTRL" };
-                    let dispatch = format!(
-                        "hl.dsp.send_key_state({{mods=\"{mods}\",key=\"V\",state=\"{which}\",window=\"address:{addr}\"}})"
-                    );
-                    command("hyprctl", &["dispatch", &dispatch], None)
-                        .ok()
-                        .as_deref()
-                        == Some("ok")
-                };
-                let down = state("down");
-                thread::sleep(Duration::from_millis(50));
-                // Release even if the compositor failed to acknowledge key down.
-                state("up") && down
-            }
-            Surface::X11(id) => {
-                let chord = if terminal { "ctrl+shift+v" } else { "ctrl+v" };
-                command(
-                    "xdotool",
-                    &["key", "--window", &id.to_string(), chord],
-                    None,
-                )
-                .is_ok()
-            }
-            Surface::Accessible => false,
-        }
-    }
-}
-struct OneShot(std::cell::RefCell<Option<Target>>);
-impl Destination for OneShot {
-    fn insert(&self, text: &str, allow_layout: bool) -> bool {
-        let Some(target) = self.0.borrow_mut().take() else {
-            return false;
+        let Probe::Edit(field) = &self.focus else {
+            return Delivery::Failed;
         };
-        let Ok(focus) = target.focus.join() else {
-            return false;
+        let Some(content) = insertion_text(text, self.window.terminal) else {
+            return Delivery::Failed;
         };
-        ReadyTarget {
-            window: target.window,
-            focus,
+        if !self.window.current() || atspi::focused(self.window.pid) != self.focus {
+            return Delivery::AwaitFocus;
         }
-        .send(text, allow_layout)
+        if locked() {
+            return Delivery::Failed;
+        }
+        Delivery::dispatched(matches!(atspi::insert(field, &content), Outcome::Inserted))
     }
 }
 struct Linux;
@@ -318,10 +225,11 @@ impl Desktop for Linux {
         };
         let pid = window.pid;
         let focus = thread::spawn(move || atspi::focused(pid));
-        Some(Box::new(OneShot(std::cell::RefCell::new(Some(Target {
+        Some(Box::new(Target {
             window,
-            focus,
-        })))))
+            lookup: Some(focus),
+            focus: Probe::Unknown,
+        }))
     }
     fn pause_media(&self) -> Option<Box<dyn Media>> {
         let (tx, rx) = mpsc::channel::<()>();

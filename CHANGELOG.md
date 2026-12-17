@@ -4,11 +4,18 @@ Release notes, newest first.
 
 ## Unreleased
 
-- Home no longer shows the delivered notice or **Remember this correction** after a dictation; correct a phrase from a History entry instead. Removed the High contrast switch and several Settings explanations, including the Privacy & data data-handling disclosure. The recording pill has larger, brighter idle dots and thicker bars while recording.
-
 ## 0.5.9
 
-- The Rust and GPUI desktop runs without a webview or Python runtime. On Windows, Hyprland and X11, drag the recording pill without losing editor focus or hide it in Settings → Appearance.
+- The Rust and GPUI desktop runs without a webview or Python runtime.
+- Click the shortcut keys on Home to record a new combination. Escape cancels the change.
+- The draggable recording pill appears only during dictation and shows the latest microphone levels.
+- Switching between online and local transcription takes effect immediately. A new recording can replace a pending retry once the microphone opens.
+- Local models recheck available memory at release if it ran low during recording. Home keeps the failure reason visible after a retry expires.
+- Caelum inserts directly into supported Windows and Linux fields without using the clipboard. The copy buttons and formatted paste switch are gone. Some editors and Linux terminals that relied on paste now require viewing the transcript on Home.
+- Return to the original field within 60 seconds after transcription finishes to insert your text. Escape cancels the wait.
+- Clear spoken lists format automatically even when online cleanup is disabled.
+- Open a History entry to use **Remember this correction**. Home no longer shows a delivery notice after successful insertion.
+- Settings no longer includes the High contrast switch or the extra explanatory notes.
 - With **Start at login** enabled on Windows, Caelum starts in the system tray. Open it from the tray or Start menu when you need the window.
 - History exports exclude dictations that expired while Caelum was open.
 - Pause and Cancel now work when a model download stalls.

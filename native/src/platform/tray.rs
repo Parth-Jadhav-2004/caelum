@@ -84,9 +84,8 @@ impl TrayState {
             Phase::Starting => ("Starting microphone", Mark::Recording),
             Phase::Listening => ("Recording", Mark::Recording),
             Phase::Processing | Phase::Refining => ("Processing", Mark::Brand),
+            Phase::WaitingForFocus => ("Return to original field", Mark::Brand),
             Phase::Paused => ("Paused", Mark::Paused),
-            Phase::Retry if error => ("Awaiting retry", Mark::Error),
-            Phase::Retry => ("Speech model not downloaded", Mark::Brand),
             Phase::Idle if loading => ("Loading speech model", Mark::Brand),
             _ => (idle_title, if error { Mark::Error } else { Mark::Brand }),
         };
@@ -194,6 +193,15 @@ mod tests {
                 .1
                 .is_some()
         );
+    }
+
+    #[test]
+    fn retry_keeps_the_reason_visible_and_disables_tray_start() {
+        let reason = "Not enough memory for speech model";
+        let state = TrayState::new(Phase::Retry, true, false, reason, true);
+        assert_eq!(state.title, reason);
+        assert_eq!(state.mark, Mark::Error);
+        assert!(!state.start);
     }
 
     #[test]

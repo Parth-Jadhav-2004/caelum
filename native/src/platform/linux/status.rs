@@ -28,7 +28,6 @@ struct State {
     outcome: Option<&'static str>,
     error: &'static str,
     notice: Option<String>,
-    can_copy: bool,
     finished: bool,
     storage_error: bool,
     metrics: Option<Value>,
@@ -98,9 +97,8 @@ impl State {
             } => {
                 self.storage_error = *storage_error;
                 self.finished = true;
-                self.can_copy = entry.copied != 0;
-                self.outcome = Some(if self.can_copy {
-                    "ready_to_copy"
+                self.outcome = Some(if entry.copied != 0 {
+                    "not_inserted"
                 } else if *fallback {
                     if entry.engine == "local" {
                         "success_fallback_local"
@@ -127,7 +125,6 @@ impl State {
                 self.metrics = Some(metrics);
             }
             Event::Forget => {
-                self.can_copy = false;
                 self.finished = false;
                 self.outcome = None;
                 self.started = None;
@@ -176,6 +173,7 @@ impl State {
             Phase::Listening => "listening",
             Phase::Processing => "processing",
             Phase::Refining => "refining",
+            Phase::WaitingForFocus => "waiting_for_focus",
             Phase::Retry if self.error == "missing_model" => "missing_model",
             Phase::Retry => "error",
         });
@@ -190,7 +188,7 @@ impl State {
         let mut result = json!({
             "state":state, "paused":self.phase==Phase::Paused, "running":self.phase!=Phase::Stopped,
             "pending_audio":matches!(self.phase,Phase::Processing|Phase::Refining|Phase::Retry),
-            "error_kind":self.error,"can_copy":self.can_copy,"storage_error":self.storage_error,
+            "error_kind":self.error,"can_copy":false,"storage_error":self.storage_error,
             "feedback":{
                 "state":state,"sequence":self.sequence,"error_code":self.error,
                 "session_id":if self.id.is_empty() { "idle" } else { &self.id },
@@ -249,7 +247,7 @@ mod tests {
             storage_error: false,
         });
         let status = state.json(&p, &cfg.app);
-        assert_eq!(status["state"], "ready_to_copy");
+        assert_eq!(status["state"], "not_inserted");
         assert_eq!(status["metrics"][0]["release_to_dispatch_ms"], 315.);
         assert_eq!(status["metrics"][0]["visible_insertion_observed"], false);
         assert!(!status.to_string().contains("not in the report"));

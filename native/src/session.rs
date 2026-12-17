@@ -21,9 +21,20 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[derive(PartialEq, Eq)]
+pub enum Delivery {
+    Inserted,
+    // Only a focus mismatch before dispatch may be retried.
+    AwaitFocus,
+    Failed,
+}
+impl Delivery {
+    pub fn dispatched(ok: bool) -> Self {
+        if ok { Self::Inserted } else { Self::Failed }
+    }
+}
 pub trait Destination {
-    /// Make at most one insertion attempt, rechecking focus before dispatch.
-    fn insert(&self, text: &str, paste_formatted: bool) -> bool;
+    fn insert(&mut self, text: &str) -> Delivery;
 }
 pub trait Desktop {
     fn locked(&self) -> bool;
@@ -48,6 +59,7 @@ pub enum Phase {
     Listening,
     Processing,
     Refining,
+    WaitingForFocus,
     Retry,
     Paused,
     Stopped,
@@ -56,7 +68,11 @@ impl Phase {
     pub fn busy(self) -> bool {
         matches!(
             self,
-            Self::Starting | Self::Listening | Self::Processing | Self::Refining
+            Self::Starting
+                | Self::Listening
+                | Self::Processing
+                | Self::Refining
+                | Self::WaitingForFocus
         )
     }
     pub fn label(self) -> &'static str {
@@ -66,6 +82,7 @@ impl Phase {
             Self::Listening => "Listening",
             Self::Processing => "Transcribing",
             Self::Refining => "Refining",
+            Self::WaitingForFocus => "Waiting for original field",
             Self::Retry => "Recording held for retry",
             Self::Paused => "Paused",
             Self::Stopped => "Stopped",
@@ -239,6 +256,7 @@ struct Recording {
     chunks: Option<Chunks>,
     preparing: bool,
     missing_model: bool,
+    pending: Option<(Entry, Instant)>,
     pcm: Option<Arc<Vec<i16>>>,
     stop: Arc<AtomicBool>,
     expires: Option<Instant>,
@@ -348,6 +366,7 @@ impl Session {
     fn listen(&mut self, rx: Receiver<Mail>) {
         loop {
             let timeout = match self.phase {
+                Phase::WaitingForFocus => Some(Duration::from_millis(200)),
                 Phase::Listening => Some(Duration::from_millis(33)),
                 Phase::Retry => self
                     .task
@@ -442,7 +461,8 @@ impl Session {
             StartToken(token, address)
                 if self.enabled && !matches!(self.phase, Phase::Paused | Phase::Stopped) =>
             {
-                if self.gestures.remember(token) && self.phase == Phase::Idle {
+                if self.gestures.remember(token) && matches!(self.phase, Phase::Idle | Phase::Retry)
+                {
                     self.begin_at(Kind::Dictation, false, address.as_deref());
                     if self.phase == Phase::Listening {
                         self.gestures.current = Some(token);
@@ -479,7 +499,7 @@ impl Session {
                         // hold and release finish it, preserving token ownership.
                         self.held = true;
                     }
-                } else if self.phase == Phase::Idle {
+                } else if matches!(self.phase, Phase::Idle | Phase::Retry) {
                     let address = if let PressAt(ref address) = action {
                         Some(address.as_str())
                     } else {
@@ -540,11 +560,14 @@ impl Session {
         if self.installer.strong_count() > 0 || self.desktop.locked() {
             return;
         }
+        // A fresh dictation may replace a retry, but only once input opens.
+        // Retry itself always uses the original recording and its routing.
+        let replacing = kind == Kind::Dictation && self.phase == Phase::Retry;
         // Testing the selected microphone is independent of the service.
         // Restore the exact prior state on completion, failure or cancellation.
         if kind == Kind::Microphone && matches!(self.phase, Phase::Paused | Phase::Stopped) {
             self.sample_return = Some(self.phase);
-        } else if self.phase != Phase::Idle {
+        } else if self.phase != Phase::Idle && !replacing {
             return;
         }
         let mut cfg = self.cfg.clone();
@@ -560,10 +583,12 @@ impl Session {
             Arc::make_mut(&mut cfg).stt.fallback = "none".into();
         }
         self.kind = kind;
-        if kind != Kind::Microphone {
-            self.emit(Event::Forget);
+        if !replacing {
+            if kind != Kind::Microphone {
+                self.emit(Event::Forget);
+            }
+            self.status(Phase::Starting);
         }
-        self.status(Phase::Starting);
         let live = kind == Kind::Dictation && self.profile.input_wav.is_none();
         let target = if live {
             self.desktop.select(&cfg.app.backend, address)
@@ -586,9 +611,22 @@ impl Session {
             Capture::start(&cfg.app, limit)
         };
         let Ok(capture) = capture else {
-            self.abort(Problem::Microphone);
+            if replacing {
+                self.emit(Event::Notice(Notice {
+                    kind,
+                    problem: Problem::Microphone,
+                }));
+            } else {
+                self.abort(Problem::Microphone);
+            }
             return;
         };
+        if replacing {
+            self.task = None;
+            self.gestures.current = None;
+            self.emit(Event::Forget);
+            self.status(Phase::Starting);
+        }
         let chunks = if kind == Kind::Dictation {
             self.engine.chunks(&cfg)
         } else {
@@ -602,6 +640,7 @@ impl Session {
             chunks,
             preparing: false,
             missing_model: false,
+            pending: None,
             pcm: None,
             stop: Arc::new(AtomicBool::new(false)),
             expires: None,
@@ -621,6 +660,14 @@ impl Session {
         expired
     }
     fn poll(&mut self) {
+        if self.phase == Phase::WaitingForFocus {
+            if self.desktop.locked() {
+                self.dismiss();
+            } else {
+                self.deliver();
+            }
+            return;
+        }
         if self.phase == Phase::Retry {
             self.expired();
             return;
@@ -703,7 +750,7 @@ impl Session {
             return;
         }
         let Some(task) = &mut self.task else { return };
-        let mut entry = match result {
+        let entry = match result {
             Ok(entry) if !entry.final_transcript.trim().is_empty() => entry,
             Ok(_) => {
                 self.abort(Problem::NoSpeech);
@@ -735,10 +782,27 @@ impl Session {
             self.emit(Event::PracticeResult(entry.final_transcript));
             return;
         }
+        task.pending = Some((entry, Instant::now() + Duration::from_secs(60)));
+        self.deliver();
+    }
+    fn deliver(&mut self) {
+        let Some(task) = &mut self.task else { return };
+        let Some((mut entry, deadline)) = task.pending.take() else {
+            return;
+        };
         let dispatch = Instant::now();
-        let delivered = task.target.as_ref().is_some_and(|target| {
-            target.insert(&entry.final_transcript, task.cfg.desktop.paste_formatted)
-        });
+        let result = match task.target.as_mut() {
+            Some(target) if dispatch < deadline => target.insert(&entry.final_transcript),
+            _ => Delivery::Failed,
+        };
+        if result == Delivery::AwaitFocus {
+            task.pending = Some((entry, deadline));
+            if self.phase != Phase::WaitingForFocus {
+                self.status(Phase::WaitingForFocus);
+            }
+            return;
+        }
+        let delivered = result == Delivery::Inserted;
         let dispatch_ms = dispatch.elapsed().as_secs_f64() * 1000.;
         entry.copied = u8::from(!delivered);
         entry.latency_ms = task.released.elapsed().as_secs_f64() * 1000.;
@@ -782,9 +846,9 @@ mod tests {
     }
     struct Target(Arc<AtomicBool>);
     impl Destination for Target {
-        fn insert(&self, _: &str, _: bool) -> bool {
+        fn insert(&mut self, _: &str) -> Delivery {
             assert!(!self.0.swap(true, Ordering::AcqRel));
-            false
+            Delivery::Failed
         }
     }
     #[test]
@@ -864,6 +928,7 @@ mod tests {
             chunks: None,
             preparing: false,
             missing_model: false,
+            pending: None,
             pcm: Some(Arc::new(vec![100; 16000])),
             stop: Arc::new(AtomicBool::new(false)),
             expires: None,
@@ -1057,6 +1122,43 @@ mod tests {
         assert!(!touched.load(Ordering::Acquire));
     }
     #[test]
+    fn shortcut_after_switch_starts_fresh_without_rerouting_pending_audio() {
+        for (from, to, failure) in [
+            ("online", "local", Failure::Timeout),
+            ("local", "online", Failure::NoMemory),
+        ] {
+            let (root, mut session, _rx, _) = harness();
+            let path = root.path().join("input.wav");
+            session.profile.input_wav = Some(path.clone());
+            let old = session.task.as_mut().unwrap();
+            Arc::make_mut(&mut old.cfg).stt.engine = from.into();
+            let cancelled = old.stop.clone();
+            session.finish(Err(failure));
+            let mut cfg = (*session.cfg).clone();
+            cfg.stt.engine = to.into();
+            cfg.stt.local_model = "cohere-transcribe-2.0".into();
+            cfg.app.recording_mode = "hold".into();
+            session.act(Action::Configure {
+                cfg: Arc::new(cfg),
+                enabled: true,
+            });
+            session.act(Action::Press);
+            assert_eq!(session.phase, Phase::Retry);
+            assert_eq!(session.task.as_ref().unwrap().cfg.stt.engine, from);
+            assert!(!cancelled.load(Ordering::Acquire));
+            std::fs::write(path, crate::audio::wav(&[800; 16000])).unwrap();
+            session.act(Action::Press);
+            assert_eq!(session.phase, Phase::Listening);
+            assert!(session.held);
+            assert!(cancelled.load(Ordering::Acquire));
+            let fresh = session.task.as_ref().unwrap();
+            assert_eq!(fresh.cfg.stt.engine, to);
+            assert!(fresh.pcm.is_none());
+            assert!(fresh.expires.is_none());
+            session.act(Action::Cancel);
+        }
+    }
+    #[test]
     fn only_a_missing_model_retry_can_adopt_a_new_local_model() {
         for (failure, mode, expected) in [
             (Failure::MissingModel, "local", "parakeet-110m"),
@@ -1097,6 +1199,63 @@ mod tests {
         session.act(Action::Retry);
         assert!(session.task.is_none());
         assert_eq!(session.phase, Phase::Idle);
+    }
+    #[test]
+    fn returning_to_the_original_field_delivers_once_without_retaining_audio() {
+        let (_root, mut session, events, touched) = harness();
+        let focused = Arc::new(AtomicBool::new(false));
+        session.task.as_mut().unwrap().target =
+            Some(Box::new(ReturnTarget(focused.clone(), touched.clone())));
+        session.finish(result());
+        session.poll();
+        assert_eq!(session.phase, Phase::WaitingForFocus);
+        assert!(session.task.as_ref().unwrap().pcm.is_none());
+        assert!(!touched.load(Ordering::Acquire));
+        focused.store(true, Ordering::Release);
+        session.poll();
+        session.poll();
+        assert_eq!(session.phase, Phase::Idle);
+        assert!(touched.load(Ordering::Acquire));
+        assert_eq!(
+            std::iter::from_fn(|| events.try_recv().ok())
+                .filter(|e| matches!(e, Event::Done { entry, .. } if entry.copied == 0))
+                .count(),
+            1
+        );
+    }
+    struct ReturnTarget(Arc<AtomicBool>, Arc<AtomicBool>);
+    impl Destination for ReturnTarget {
+        fn insert(&mut self, _: &str) -> Delivery {
+            if !self.0.load(Ordering::Acquire) {
+                return Delivery::AwaitFocus;
+            }
+            assert!(!self.1.swap(true, Ordering::AcqRel));
+            Delivery::Inserted
+        }
+    }
+    #[test]
+    fn focus_wait_expires_to_home_and_never_inserts_after_cancel_or_lock() {
+        for action in [None, Some(Action::Cancel), Some(Action::Lock)] {
+            let (_root, mut session, events, touched) = harness();
+            let focused = Arc::new(AtomicBool::new(false));
+            session.task.as_mut().unwrap().target =
+                Some(Box::new(ReturnTarget(focused.clone(), touched.clone())));
+            session.finish(result());
+            if let Some(action) = action {
+                session.act(action);
+            } else {
+                session.task.as_mut().unwrap().pending.as_mut().unwrap().1 = Instant::now();
+                session.poll();
+                assert!(
+                    std::iter::from_fn(|| events.try_recv().ok())
+                        .any(|e| matches!(e, Event::Done { entry, .. } if entry.copied == 1))
+                );
+            }
+            focused.store(true, Ordering::Release);
+            session.poll();
+            assert_eq!(session.phase, Phase::Idle);
+            assert!(!touched.load(Ordering::Acquire));
+        }
     }
     #[test]
     fn failed_insertion_does_not_replay_or_override_disabled_history() {
