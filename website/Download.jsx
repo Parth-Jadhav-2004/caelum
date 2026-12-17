@@ -1,3 +1,4 @@
+import { Primitive } from "@radix-ui/react-primitive";
 import React, { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Select from "@radix-ui/react-select";
@@ -14,9 +15,6 @@ function readRelease() {
   }
 }
 const release = readRelease();
-const platform = [navigator.platform, navigator.userAgent];
-const matches = release ? packageChoices(release.packages, ...platform) : [];
-
 function CopyLine({ label, value }) {
   const [state, set] = useState("");
   async function copy() {
@@ -31,9 +29,9 @@ function CopyLine({ label, value }) {
     <div className="copy">
       <div>
         {label}
-        <button onClick={copy} aria-label={"Copy " + label}>
+        <Primitive.button onClick={copy} aria-label={"Copy " + label}>
           {state || <Copy size={16} />}
-        </button>
+        </Primitive.button>
       </div>
       <code>{value}</code>
     </div>
@@ -41,6 +39,9 @@ function CopyLine({ label, value }) {
 }
 
 function Packages() {
+  const platform = [navigator.platform, navigator.userAgent];
+  const matches = release ? packageChoices(release.packages, ...platform) : [];
+
   const [item, set] = useState(matches[0]);
   return (
     <>
@@ -82,10 +83,10 @@ function Packages() {
           {item.command && (
             <CopyLine value={item.command} label="Install command" />
           )}
-          <a className="btn primary" href={item.url}>
+          <Primitive.a className="btn primary" href={item.url}>
             <Download size={18} />
             Download {item.name}
-          </a>
+          </Primitive.a>
         </div>
       )}
     </>

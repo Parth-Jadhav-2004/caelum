@@ -1,15 +1,16 @@
 # Caelum product page
 
-React, Radix UI and custom CSS, deployed at
+Next.js, Radix UI and custom CSS, deployed at
 https://parth-jadhav-2004.github.io/caelum/ by `.github/workflows/website.yml`.
 Use the Node version in `.node-version`. From the repository root run
 
 ```sh
 npm ci --prefix website
 npm run dev --prefix website
+# Open http://localhost:3000/caelum
 ```
 
-Build with `npm run build --prefix website`. Vite bundles the verified manifest into the site. Pages publishes only `website/dist`.
+Build with `npm run build --prefix website`. Next.js statically exports the verified manifest into the site. Pages publishes only `website/dist`.
 
 ## Releases and downloads
 
@@ -47,7 +48,7 @@ failure prevents publication rather than inventing download links.
 
 ## Product and design
 
-Edit the page and sample phrases in `app.jsx`, the download dialog in `Download.jsx` and the optional ambient audio and fireflies in `Scene.jsx`. The demo simulates cleanup with fixed examples and never accesses the microphone. Motion starts paused for visitors who prefer reduced motion. Sound starts off.
+Edit the page and sample phrases in `app.jsx`, the download dialog in `Download.jsx` and the continuous moonset, sunrise and river animation in `Scene.jsx`. The demo simulates cleanup with fixed examples and never accesses the microphone.
 
 ## Publication and qualification
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { createRoot } from "react-dom/client";
+import { Primitive } from "@radix-ui/react-primitive";
+import * as ToggleGroup from "@radix-ui/react-toggle-group";
 import * as Accordion from "@radix-ui/react-accordion";
 import {
   ArrowUpRight,
@@ -13,11 +14,9 @@ import {
   Mic,
   ChevronDown,
 } from "lucide-react";
-import mark from "./mark.svg";
-import github from "./media/github.svg";
+
 import Installer from "./Download";
 import Scene from "./Scene";
-import "./style.css";
 
 const repo = "https://github.com/Parth-Jadhav-2004/caelum";
 const examples = [
@@ -64,21 +63,25 @@ function Demo() {
           Run a sample to see how Caelum cleans up your words. Your mic stays
           off.
         </p>
-        <div className="tabs">
+        <ToggleGroup.Root
+          type="single"
+          aria-label="Sample"
+          className="tabs"
+          value={String(index)}
+          onValueChange={(value) => {
+            if (value) {
+              select(Number(value));
+              set(0);
+            }
+          }}
+        >
           {examples.map(([name, Icon], i) => (
-            <button
-              key={name}
-              onClick={() => {
-                select(i);
-                set(0);
-              }}
-              aria-pressed={i === index}
-            >
+            <ToggleGroup.Item key={name} value={String(i)}>
               <Icon size={16} />
               {name}
-            </button>
+            </ToggleGroup.Item>
           ))}
-        </div>
+        </ToggleGroup.Root>
       </div>
       <div className="sample">
         <div className="spoken">
@@ -95,19 +98,25 @@ function Demo() {
           {playing ? "Listening…" : clean}
         </div>
         <div className="player">
-          <button className="btn primary" onClick={() => set(playing ? 0 : 1)}>
+          <Primitive.button
+            className="btn primary"
+            onClick={() => set(playing ? 0 : 1)}
+          >
             {playing || done ? <RotateCcw size={16} /> : <Play size={16} />}
             {playing ? "Reset" : done ? "Replay" : "Run demo"}
-          </button>
+          </Primitive.button>
           <div className="bars" aria-hidden="true">
             {Array.from({ length: 56 }, (_, i) => (
               <i
                 key={i}
                 style={{
                   height:
-                    5 + Math.abs(Math.sin(i * 15) * Math.cos(i * 0.24)) * 33,
+                    5 +
+                    Math.round(
+                      Math.abs(Math.sin(i * 15) * Math.cos(i * 0.24)) * 33,
+                    ),
                   background:
-                    i / 56 < step / words.length ? "var(--mint)" : undefined,
+                    i / 56 < step / words.length ? "var(--white)" : undefined,
                 }}
               />
             ))}
@@ -159,13 +168,13 @@ function FAQ() {
 }
 function Brand() {
   return (
-    <a className="brand" href="#home">
-      <img src={mark} alt="" />
+    <Primitive.a className="brand" href="#home">
+      <img src="/caelum/mark.svg" alt="" />
       Caelum
-    </a>
+    </Primitive.a>
   );
 }
-function App() {
+export default function App() {
   return (
     <>
       <main>
@@ -174,39 +183,43 @@ function App() {
           <header className="wrap">
             <Brand />
             <nav>
-              <a href="#demo">Demo</a>
-              <a href="#faq">FAQ</a>
-              <a href={repo + "/releases"}>Releases</a>
+              <Primitive.a href="#demo">Demo</Primitive.a>
+              <Primitive.a href="#faq">FAQ</Primitive.a>
+              <Primitive.a href={repo + "/releases"}>Releases</Primitive.a>
             </nav>
-            <a aria-label="GitHub" className="github" href={repo}>
-              <img src={github} alt="" />
+            <Primitive.a aria-label="GitHub" className="github" href={repo}>
+              <img src="/caelum/github.svg" alt="" />
               GitHub
               <ArrowUpRight size={16} />
-            </a>
+            </Primitive.a>
           </header>
           <div className="wrap intro">
             <h1>
-              Your voice,
+              Speak freely.
               <br />
-              <em>written.</em>
+              <em>Type less.</em>
             </h1>
             <p>
-              Turn speech into text in the apps you use.
+              Caelum turns speech into text in your apps.
               <br />
-              Free, open source, and available offline.
+              Free, open source, and yours to run offline.
             </p>
             <div className="actions">
               <Installer>Download Caelum</Installer>
-              <a className="btn secondary" href="#demo">
+              <Primitive.a className="btn secondary" href="#demo">
                 <CirclePlay size={20} />
-                See it in action
-              </a>
+                Watch demo
+              </Primitive.a>
             </div>
             <small>For Windows and Linux</small>
           </div>
-          <a className="down" href="#demo" aria-label="Scroll to demo">
+          <Primitive.a
+            className="down"
+            href="#demo"
+            aria-label="Scroll to demo"
+          >
             <ChevronDown />
-          </a>
+          </Primitive.a>
         </section>
         <Demo />
         <FAQ />
@@ -218,4 +231,3 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
