@@ -1,7 +1,5 @@
 <div align="center">
 
-# Caelum
-
 [![Caelum waveform logo above a river valley. Speak freely. Type less. Voice dictation for Windows and Linux.](docs/media/caelum.png)](https://parth-jadhav-2004.github.io/caelum/)
 
 **Dictate directly into your editor, browser, or terminal with a keyboard shortcut.**
@@ -16,9 +14,11 @@ Offline and online speech recognition for **Linux x86-64** and **Windows x64**.
 
 [Download Caelum](https://parth-jadhav-2004.github.io/caelum/) and choose the Windows installer or the package for your Linux distribution. Before running it, compare its hash with the **Signed SHA-256** shown on the download page. [Verify and install your package](docs/install.md)
 
-Check for updates in **Settings → System**. To try dictation in your browser first, open the [interactive demo](https://parth-jadhav-2004.github.io/caelum/#demo).
+Check for updates in **Settings → System**. See how dictation works in the [interactive demo](https://parth-jadhav-2004.github.io/caelum/#demo).
 
 ## First dictation
+
+[![Hold Ctrl + Win to dictate in Slack, Gmail, and Notion. The recording pill disappears on release and the message appears.](docs/media/dictation.gif)](https://parth-jadhav-2004.github.io/caelum/#demo)
 
 Open Caelum from your app launcher, choose a speech mode, and follow setup to test your microphone and shortcut. Then click where you want to type, hold your shortcut, speak, and release. Keep the field focused until the words appear. In toggle mode, press the shortcut again to finish. [First dictation guide](docs/user-guide.md)
 
@@ -31,16 +31,6 @@ Open Caelum from your app launcher, choose a speech mode, and follow setup to te
 | --- | --- |
 | **On this computer** | Download a speech model during setup. Local inference needs an AVX2-capable CPU and enough free memory for the model. Online fallback is opt-in. |
 | **Online** | Enter your provider key during setup. Your speech provider receives audio and vocabulary hints. With text refinement enabled, your cleanup provider can also receive the transcript. |
-
-## See Dictionary in use
-
-If a dictation comes back as `sea lum`, open the entry in History and use **Remember this correction**. Preview and save the replacement so future matches read `Caelum`. [Dictionary guide](docs/user-guide.md#teach-caelum-a-spelling)
-
-![Adding a Dictionary replacement that changes “sea lum” to “Caelum”](docs/media/correction.gif)
-
-![Caelum’s History screen showing a sample sentence in the Linux desktop app](docs/media/history.png)
-
-These captures show the Linux app with a disposable profile. The laptop frame is illustrative.
 
 ## Privacy and history
 
