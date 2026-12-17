@@ -1,0 +1,244 @@
+﻿.workspace {
+  display: grid;
+  width: 100%;
+  aspect-ratio: 1.6;
+  font:
+    1.68cqw/1.4 Inter,
+    sans-serif;
+  background: white;
+  color: #242326;
+}
+.workspace svg {
+  width: 1.12em;
+  height: 1.12em;
+  flex: none;
+  stroke-width: 1.8;
+}
+.workspace .field {
+  position: static;
+  font: inherit;
+  min-height: 3em;
+}
+.workspaceName,
+.channelList span,
+.pages span,
+.chatBar,
+.chatBar span,
+.channelHeader,
+.day,
+.day b,
+.composer > div:not(.field),
+.crumbs,
+.paper div {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+}
+.workspaceName {
+  font-size: 1.16em;
+  padding: 0 0.4em;
+  height: 2.8em;
+  letter-spacing: -0.03em;
+}
+.chat {
+  grid-template-columns: 7% 23% 70%;
+  grid-template-rows: 8% 92%;
+  background: #451449;
+}
+.chatBar {
+  grid-column: 1/-1;
+  color: #f3e8f4;
+  justify-content: center;
+  gap: 1.1em;
+  font-size: 0.92em;
+}
+.chatBar span {
+  background: #ffffff30;
+  width: 50%;
+  border-radius: 0.4em;
+  padding: 0.22em 0.8em;
+}
+.rail {
+  color: white;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 0.74em;
+  gap: 0.38em;
+}
+.rail b {
+  background: #98dacc;
+  color: #163a35;
+  padding: 0.7em 0.4em;
+  border-radius: 0.65em;
+  margin-bottom: 0.7em;
+}
+.rail svg {
+  width: 1.85em;
+  height: 1.85em;
+  margin-top: 1em;
+}
+.channelList {
+  background: #efdfef;
+  color: #452847;
+  border-top-left-radius: 0.8em;
+  padding: 0 0.4em;
+  font-size: 0.95em;
+}
+.channelList span,
+.pages span {
+  padding: 0.29em 0.55em;
+  border-radius: 0.36em;
+}
+.channelList span:nth-of-type(3),
+.channelList span:nth-of-type(9) {
+  margin-top: 1em;
+}
+.channelList .chosen {
+  background: #702477;
+  color: white;
+}
+.channelList i {
+  width: 0.7em;
+  height: 0.7em;
+  margin: 0 0.2em;
+  border-radius: 50%;
+  background: #2e806c;
+}
+.conversation {
+  background: white;
+  display: flex;
+  flex-direction: column;
+  padding: 0 1.2em 0.9em;
+  justify-content: space-between;
+}
+.channelHeader {
+  height: 3.1em;
+  border-bottom: 1px solid #eee;
+}
+.channelHeader b {
+  font-size: 1.24em;
+  margin-right: auto;
+}
+.day {
+  justify-content: center;
+  font-size: 0.86em;
+}
+.day:before,
+.day:after {
+  content: "";
+  height: 1px;
+  background: #eee;
+  flex: 1;
+}
+.day b {
+  padding: 0.2em 0.9em;
+  border: 1px solid #eee;
+  border-radius: 2em;
+}
+.chatMessage {
+  display: flex;
+  gap: 0.75em;
+  align-items: start;
+}
+.chatMessage strong {
+  background: #d4e1ff;
+  color: #254186;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.65em;
+  height: 2.65em;
+  border-radius: 0.5em;
+  font-size: 0.87em;
+}
+.chatMessage:nth-child(4) strong {
+  background: #ffdec7;
+  color: #91401a;
+}
+.chatMessage time {
+  font-size: 0.78em;
+  margin-left: 0.6em;
+  color: #777;
+}
+.composer {
+  border: 1px solid #bbb;
+  border-radius: 0.65em;
+  overflow: hidden;
+}
+.composer > div {
+  padding: 0.46em 0.75em;
+}
+.composer > div:not(.field) {
+  gap: 1em;
+  color: #626267;
+}
+.composer > div:first-child {
+  background: #f7f7f8;
+}
+.composer > div:last-child svg:last-child {
+  margin-left: auto;
+  color: #087e59;
+}
+.notes {
+  grid-template-columns: 25% 75%;
+  color: #37352f;
+}
+.pages {
+  background: #f7f7f5;
+  color: #686765;
+  padding: 0 0.6em;
+}
+.pages > b {
+  display: block;
+  margin: 1.8em 0.6em 0.6em;
+  font-size: 0.86em;
+  color: #888;
+}
+.pages .chosen {
+  background: #e7e7e4;
+  color: #333;
+}
+.crumbs {
+  padding: 1em 1.4em;
+  font-size: 0.92em;
+  gap: 0.8em;
+}
+.crumbs svg:nth-child(3) {
+  margin-left: auto;
+}
+.paper {
+  margin: 4em auto 0;
+  width: 79%;
+  font-size: 1.14em;
+  line-height: 1.5;
+}
+.paper > svg {
+  font-size: 2em;
+  color: #747474;
+}
+.paper strong,
+.paper b {
+  display: block;
+  letter-spacing: -0.03em;
+}
+.paper strong {
+  font-size: 2.3em;
+}
+.paper b {
+  font-size: 1.25em;
+  margin: 0.9em 0 0.3em;
+}
+.paper .field {
+  margin-top: 0.4em;
+}
+@container (max-width: 460px) {
+  .composer .field {
+    font-size: 2.45cqw;
+    min-height: 2.1em;
+    padding: 0.28em 0.45em;
+  }
+  .paper .field {
+    font-size: 2.8cqw;
+  }
+}
