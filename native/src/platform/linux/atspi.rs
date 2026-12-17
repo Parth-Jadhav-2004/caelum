@@ -304,10 +304,15 @@ pub(super) fn focused(pid: Option<u32>) -> Probe {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Outcome {
     Inserted,
+    FocusLost,
     Declined,
     Uncertain,
 }
-pub(super) fn insert(field: &Field, text: &str) -> Outcome {
+fn insertion_focus(window: &[u32], field: &[u32], verify_pid: impl FnOnce() -> bool) -> bool {
+    (state(window, ACTIVE) || verify_pid()) && eligible(field)
+}
+
+pub(super) fn insert(field: &Field, text: &str, verify_pid: impl FnOnce() -> bool) -> Outcome {
     if text.is_empty() || text.contains('\0') || text.len() > i32::MAX as usize {
         return Outcome::Declined;
     }
@@ -330,10 +335,14 @@ pub(super) fn insert(field: &Field, text: &str) -> Outcome {
         let caret: i32 = property(&bus, owner, path, TEXT, "CaretOffset")
             .await?
             .try_into()?;
-        if caret < 0
-            || !state(&flags(&bus, owner, &field.window).await?, ACTIVE)
-            || !eligible(&flags(&bus, owner, path).await?)
-        {
+        if caret < 0 {
+            return Ok(());
+        }
+        let window = flags(&bus, owner, &field.window).await?;
+        let focused = flags(&bus, owner, path).await?;
+        // Chromium can omit ACTIVE. Only a fresh compositor check can replace it.
+        if !insertion_focus(&window, &focused, verify_pid) {
+            result = Outcome::FocusLost;
             return Ok(());
         }
         // A timeout after dispatch must never cause a second insertion.
@@ -376,6 +385,15 @@ mod tests {
             path: "/edit".into(),
             window: "/frame".into(),
         }
+    }
+    #[test]
+    fn compositor_evidence_only_replaces_the_window_active_flag() {
+        let edit = [1 << FOCUSED | 1 << EDITABLE_STATE, 0];
+        assert!(insertion_focus(&[0], &edit, || true));
+        assert!(!insertion_focus(&[0], &edit, || false));
+        assert!(insertion_focus(&[1 << ACTIVE], &edit, || false));
+        assert!(!insertion_focus(&[0], &[1 << EDITABLE_STATE], || true));
+        assert!(!insertion_focus(&[0], &[1 << FOCUSED], || true));
     }
     #[test]
     fn only_current_editable_fields_can_receive_text() {

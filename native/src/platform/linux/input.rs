@@ -203,7 +203,16 @@ impl Destination for Target {
         if locked() {
             return Delivery::Failed;
         }
-        Delivery::dispatched(matches!(atspi::insert(field, &content), Outcome::Inserted))
+        // focused(pid) matched the AT-SPI owner. Recheck both address and PID
+        // if Chromium needs compositor evidence at dispatch time.
+        match atspi::insert(field, &content, || {
+            matches!(self.window.surface, Surface::Hyprland(_))
+                && self.window.pid.is_some()
+                && self.window.current()
+        }) {
+            Outcome::FocusLost => Delivery::AwaitFocus,
+            outcome => Delivery::dispatched(outcome == Outcome::Inserted),
+        }
     }
 }
 struct Linux;
