@@ -1,0 +1,3 @@
+{
+  "buildCommand": "python3 ../scripts/update-website-release.py && node --test release-check.mjs && npm run build"
+}

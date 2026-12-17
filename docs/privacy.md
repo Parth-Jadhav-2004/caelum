@@ -54,4 +54,4 @@ network requests. See [updater security and lifecycle](updates.md).
 
 ## Website and download statistics
 
-The product site is hosted on GitHub Pages. Maintainers read GitHub’s aggregate installer download counts by release. A repeat download can add another count. This measurement requires no analytics code in the desktop app.
+The product site is hosted on Vercel. Maintainers read GitHub’s aggregate installer download counts by release. A repeat download can add another count. This measurement requires no analytics code in the desktop app.

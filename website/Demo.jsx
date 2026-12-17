@@ -80,7 +80,7 @@ function Meter({ phase }) {
 function Email({ children }) {
   return (
     <>
-      <img src="/caelum/gmail.webp" alt="" />
+      <img src="/gmail.webp" alt="" />
       {children}
     </>
   );
@@ -135,7 +135,7 @@ function Screen({ app }) {
       <div className="lid" aria-hidden="true">
         <img
           className="frame"
-          src="/caelum/macbook.webp"
+          src="/macbook.webp"
           width="2400"
           height="1720"
           alt=""

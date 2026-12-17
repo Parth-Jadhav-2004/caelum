@@ -1,6 +1,6 @@
 <div align="center">
 
-[![Caelum waveform logo above a river valley. Speak freely. Type less. Voice dictation for Windows and Linux.](docs/media/caelum.png)](https://parth-jadhav-2004.github.io/caelum/)
+[![Caelum waveform logo above a river valley. Speak freely. Type less. Voice dictation for Windows and Linux.](docs/media/caelum.png)](https://caelum.parthjadhav.dev/)
 
 **Dictate directly into your editor, browser, or terminal with a keyboard shortcut.**
 
@@ -12,13 +12,13 @@ Offline and online speech recognition for **Linux x86-64** and **Windows x64**.
 
 ## Install
 
-[Download Caelum](https://parth-jadhav-2004.github.io/caelum/) and choose the Windows installer or the package for your Linux distribution. Before running it, compare its hash with the **Signed SHA-256** shown on the download page. [Verify and install your package](docs/install.md)
+[Download Caelum](https://caelum.parthjadhav.dev/) and choose the Windows installer or the package for your Linux distribution. Before running it, compare its hash with the **Signed SHA-256** shown on the download page. [Verify and install your package](docs/install.md)
 
-Check for updates in **Settings → System**. See how dictation works in the [interactive demo](https://parth-jadhav-2004.github.io/caelum/#demo).
+Check for updates in **Settings → System**. See how dictation works in the [interactive demo](https://caelum.parthjadhav.dev/#demo).
 
 ## First dictation
 
-[![Hold Ctrl + Win to dictate in Slack, Gmail, and Notion. The recording pill disappears on release and the message appears.](docs/media/dictation.gif)](https://parth-jadhav-2004.github.io/caelum/#demo)
+[![Hold Ctrl + Win to dictate in Slack, Gmail, and Notion. The recording pill disappears on release and the message appears.](docs/media/dictation.gif)](https://caelum.parthjadhav.dev/#demo)
 
 Open Caelum from your app launcher, choose a speech mode, and follow setup to test your microphone and shortcut. Then click where you want to type, hold your shortcut, speak, and release. Keep the field focused until the words appear. In toggle mode, press the shortcut again to finish. [First dictation guide](docs/user-guide.md)
 

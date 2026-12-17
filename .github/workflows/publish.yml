@@ -147,7 +147,6 @@ jobs:
       actions: write
     steps:
       # Releases published with GITHUB_TOKEN don't trigger release events.
-      # Dispatch on main: only that ref may deploy to github-pages.
       - run: gh workflow run website.yml --ref main --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}

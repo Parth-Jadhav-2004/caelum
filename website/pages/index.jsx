@@ -1,4 +1,4 @@
-import { repo, newTab } from "../navigation";
+import { siteOrigin, repo, newTab } from "../navigation";
 import { Primitive } from "@radix-ui/react-primitive";
 import valley from "../media/valley.webp";
 import Head from "next/head";
@@ -18,7 +18,7 @@ export default function Home() {
         />
         <link
           rel="canonical"
-          href="https://parth-jadhav-2004.github.io/caelum/"
+          href={siteOrigin + "/"}
         />
         <meta
           name="twitter:title"
@@ -30,7 +30,7 @@ export default function Home() {
         />
         <meta
           property="og:url"
-          content="https://parth-jadhav-2004.github.io/caelum/"
+          content={siteOrigin + "/"}
         />
         <meta property="og:type" content="website" />
         <meta
@@ -43,7 +43,7 @@ export default function Home() {
         />
         <meta
           property="og:image"
-          content="https://parth-jadhav-2004.github.io/caelum/og.png"
+          content={siteOrigin + "/og.png"}
         />
         <meta
           property="og:image:alt"
@@ -52,13 +52,13 @@ export default function Home() {
         <meta name="twitter:card" content="summary_large_image" />
         <meta
           name="twitter:image"
-          content="https://parth-jadhav-2004.github.io/caelum/og.png"
+          content={siteOrigin + "/og.png"}
         />
         <meta
           name="twitter:image:alt"
           content="Caelum voice dictation over a monochrome river valley."
         />
-        <link rel="icon" href="/caelum/mark.svg" />
+        <link rel="icon" href="/mark.svg" />
         <link rel="preload" as="image" href={valley.src} />
       </Head>
       <Landing />

@@ -164,7 +164,7 @@ function FAQ() {
 function Brand() {
   return (
     <Primitive.a className="brand" href="#home">
-      <img src="/caelum/mark.svg" alt="" />
+      <img src="/mark.svg" alt="" />
       Caelum
     </Primitive.a>
   );
@@ -208,7 +208,7 @@ export default function App() {
               {...newTab}
               href={repo}
             >
-              <img src="/caelum/github.svg" alt="" />
+              <img src="/github.svg" alt="" />
               GitHub
               <ArrowUpRight size={16} />
             </Primitive.a>
@@ -254,7 +254,7 @@ export default function App() {
               the apps you already use.
             </p>
             <a {...newTab} href={repo} aria-label="Caelum on GitHub">
-              <img width="20" src="/caelum/github.svg" alt="" />
+              <img width="20" src="/github.svg" alt="" />
             </a>
           </div>
           {footerGroups.map(([title, links]) => (
