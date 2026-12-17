@@ -18,7 +18,7 @@ use windows_sys::Win32::{
     },
 };
 mod input;
-pub use input::{copy, desktop, locked};
+pub use input::{desktop, locked};
 
 static OWNER: AtomicUsize = AtomicUsize::new(0);
 static FOCUS: AtomicU64 = AtomicU64::new(0);
@@ -29,7 +29,7 @@ pub fn record_latency(ms: f64) {
     LAST_DISPATCH.store((ms * 1000.).round() as u64 + 1, Ordering::Release);
 }
 const QUERY: u32 = WM_APP + 43;
-const PHASES: [Phase; 8] = [
+const PHASES: [Phase; 9] = [
     Phase::Idle,
     Phase::Starting,
     Phase::Listening,
@@ -38,6 +38,7 @@ const PHASES: [Phase; 8] = [
     Phase::Retry,
     Phase::Paused,
     Phase::Stopped,
+    Phase::WaitingForFocus,
 ];
 const MENU: u32 = WM_APP + 40;
 const CONTROL: u32 = WM_APP + 41;
@@ -829,6 +830,18 @@ unsafe extern "system" fn pill_input(
             _ => {}
         }
         DefSubclassProc(h, msg, wp, lp)
+    }
+}
+
+#[cfg(feature = "desktop")]
+pub fn pill_visibility(window: &gpui::Window, show: bool) {
+    if let Some(h) = hwnd(window) {
+        unsafe {
+            if !show && GetCapture() == h {
+                ReleaseCapture();
+            }
+            ShowWindow(h, if show { SW_SHOWNOACTIVATE } else { SW_HIDE });
+        }
     }
 }
 

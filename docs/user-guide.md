@@ -2,9 +2,11 @@
 
 1. Open Caelum and choose **On this computer** or **Online**. For local dictation, pick a model for your language and download it. Local inference on x86-64 needs AVX2 and enough free memory for the model. For online dictation, enter your provider key.
 2. Select your microphone and run the local mic test. Set your shortcut and try **Practice**. Online practice asks before uploading audio.
-3. Click in your editor, browser input or terminal prompt. Hold the configured shortcut, dictate, then release it. Keep the same field focused until your words appear. In toggle mode, press the shortcut again to finish.
+3. Click in your editor or browser input. Hold the configured shortcut, dictate, then release it. If you switch away, return to the same field within 60 seconds after transcription finishes. Caelum inserts at the current caret once it verifies the field. Escape cancels the wait. In toggle mode, press the shortcut again to finish.
 
-Focus the input before starting dictation. Caelum inserts the finished text there automatically. If delivery fails, **View transcript** on Home shows the result. Lists keep their layout in editors. Automatic terminal pastes use one line. **Settings → Privacy & data → Paste formatted dictation** controls automatic pasting of lists and tabbed text.
+Click the shortcut keys on Home and press a new combination, such as Ctrl + Shift + D. Press Escape to cancel. You can also change it in Settings. On supported desktops, drag the pill during recording to move it. It disappears when recording ends.
+
+Caelum formats clear spoken lists automatically and inserts directly into supported fields without using the clipboard. Multiline editors can preserve line breaks. If delivery fails, open **View transcript** on Home.
 
 The **Record** and **Finish recording** controls on Home also work without a shortcut. Starting from Home does not identify a field in another app. If delivery fails, open **View transcript** before recording again. History keeps a copy when saving is enabled.
 
@@ -12,7 +14,7 @@ The **Record** and **Finish recording** controls on Home also work without a sho
 
 - **On this computer:** The downloaded model processes audio locally. Online fallback is off by default. If you enable it, Caelum can send audio to your provider when the model is missing or cannot load.
 - **Online:** Your transcription provider receives audio and custom vocabulary. With refinement enabled, the configured cleanup provider also receives the transcript when a model call is needed. Clear **Online cleanup model** during setup or the cleanup **Model** in **Settings → Advanced** to use transcription alone.
-- **History and clipboard:** Caelum saves final transcripts by default, not recordings. The local history database is unencrypted. Turn off **Save dictation history** in **Settings → Privacy & data** to stop saving new entries. Clipboard managers and exports can keep separate copies. See the [privacy and retention guide](privacy.md).
+- **History and exports:** Caelum saves final transcripts by default, not recordings. The local history database is unencrypted. Turn off **Save dictation history** in **Settings → Privacy & data** to stop saving new entries. Exports can keep separate copies. See the [privacy and retention guide](privacy.md).
 
 
 ## Teach Caelum a spelling
@@ -23,4 +25,4 @@ To correct a recurring phrase, open the entry in History and choose **Remember t
 
 ## Find a previous dictation
 
-Open **History** to search, copy or export saved text. Change retention or stop saving future dictations in **Settings → Privacy & data**. If a recording or insertion fails, see [troubleshooting](troubleshooting.md).
+Open **History** to search or export saved text. Change retention or stop saving future dictations in **Settings → Privacy & data**. If a recording or insertion fails, see [troubleshooting](troubleshooting.md).

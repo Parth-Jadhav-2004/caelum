@@ -48,7 +48,6 @@ pub use pill::demo;
 mod actions;
 mod activity;
 mod controls;
-mod copy;
 mod dictionary;
 mod feedback;
 mod fields;
@@ -61,7 +60,6 @@ use scroll::{FocusTarget, FocusViewport};
 mod settings;
 mod setup;
 mod setup_flow;
-mod transcript;
 mod tray;
 use style::*;
 
@@ -142,7 +140,6 @@ enum Cmd {
     Reload,
     Startup,
     Launcher,
-    Copy(String, String),
     View(String),
     Correct(String),
     Delete(Option<String>),
@@ -396,7 +393,11 @@ impl Workspace {
         view.refresh_models(window, cx);
         view.key_info();
         view.autostart = platform::autostart(&view.profile);
-        cx.observe_window_activation(window, |v, w, _| {
+        cx.observe_window_activation(window, |v, w, cx| {
+            if !w.is_window_active() && v.shell.shortcut.is_some() {
+                v.end_edit();
+                cx.notify();
+            }
             if v.invalid.is_none() && !v.progress.complete {
                 v.arm_practice(w);
             }
@@ -549,8 +550,15 @@ impl Workspace {
             Event::RetryProblem(error) => {
                 self.retry_missing_model = error == online::Failure::MissingModel;
                 self.try_pending_model(window, cx);
-                self.tray_notice = Some(("Awaiting retry", error != online::Failure::MissingModel));
-                self.result_detail = Some(error.retry_guidance());
+                self.tray_notice = Some(match error {
+                    online::Failure::NoMemory => ("Not enough memory for speech model", true),
+                    online::Failure::MissingModel => ("Speech model not downloaded", false),
+                    _ => ("Awaiting retry", true),
+                });
+                self.result_detail = Some(format!(
+                    "{} Starting a new dictation replaces this recording.",
+                    error.retry_guidance()
+                ));
                 if self.hidden {
                     self.show(window, cx);
                 }
@@ -568,6 +576,11 @@ impl Workspace {
                             "Microphone unavailable",
                             true,
                             "Open Settings to choose a microphone and test input.",
+                        ),
+                        Problem::Expired => (
+                            "Retry expired",
+                            true,
+                            "Pending audio discarded. Start a new dictation.",
                         ),
                         _ => (
                             "Recording failed",

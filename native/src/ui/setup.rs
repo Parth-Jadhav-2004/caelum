@@ -432,20 +432,11 @@ impl Workspace {
                 .child(text(message.clone(), 14., p.ink))
                 .child(self.disclosure("shortcut-help", "Shortcut not working?", cx));
             if self.expanded == Some("shortcut-help") {
-                form = form
-                    .child(text("Add this command to a system shortcut.", 14., p.ink))
-                    .child(
-                        hstack()
-                            .gap(px(12.))
-                            .child(
-                                text("caelum control toggle", 14., p.ink).font_family("monospace"),
-                            )
-                            .child(self.copy_button(
-                                "command".into(),
-                                "caelum control toggle".into(),
-                                cx,
-                            )),
-                    );
+                form =
+                    form.child(text("Add this command to a system shortcut.", 14., p.ink))
+                        .child(hstack().gap(px(12.)).child(
+                            text("caelum control toggle", 14., p.ink).font_family("monospace"),
+                        ));
             }
         }
         form

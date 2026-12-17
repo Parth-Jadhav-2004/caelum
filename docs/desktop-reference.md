@@ -59,9 +59,9 @@ provider, model and reasoning effort, including a disabled or omitted cleanup
 model. Old style selections are ignored. If refinement fails validation or times
 out, Caelum delivers the transcription with any explicit formatting commands.
 
-With online refinement enabled, say a heading and at least two
+For automatic list formatting, say a heading and at least two
 items, or use clear cues such as “first … second …”. For example, “shopping
-list first rice second onion third oil” pastes as:
+list first rice second onion third oil” appears as:
 
 ```text
 Shopping list:

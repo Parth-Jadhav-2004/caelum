@@ -39,6 +39,19 @@ fn modifiers(m: &Modifiers) -> Vec<String> {
     .collect()
 }
 
+fn shortcut_keys(key: &str, held: &Modifiers) -> Option<Vec<String>> {
+    let mut keys = modifiers(held);
+    if keys.is_empty() || matches!(key, "control" | "alt" | "shift" | "platform" | "super") {
+        return None;
+    }
+    keys.push(if key == " " {
+        "SPACE".into()
+    } else {
+        key.to_uppercase()
+    });
+    Some(keys)
+}
+
 // Keep words intact in narrow columns. GPUI snaps each flex item and gap to
 // device pixels before wrapping. Measure cumulative advances so rounding one
 // word doesn't shift all the words after it or change a line break.
@@ -309,8 +322,12 @@ impl Workspace {
         self.select("mic", "Microphone", &value, options, cx)
     }
     pub(super) fn shortcut_button(&self, large: bool, cx: &Context<Self>) -> Stateful<Div> {
-        let label = if self.shell.shortcut.is_some() {
-            "Keys… Esc cancels".into()
+        let label = if let Some(held) = &self.shell.shortcut {
+            if held.is_empty() {
+                "Press keys… Esc cancels".into()
+            } else {
+                format_hotkey(&held.join(" + "))
+            }
         } else {
             format_hotkey(&self.value("hotkey", cx))
         };
@@ -364,6 +381,7 @@ impl Workspace {
             self.set_shortcut(result, w, cx);
         } else {
             *held = keys;
+            cx.notify();
         }
     }
     pub(super) fn controls_key(
@@ -379,15 +397,7 @@ impl Workspace {
                 cx.notify();
                 return key != "tab";
             }
-            let mut keys = modifiers(&e.keystroke.modifiers);
-            if !keys.is_empty()
-                && !matches!(key, "control" | "alt" | "shift" | "platform" | "super")
-            {
-                keys.push(if key == " " {
-                    "SPACE".into()
-                } else {
-                    key.to_uppercase()
-                });
+            if let Some(keys) = shortcut_keys(key, &e.keystroke.modifiers) {
                 self.set_shortcut(keys, w, cx);
             }
             return true;
@@ -509,5 +519,23 @@ impl Workspace {
                         "Close",
                     )),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Modifiers, modifiers, shortcut_keys};
+    #[test]
+    fn shortcut_capture_requires_a_modifier_and_normalizes_key_names() {
+        let held = Modifiers {
+            control: true,
+            shift: true,
+            ..Default::default()
+        };
+        assert_eq!(modifiers(&held), ["CTRL", "SHIFT"]);
+        assert_eq!(shortcut_keys("d", &held).unwrap(), ["CTRL", "SHIFT", "D"]);
+        assert_eq!(shortcut_keys(" ", &held), shortcut_keys("space", &held));
+        assert!(shortcut_keys("shift", &held).is_none());
+        assert!(shortcut_keys("d", &Modifiers::default()).is_none());
     }
 }

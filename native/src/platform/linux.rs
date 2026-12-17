@@ -36,7 +36,7 @@ pub(crate) use status::Report;
 #[cfg(feature = "desktop")]
 pub use host::*;
 #[cfg(feature = "desktop")]
-pub use input::{copy, desktop, locked};
+pub use input::{desktop, locked};
 
 // Mesa's virtual Vulkan adapter can pass WGPU's configuration test yet
 // present a black X11 window on a machine without a render node. Let WGPU
@@ -207,7 +207,7 @@ pub(crate) async fn run_command(name: &str, args: &[&str], stdin: Option<&[u8]>)
         io::{AsyncReadExt, AsyncWriteExt},
         process::{Command, Stdio},
     };
-    // Clipboard helpers daemonize. Never let a child inherit a pipe we await,
+    // Some helpers daemonize. Never let a child inherit a pipe we await,
     // and never expose the transcript as a command-line argument.
     timeout(1750, async {
         let mut child = Command::new(name)
@@ -229,7 +229,7 @@ pub(crate) async fn run_command(name: &str, args: &[&str], stdin: Option<&[u8]>)
             child
                 .stdin
                 .take()
-                .context("No clipboard input.")?
+                .context("Missing command input.")?
                 .write_all(bytes)
                 .await?;
         }
@@ -402,15 +402,11 @@ pub fn diagnostics(
         "runtime_directory",
         std::env::var_os("XDG_RUNTIME_DIR").is_some(),
     );
-    checks.insert(
-        "clipboard",
-        installed(if wayland { "wl-copy" } else { "xclip" }),
-    );
     checks.insert("session_lock_feedback", input::lock_state().is_some());
     checks.insert("desktop_notifications", installed("notify-send"));
     let native = hyprland(&cfg.backend);
     let mut capabilities = serde_json::json!({
-        "automatic_paste": native,
+        "automatic_paste": false, "direct_insertion": true,
         "manual_recording": !native
     });
     if native {
@@ -426,9 +422,6 @@ pub fn diagnostics(
         );
     } else {
         capabilities["global_shortcuts_portal"] = serde_json::json!(portal_shortcuts());
-        if !wayland {
-            checks.insert("addressed_paste", installed("xdotool"));
-        }
     }
     capabilities
 }

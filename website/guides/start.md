@@ -19,7 +19,7 @@ Choose your input device and run the microphone test. The meter should move when
 2. Hold your shortcut and speak. In toggle mode, press once to start.
 3. Release the keys or press the shortcut again in toggle mode. Keep the field focused until you see your text.
 
-If the sentence does not appear, check **Home** before recording again. See [Troubleshooting](troubleshooting.md) for common fixes.
+Caelum inserts directly into supported fields without using the clipboard. Clear spoken lists are formatted automatically. If insertion fails, open **View transcript** on **Home** before recording again. See [Troubleshooting](troubleshooting.md) for common fixes.
 
 ## Manage saved text
 

@@ -69,6 +69,9 @@ impl Workspace {
         if let Some(notice) = self.tray_notice {
             return notice;
         }
+        if self.phase == Phase::Retry {
+            return ("Awaiting retry", true);
+        }
         let stt = &self.cfg.stt;
         let selected = self.library.pending.as_ref().unwrap_or(&stt.local_model);
         if let Some(job) = &self.library.active

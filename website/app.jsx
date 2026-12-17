@@ -120,7 +120,7 @@ const questions = [
   ],
   [
     "What if I switch windows?",
-    "Caelum checks the original field before inserting text. If it can\u2019t confirm the destination, you can find the transcript on Home.",
+    "Return to the original field within 60 seconds of transcription finishing. Press Escape to cancel the wait. If insertion fails, open View transcript on Home.",
   ],
   [
     "Can I dictate offline?",

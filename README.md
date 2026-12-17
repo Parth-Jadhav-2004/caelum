@@ -20,7 +20,7 @@ Check for updates in **Settings → System**. To try dictation in your browser f
 
 Open Caelum from your app launcher, choose a speech mode, and follow setup to test your microphone and shortcut. Then click where you want to type, hold your shortcut, speak, and release. Keep the field focused until the words appear. In toggle mode, press the shortcut again to finish. [First dictation guide](docs/user-guide.md)
 
-- **Will lists keep their formatting?** Supported editors keep list layout. In recognized terminals, Caelum pastes a single line without submitting it.
+- **Will lists keep their formatting?** Caelum formats clear spoken lists automatically. Supported multiline editors keep the layout.
 - **Where is the text if insertion fails?** Open **View transcript** on Home before recording again.
 
 ## Choose where speech is processed
@@ -42,7 +42,7 @@ The examples use the released Linux app with a disposable profile.
 
 ## Privacy and history
 
-Caelum holds recordings in memory and saves final transcripts to an unencrypted local history database by default. Turn off **Save dictation history** in **Settings → Privacy & data** to stop saving new entries. Automatic pasting replaces the system clipboard. Exports are unencrypted, and both exports and clipboard copies can survive history deletion. [Privacy and retention](docs/privacy.md)
+Caelum holds recordings in memory and saves final transcripts to an unencrypted local history database by default. Turn off **Save dictation history** in **Settings → Privacy & data** to stop saving new entries. The native desktop app inserts directly without using the clipboard. Unencrypted exports can survive history deletion. [Privacy and retention](docs/privacy.md)
 
 ## Contributing
 

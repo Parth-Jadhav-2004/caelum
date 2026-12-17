@@ -1,9 +1,9 @@
 //! Capture identity before recording. UI Automation runs in its own MTA so a
 //! slow app cannot delay opening the microphone or block the GPUI dispatcher.
-use super::{FOCUS, OWNER, down, wide};
+use super::{FOCUS, down, wide};
 use crate::{
-    platform::paste_text,
-    session::{Desktop, Destination, Media},
+    platform::insertion_text,
+    session::{Delivery, Desktop, Destination, Media},
 };
 use ::windows::{
     Media::Control::{
@@ -30,8 +30,8 @@ use std::{
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
-    Foundation::{GlobalFree, HWND},
-    System::{DataExchange::*, Memory::*, Ole::CF_UNICODETEXT, StationsAndDesktops::*},
+    Foundation::HWND,
+    System::StationsAndDesktops::*,
     UI::{
         Controls::{EM_GETSEL, EM_REPLACESEL},
         Input::KeyboardAndMouse::*,
@@ -76,7 +76,6 @@ impl Desktop for Windows {
         if focus.pid == std::process::id() {
             return None;
         }
-        let sequence = unsafe { GetClipboardSequenceNumber() };
         let lookup = if focus.edit() || focus.console() {
             None
         } else {
@@ -84,8 +83,8 @@ impl Desktop for Windows {
         };
         Some(Box::new(Target {
             focus,
-            sequence,
-            generation,
+            original_generation: generation,
+            identity: None,
             lookup,
         }))
     }
@@ -226,36 +225,17 @@ fn focused() -> Option<Focus> {
 
 struct Target {
     focus: Focus,
-    sequence: u32,
-    generation: u64,
+    original_generation: u64,
+    identity: Option<Vec<i32>>,
     lookup: Option<Receiver<Option<Vec<i32>>>>,
 }
 impl Target {
-    fn current(&self) -> bool {
-        FOCUS.load(Ordering::Acquire) == self.generation
-            && focused().as_ref() == Some(&self.focus)
+    // A focus change invalidates a check in progress, not the original
+    // identity. Recheck the same window, native child and UIA runtime ID.
+    fn current(&self, generation: u64) -> bool {
+        focused().as_ref() == Some(&self.focus)
             && !locked()
-    }
-    fn same_field(&self, field: &Option<Vec<i32>>) -> bool {
-        if !self.current() {
-            return false;
-        }
-        if self.focus.console() {
-            return true;
-        }
-        if field.is_none() {
-            return false;
-        }
-        let next = lookup(self.focus.top, self.generation, false)
-            .recv_timeout(Duration::from_millis(700))
-            .ok()
-            .flatten();
-        next.as_ref() == field.as_ref() && self.current()
-    }
-    fn replace(&self, text: &str) -> bool {
-        replace_edit(self.focus.child as HWND, &self.focus.class, text, || {
-            self.current()
-        })
+            && FOCUS.load(Ordering::Acquire) == generation
     }
 }
 fn replace_edit(hwnd: HWND, class: &str, text: &str, still_current: impl FnOnce() -> bool) -> bool {
@@ -300,75 +280,79 @@ fn replace_edit(hwnd: HWND, class: &str, text: &str, still_current: impl FnOnce(
     expected.is_some() && selection(hwnd) == expected
 }
 impl Destination for Target {
-    fn insert(&self, text: &str, allow_layout: bool) -> bool {
-        if !self.current() || text.contains('\0') {
-            return false;
+    fn insert(&mut self, text: &str) -> Delivery {
+        let Some(content) = insertion_text(text, self.focus.terminal) else {
+            return Delivery::Failed;
+        };
+        if let Some(rx) = self.lookup.take() {
+            self.identity = rx.recv_timeout(Duration::from_secs(3)).ok().flatten();
+            if self.identity.is_none() {
+                return Delivery::Failed;
+            }
+        }
+        let generation = FOCUS.load(Ordering::Acquire);
+        // A legacy console has no independently verifiable field identity.
+        if self.focus.console() && generation != self.original_generation {
+            return Delivery::Failed;
+        }
+        if !self.current(generation) {
+            return Delivery::AwaitFocus;
         }
         if self.focus.edit() {
-            if self.replace(text) {
-                let _ = copy_expected(text, self.sequence);
-                return true;
+            return Delivery::dispatched(replace_edit(
+                self.focus.child as HWND,
+                &self.focus.class,
+                &content,
+                || self.current(generation),
+            ));
+        }
+        if let Some(original) = &self.identity {
+            let next = lookup(self.focus.top, generation, false)
+                .recv_timeout(Duration::from_millis(700))
+                .ok()
+                .flatten();
+            if next.as_ref() != Some(original) {
+                return Delivery::AwaitFocus;
             }
-            return false;
         }
-        let Some(content) = paste_text(text, self.focus.terminal, allow_layout) else {
-            return false;
-        };
-        let identity = self
-            .lookup
-            .as_ref()
-            .and_then(|rx| rx.recv_timeout(Duration::from_secs(3)).ok().flatten());
-        if !self.same_field(&identity) {
-            return false;
-        }
-        let Some(sequence) = copy_expected(&content, self.sequence) else {
-            return false;
-        };
-        if !self.same_field(&identity) {
-            return false;
-        }
-        unsafe {
-            if GetClipboardOwner() != OWNER.load(Ordering::Acquire) as HWND
-                || GetClipboardSequenceNumber() != sequence
-            {
-                return false;
-            }
-            if [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN]
+        let keys = unicode_input(&content);
+        if !self.current(generation)
+            || [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN]
                 .into_iter()
                 .any(down)
-            {
-                return false;
-            }
-            let keys = [
-                (VK_CONTROL, 0),
-                (VK_V, 0),
-                (VK_V, KEYEVENTF_KEYUP),
-                (VK_CONTROL, KEYEVENTF_KEYUP),
-            ]
-            .map(|(key, flags)| INPUT {
+        {
+            return Delivery::AwaitFocus;
+        }
+        let Ok(count) = u32::try_from(keys.len()) else {
+            return Delivery::Failed;
+        };
+        // Submit once. Replaying a partial batch could duplicate text.
+        Delivery::dispatched(unsafe {
+            SendInput(count, keys.as_ptr(), size_of::<INPUT>() as i32) == count
+        })
+    }
+}
+
+// VK_PACKET delivers Unicode without translating through the keyboard layout
+// or pressing physical Enter, Tab or shortcut keys.
+fn unicode_input(text: &str) -> Vec<INPUT> {
+    text.replace("\r\n", "\n")
+        .encode_utf16()
+        .flat_map(|unit| {
+            [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP].map(|flags| INPUT {
                 r#type: INPUT_KEYBOARD,
                 Anonymous: INPUT_0 {
                     ki: KEYBDINPUT {
-                        wVk: key,
+                        wScan: unit,
                         dwFlags: flags,
                         ..Default::default()
                     },
                 },
-            });
-            let count = SendInput(keys.len() as u32, keys.as_ptr(), size_of::<INPUT>() as i32);
-            if count > 0 && count < 4 {
-                // Never replay the paste. Release any keys left held.
-                let i = if count == 2 { 2 } else { 3 };
-                SendInput(
-                    (4 - i) as u32,
-                    keys[i..].as_ptr(),
-                    size_of::<INPUT>() as i32,
-                );
-            }
-            count == 4
-        }
-    }
+            })
+        })
+        .collect()
 }
+
 fn selection(hwnd: HWND) -> Option<u32> {
     let mut offset = 0u32;
     (unsafe {
@@ -384,47 +368,6 @@ fn selection(hwnd: HWND) -> Option<u32> {
     } != 0)
         .then_some(offset)
 }
-pub fn copy(text: &str) -> bool {
-    !locked() && copy_expected(text, unsafe { GetClipboardSequenceNumber() }).is_some()
-}
-fn copy_expected(text: &str, expected: u32) -> Option<u32> {
-    let owner = OWNER.load(Ordering::Acquire) as HWND;
-    if owner.is_null() || text.contains('\0') {
-        return None;
-    }
-    let value = wide(text);
-    unsafe {
-        let memory = GlobalAlloc(GMEM_MOVEABLE, value.len() * 2);
-        if memory.is_null() {
-            return None;
-        }
-        let dest = GlobalLock(memory);
-        if dest.is_null() {
-            GlobalFree(memory);
-            return None;
-        }
-        std::ptr::copy_nonoverlapping(value.as_ptr(), dest.cast::<u16>(), value.len());
-        GlobalUnlock(memory);
-        for _ in 0..6 {
-            if OpenClipboard(owner) != 0 {
-                let sequence = GetClipboardSequenceNumber();
-                let ok = sequence == expected
-                    && (sequence != 0 || EnumClipboardFormats(0) == 0)
-                    && EmptyClipboard() != 0
-                    && !SetClipboardData(u32::from(CF_UNICODETEXT), memory).is_null();
-                CloseClipboard();
-                if ok {
-                    return Some(GetClipboardSequenceNumber());
-                }
-                break;
-            }
-            thread::sleep(Duration::from_millis(25));
-        }
-        GlobalFree(memory);
-    }
-    None
-}
-
 pub(super) struct Apartment;
 impl Apartment {
     pub(super) fn init() -> ::windows::core::Result<Self> {
@@ -642,6 +585,23 @@ mod tests {
                 DestroyWindow(self.0);
             }
         }
+    }
+
+    #[test]
+    fn unicode_packets_preserve_surrogates_without_virtual_keys() {
+        let keys = unicode_input("A\r\n\u{1f680}\t");
+        let mut units = Vec::new();
+        let (pairs, rest) = keys.as_chunks::<2>();
+        assert!(rest.is_empty());
+        for pair in pairs {
+            let [press, release] = [0, 1].map(|n| unsafe { pair[n].Anonymous.ki });
+            assert_eq!((press.wVk, release.wVk), (0, 0));
+            assert_eq!(press.dwFlags, KEYEVENTF_UNICODE);
+            assert_eq!(release.dwFlags, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP);
+            assert_eq!(press.wScan, release.wScan);
+            units.push(press.wScan);
+        }
+        assert_eq!(String::from_utf16(&units).unwrap(), "A\n\u{1f680}\t");
     }
 
     #[test]
