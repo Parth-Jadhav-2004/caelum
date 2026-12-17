@@ -1,7 +1,5 @@
 name: Windows desktop
 on:
-  pull_request:
-    branches: [main, dev]
   workflow_call:
     inputs:
       rc_number:

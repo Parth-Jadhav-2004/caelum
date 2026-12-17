@@ -35,6 +35,9 @@ jobs:
       rc_number: ${{ needs.identity.outputs.rc }}
   checks:
     uses: ./.github/workflows/ci.yml
+    with:
+      # The windows job above builds the RC with its assigned candidate number.
+      separate_installer: true
   package:
     name: Package ${{ matrix.target }}
     needs: [checks, identity]

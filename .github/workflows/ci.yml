@@ -1,14 +1,76 @@
 name: Checks
 on:
   pull_request:
+  workflow_dispatch:
   workflow_call:
+    inputs:
+      separate_installer:
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
   group: source-checks-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      python: ${{ steps.plan.outputs.python }}
+      website: ${{ steps.plan.outputs.website }}
+      linux: ${{ steps.plan.outputs.linux }}
+      windows: ${{ steps.plan.outputs.windows }}
+      installer: ${{ steps.plan.outputs.installer }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+          sparse-checkout: scripts
+          persist-credentials: false
+      - id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if ! plan=$(python3 scripts/ci_checks.py plan); then
+            echo "::warning::Change detection failed, running all checks"
+            plan=$(printf '%s=true\n' python website linux windows installer)
+          fi
+          echo "$plan" | tee -a "$GITHUB_OUTPUT"
+
+  # Also required by branch protection. Scan every PR, including documentation.
   source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/scan_privacy.py
+
+  python:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.python != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          version: "0.13.1"
+      - run: uv sync --locked --extra dev
+      - run: uv run ruff check tests scripts
+      - run: uv run pytest -q
+      - run: bash scripts/check-workflows.sh
+
+  website:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.website != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -19,72 +81,44 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-          version: "0.13.1"
-      - run: uv sync --locked --extra dev
-      - run: uv run ruff check tests scripts
-      - run: uv run pytest -q
-      - run: python3 scripts/scan_privacy.py
+      - run: npm ci --prefix website
       - run: node --test website/release-check.mjs
-      - run: bash scripts/check-workflows.sh
+      - run: npm run build --prefix website
+
+  linux:
+    name: GPUI / ubuntu-24.04
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.linux != 'false' }}
+    uses: ./.github/workflows/gpui.yml
+    with:
+      os: ubuntu-24.04
+
+  windows:
+    name: GPUI / windows-2025
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.windows != 'false' }}
+    uses: ./.github/workflows/gpui.yml
+    with:
+      os: windows-2025
+
+  installer:
+    needs: changes
+    if: ${{ !cancelled() && !inputs.separate_installer && needs.changes.outputs.installer != 'false' }}
+    uses: ./.github/workflows/windows.yml
+
   native:
-    needs: gpui
+    name: native
+    needs: [changes, source, python, website, linux, windows, installer]
     if: always()
     runs-on: ubuntu-24.04
-    steps:
-      - name: Require both native platforms
-        env:
-          RESULT: ${{ needs.gpui.result }}
-        run: test "$RESULT" = success
-
-  gpui:
-    name: GPUI / ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: native
-    env:
-      CARGO_BUILD_JOBS: "3"
-      CMAKE_BUILD_PARALLEL_LEVEL: "3"
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          sparse-checkout: scripts
           persist-credentials: false
-      - name: Install GPUI and audio development libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get -o Acquire::Retries=2 update
-          sudo apt-get -o Acquire::Retries=2 install -y build-essential pkg-config \
-            libfontconfig-dev libwayland-dev libxkbcommon-dev libxcb1-dev \
-            libxkbcommon-x11-dev libvulkan1 libasound2-dev libpulse-dev \
-            cmake ninja-build patchelf
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            native/target/packaging/cache
-          key: gpui-v2-${{ matrix.os }}-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/assets/runtimes.json') }}
-      - name: Check GPUI, engine and package formats
-        if: runner.os == 'Linux'
-        run: cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --check
-      - name: Check GPUI, engine and package formats on MSVC
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (!$vs) { throw 'MSVC not installed' }
-          & (Join-Path $vs 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-          $env:CL = '/utf-8'
-          $env:CMAKE_GENERATOR = 'Ninja'
-          cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --check
-      - run: git diff --exit-code --name-status HEAD --
-        working-directory: .
+      - name: Require every selected check
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          SEPARATE_INSTALLER: ${{ inputs.separate_installer }}
+        run: python3 scripts/ci_checks.py validate
