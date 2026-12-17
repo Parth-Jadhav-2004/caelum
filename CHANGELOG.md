@@ -6,6 +6,7 @@ Release notes, newest first.
 
 ## 0.5.9
 
+- The Caelum website now shows dictation in three example apps and includes setup guides for Windows and Linux.
 - The Rust and GPUI desktop runs without a webview or Python runtime.
 - Click the shortcut keys on Home to record a new combination. Escape cancels the change.
 - The draggable recording pill appears only during dictation and shows the latest microphone levels.

@@ -1,17 +1,20 @@
 # Caelum product page
 
-Standalone HTML, CSS, and JavaScript, deployed at
+Next.js, Radix UI and custom CSS, deployed at
 https://parth-jadhav-2004.github.io/caelum/ by `.github/workflows/website.yml`.
-No application build or package installation is needed to serve it.
-
-From the repository root:
+Use the Node version in `.node-version`. From the repository root run
 
 ```sh
-python -m http.server 4173 --bind 127.0.0.1 --directory website
+npm ci --prefix website
+npm run dev --prefix website
+# Open http://localhost:3000/caelum
 ```
 
-Open `http://localhost:4173`. Serve over HTTP: ES modules and the release manifest
-are not designed to load from a `file://` URL.
+Build with `npm run build --prefix website`. Next.js statically exports the verified manifest into the site. Pages publishes only `website/dist`.
+
+## Documentation
+
+Open /caelum/docs/ for the user guide. Edit platform and first-run instructions in `guides/`. The [page list](navigation.js) supplies both footer links and documentation navigation. The build renders Markdown with raw HTML disabled, resolves links to other guides locally, and opens external links in new tabs. Keep the website workflow's path filters in sync with source files outside this directory.
 
 ## Releases and downloads
 
@@ -49,9 +52,7 @@ failure prevents publication rather than inventing download links.
 
 ## Product and design
 
-The notebook illustrates native hold-to-talk on Hyprland. Holding the configured shortcut starts recording and shows the Listening pill. Releasing it stops capture and shows Processing. The full sentence then appears at once in the notebook, which kept focus throughout. The clock pauses offscreen or in a background tab and resumes at the same point. Visitors can pause it with the keyboard. With reduced motion or JavaScript disabled, the notebook starts with the completed sentence.
-
-“At your desk” uses native radio controls and a paper crossfade to switch examples. The FAQ starts with grouped native disclosures and enhances them with keyboard-operable buttons and panels that expand and contract together. Edit the download buttons and package label directly in `website/index.html`.
+Edit the app previews and looping shortcut sequence in `Demo.jsx`, the online and offline model cards and FAQs in `app.jsx`, the download dialog in `Download.jsx` and the river in `Scene.jsx`. The demo shows the meter while the keys are held, hides it on release and then inserts the example in the app field. It never accesses the microphone. Reduced motion shows the finished text.
 
 ## Publication and qualification
 
@@ -62,3 +63,7 @@ The selector and no-JavaScript link lead to the published stable release. Pages 
 Run `scripts/download-counts.sh` with GitHub CLI and jq to retrieve GitHub's cumulative installer requests for every published release. The **Installer downloads** workflow saves a daily JSON snapshot and a per-release summary. Counts include repeat downloads and updater requests. Checksums, signatures and provenance files are excluded.
 
 GitHub Pages is the primary deployment. The website has no Vercel visitor analytics integration. Release download totals come from GitHub independently of visits to the site.
+
+## Demo assets
+
+The laptop frame is a front render of Ranguel's MacBook Pro PROLED 16inch GLB from the supplied archive in `model/`. The display uses the model wallpaper behind uncropped windows. The front edge uses the supplied front-view reference. The original 3D archive and extracted textures stay local. The site uses only the rendered assets under `public/`. The Slack and Notion examples use fictional XYZ Studio content in `Workspaces.jsx`. The Gmail example uses a local WebP copy of [IxDF's Gmail example](https://ixdf.org/literature/topics/object-oriented-user-interfaces). Keep its field aligned with the compose area. The MacBook is illustrative. Caelum runs on Windows and Linux.
