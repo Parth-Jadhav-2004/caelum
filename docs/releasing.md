@@ -107,3 +107,7 @@ Run the package builder in the target distro for other packages. Never infer
 all-distro qualification from a local Arch build. `tests/test_release_pipeline.py`
 exercises checksum/origin/expiry checks and interrupted/immutable publication with
 an in-memory GitHub implementation and temporary signing keys; it never publishes.
+
+## Standalone Arch source build
+
+After release source review, use a recipe-only follow-up commit to set `_commit` to the exact candidate source SHA and `pkgver` to its stable version. Never pin the follow-up itself. Before using the recipe, run `python scripts/check_arch_source.py "$CANDIDATE_SHA" "$VERSION"` from the repository root with the reviewed values. Stop on mismatch. Build in a clean Arch chroot, verify the checked-out SHA and package version, then launch with a temporary profile and check the catalog, Models and History Copy. Record the local build hash separately from the signed GitHub package.

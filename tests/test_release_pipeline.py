@@ -23,6 +23,16 @@ resolver = importlib.import_module("resolve_candidate")
 rustup_bootstrap = importlib.import_module("rustup_bootstrap")
 
 
+def test_arch_recipe_rejects_stale_release():
+    check = importlib.import_module("check_arch_source").check
+    recipe = "pkgver=0.5.9\n_commit=" + "a" * 40
+    check(recipe, "a" * 40, "0.5.9")
+    with pytest.raises(ValueError, match="_commit"):
+        check(recipe, "b" * 40, "0.5.9")
+    with pytest.raises(ValueError, match="pkgver"):
+        check(recipe, "a" * 40, "0.6.0")
+
+
 def test_arch_recipe_pins_reviewed_commit():
     recipe = (Path(__file__).resolve().parents[1] / "packaging/arch/PKGBUILD").read_text()
     commit = re.search(r"^_commit=([0-9a-f]{40})$", recipe, re.MULTILINE)
