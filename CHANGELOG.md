@@ -12,7 +12,7 @@ Release notes, newest first.
 - The draggable recording pill appears only during dictation and shows the latest microphone levels.
 - Switching between online and local transcription takes effect immediately. A new recording can replace a pending retry once the microphone opens.
 - Local models recheck available memory at release if it ran low during recording. Home keeps the failure reason visible after a retry expires.
-- Caelum inserts directly into supported Windows and Linux fields without using the clipboard. The copy buttons and formatted paste switch are gone. Some editors and Linux terminals that relied on paste now require viewing the transcript on Home.
+- Caelum inserts directly into supported Windows and Linux fields without using the clipboard. Only saved rows in History offer **Copy transcript**. The formatted paste switch is gone. Some editors and Linux terminals that relied on paste now require viewing the transcript on Home.
 - Return to the original field within 60 seconds after transcription finishes to insert your text. Escape cancels the wait.
 - Clear spoken lists format automatically even when online cleanup is disabled.
 - Open a History entry to use **Remember this correction**. Home no longer shows a delivery notice after successful insertion.

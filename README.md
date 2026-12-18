@@ -34,7 +34,7 @@ Open Caelum from your app launcher, choose a speech mode, and follow setup to te
 
 ## Privacy and history
 
-Caelum holds recordings in memory and saves final transcripts to an unencrypted local history database by default. Turn off **Save dictation history** in **Settings → Privacy & data** to stop saving new entries. The native desktop app inserts directly without using the clipboard. Unencrypted exports can survive history deletion. [Privacy and retention](docs/privacy.md)
+Caelum holds recordings in memory and saves final transcripts to an unencrypted local history database by default. Turn off **Save dictation history** in **Settings → Privacy & data** to stop saving new entries. The upcoming native desktop inserts directly without using the clipboard. Only **Copy transcript** in History writes saved text to the clipboard. Stable v0.5.8 can use the clipboard for insertion. Unencrypted exports can survive history deletion. [Privacy and retention](docs/privacy.md)
 
 ## Contributing
 

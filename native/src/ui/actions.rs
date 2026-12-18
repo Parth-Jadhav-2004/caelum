@@ -586,6 +586,9 @@ impl Workspace {
                 self.info("Added to app launcher.");
             }
             Cmd::CopyTranscript(id) => {
+                if !self.page.can_copy_transcript() {
+                    return Ok(());
+                }
                 let transcript = self
                     .activity
                     .saved_transcript(&id)
