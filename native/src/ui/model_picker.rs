@@ -372,16 +372,18 @@ impl Workspace {
                         "Download"
                     },
                 )
-                .aria_label(format!("Download {}", m.label)),
+                .aria_label(format!(
+                    "Download {} ? {}",
+                    m.label,
+                    bytes(m.download_bytes)
+                )),
             );
         }
         if loading || in_use {
             let status = if loading {
                 "Loading…"
-            } else if self.engine.local.loaded().is_some_and(|s| s.id == *id) {
-                "In use"
             } else {
-                "Selected"
+                "Switch models to delete"
             };
             controls = controls.child(note(status, p).px(px(8.)));
         } else {
