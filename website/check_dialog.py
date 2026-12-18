@@ -29,6 +29,16 @@ def check():
         with urlopen(BASE + url.path) as response:
             assert response.status == 200 and response.url == BASE + url.path
 
+    with urlopen(BASE + "/docs/changelog/") as response:
+        notes = response.read().decode()
+        assert "## Unreleased" not in notes
+        assert f"<h2>{manifest['version']}</h2>" in notes
+    if manifest["version"] == "0.5.8":
+        with urlopen(BASE + "/docs/privacy/") as response:
+            assert "Automatic pasting replaces the system clipboard" in response.read().decode()
+        with urlopen(BASE + "/docs/") as response:
+            assert "Settings &gt; Transcription" in response.read().decode()
+
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="msedge" if os.name == "nt" else None)
         page = browser.new_page(user_agent="Linux aarch64 Ubuntu/22.04")
