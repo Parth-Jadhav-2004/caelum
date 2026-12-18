@@ -44,6 +44,8 @@ pub fn default_hotkey(backend: &str) -> &'static str {
 pub struct App {
     pub backend: String,
     pub hotkey: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub alternate_hotkey: String,
     pub recording_mode: String,
     pub strategy: String,
     pub max_recording_seconds: u32,
@@ -57,6 +59,7 @@ impl Default for App {
     fn default() -> Self {
         Self {
             backend: "auto".into(),
+            alternate_hotkey: String::new(),
             hotkey: default_hotkey("auto").into(),
             recording_mode: "hold".into(),
             strategy: "single".into(),
@@ -145,6 +148,8 @@ impl Default for Cleanup {
 pub struct Desktop {
     pub history_enabled: bool,
     pub check_updates: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto_install: bool,
     pub update_channel: String,
     pub theme: String,
     pub color_theme: String,
@@ -158,11 +163,12 @@ impl Default for Desktop {
         Self {
             history_enabled: true,
             check_updates: true,
+            auto_install: false,
             update_channel: "stable".into(),
             theme: "dark".into(),
             color_theme: "caelum".into(),
             sidebar_visible: true,
-            history_forever: false,
+            history_forever: true,
             retention_days: 30,
             stt_usd_per_hour: 0.0,
         }
@@ -188,6 +194,12 @@ impl Config {
                 .context("Expected a settings section.")?;
             for key in retired {
                 section_table.remove(*key);
+            }
+            // Older profiles omitted this flag for the 30-day default.
+            if section == "desktop" {
+                section_table
+                    .entry("history_forever")
+                    .or_insert(false.into());
             }
             if section == "app" {
                 let hotkey = default_hotkey(
@@ -230,7 +242,7 @@ impl Config {
         } = self;
         ensure!(
             matches!(s.engine.as_str(), "online" | "local"),
-            "Choose Online or On this computer."
+            "Choose Cloud or Local."
         );
         ensure!(
             matches!(s.fallback.as_str(), "none" | "online" | "local") && s.fallback != s.engine,
@@ -320,6 +332,20 @@ impl Config {
             "Unknown reasoning effort."
         );
         validate_shortcut(&a.hotkey)?;
+        if !a.alternate_hotkey.is_empty() {
+            validate_shortcut(&a.alternate_hotkey)?;
+            let parts = |key: &str| {
+                key.split('+')
+                    .map(|v| v.trim().to_uppercase())
+                    .collect::<std::collections::BTreeSet<_>>()
+            };
+            let first = parts(&a.hotkey);
+            let other = parts(&a.alternate_hotkey);
+            ensure!(
+                !first.is_subset(&other) && !other.is_subset(&first),
+                "Choose distinct shortcuts without overlapping key combinations."
+            );
+        }
         if s.engine == "online" || s.fallback == "online" {
             for url in [&s.base_url, &c.base_url] {
                 validate_url(url)?;
@@ -373,6 +399,23 @@ pub fn validate_shortcut(hotkey: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shortcuts_and_retention_defaults_preserve_existing_profiles() {
+        let mut cfg = Config::default();
+        assert!(cfg.desktop.history_forever && !cfg.desktop.auto_install);
+        assert!(
+            !Config::parse("[desktop]\nretention_days=7")
+                .unwrap()
+                .desktop
+                .history_forever
+        );
+        cfg.app.hotkey = "CTRL + F7".into();
+        cfg.app.alternate_hotkey = "CTRL + F8".into();
+        cfg.desktop.auto_install = true;
+        assert_eq!(Config::parse(&toml::to_string(&cfg).unwrap()).unwrap(), cfg);
+        cfg.app.alternate_hotkey = "CTRL + F7".into();
+        assert!(cfg.validate().is_err());
+    }
     #[test]
     fn old_settings_keep_refinement_and_replacements_private() {
         let cfg=Config::parse("\u{feff}[app]\nreduced_motion=true\n[stt]\nengine='cloud'\nlocal_binary='ignored'\n[cleanup]\nstyle='old'\nreplacements={'sea lum'='Caelum'}\n[desktop]\nauto_copy=true\npaste_formatted=true").unwrap();

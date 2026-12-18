@@ -268,6 +268,58 @@
       ]
     },
     {
+      "id": "whisper-base",
+      "label": "Whisper Base",
+      "tier": "small",
+      "blurb": "Compact multilingual speech recognition.",
+      "family": "whisper",
+      "runtime": "faster-whisper",
+      "languages": ["*"],
+      "auto_language": true,
+      "licence": {"id": "MIT", "url": "https://github.com/openai/whisper", "attribution": "Whisper by OpenAI, MIT; CTranslate2 conversion by Systran"},
+      "wer": {},
+      "download_bytes": 147882941,
+      "disk_bytes": 147882941,
+      "min_disk_free_mb": 400,
+      "min_ram_available_mb": 1024,
+      "min_mem_total_mb": 0,
+      "requires_extra": "whisper",
+      "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+      "sources": [{"kind": "files", "base": "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/"}],
+      "files": [
+        {"path": "model.bin", "bytes": 145217532, "sha256": "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9", "role": "model"},
+        {"path": "config.json", "bytes": 2309, "sha256": "56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a", "role": "config"},
+        {"path": "tokenizer.json", "bytes": 2203239, "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab", "role": "tokenizer"},
+        {"path": "vocabulary.txt", "bytes": 459861, "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913", "role": "vocabulary"}
+      ]
+    },
+    {
+      "id": "whisper-small",
+      "label": "Whisper Small",
+      "tier": "small",
+      "blurb": "Multilingual speech recognition for local dictation.",
+      "family": "whisper",
+      "runtime": "faster-whisper",
+      "languages": ["*"],
+      "auto_language": true,
+      "licence": {"id": "MIT", "url": "https://github.com/openai/whisper", "attribution": "Whisper by OpenAI, MIT; CTranslate2 conversion by Systran"},
+      "wer": {},
+      "download_bytes": 486212372,
+      "disk_bytes": 486212372,
+      "min_disk_free_mb": 800,
+      "min_ram_available_mb": 2048,
+      "min_mem_total_mb": 0,
+      "requires_extra": "whisper",
+      "revision": "536b0662742c02347bc0e980a01041f333bce120",
+      "sources": [{"kind": "files", "base": "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/"}],
+      "files": [
+        {"path": "model.bin", "bytes": 483546902, "sha256": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671", "role": "model"},
+        {"path": "config.json", "bytes": 2370, "sha256": "b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828", "role": "config"},
+        {"path": "tokenizer.json", "bytes": 2203239, "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab", "role": "tokenizer"},
+        {"path": "vocabulary.txt", "bytes": 459861, "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913", "role": "vocabulary"}
+      ]
+    },
+    {
       "id": "whisper-large-v3", "label": "Whisper Large", "tier": "more",
       "blurb": "99 languages. Large and slow.", "family": "whisper", "runtime": "faster-whisper",
       "languages": ["*"], "auto_language": true,

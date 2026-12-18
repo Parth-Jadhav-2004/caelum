@@ -268,7 +268,10 @@ impl Workspace {
                     .bg(p.bg)
                     .border_1()
                     .border_color(p.border)
-                    .when(self.shell.focused_field == Some(id), |d| focus_ring(d, p))
+                    .when(
+                        p.keyboard_cues && self.shell.focused_field == Some(id),
+                        |d| focus_ring(d, p),
+                    )
                     .px(px(8.))
                     .py(px(8.))
                     .child(field),
@@ -293,7 +296,7 @@ impl Workspace {
             .border_color(p.input)
             .when(p.dark && id != "command", |d| d.bg(p.field_fill()))
             .when(
-                self.shell.focused_field == Some(id) && id != "command",
+                p.keyboard_cues && self.shell.focused_field == Some(id) && id != "command",
                 |d| focus_ring(d.bg(if p.dark { p.field_fill() } else { p.bg }), p),
             )
             .when(id == "command", |d| d.border_0().rounded_none())

@@ -1,7 +1,7 @@
 use super::*;
 
 const MOBILE_WIDTH: f32 = 768.;
-const FULL_RAIL: f32 = 240.;
+const FULL_RAIL: f32 = 184.;
 const ICON_RAIL: f32 = 48.;
 
 fn pane_width(width: f32, show_labels: bool) -> f32 {
@@ -19,19 +19,19 @@ fn pane_width(width: f32, show_labels: bool) -> f32 {
 fn compact_settings(width: f32, show_labels: bool) -> bool {
     pane_width(width, show_labels) < 640.
 }
+// Leave room for page padding, gaps and each card's download action.
+fn model_grid(width: f32) -> usize {
+    if width >= 1024. {
+        3
+    } else if width >= 704. {
+        2
+    } else {
+        1
+    }
+}
 impl Workspace {
-    pub(super) fn model_layout(&self) -> (bool, usize) {
-        let width = pane_width(self.shell.width, self.cfg.desktop.sidebar_visible);
-        (
-            width >= 480.,
-            if width >= 1240. {
-                3
-            } else if width >= 840. || (400. ..480.).contains(&width) {
-                2
-            } else {
-                1
-            },
-        )
+    pub(super) fn model_layout(&self) -> usize {
+        model_grid(pane_width(self.shell.width, true))
     }
 }
 
@@ -63,6 +63,8 @@ pub(super) struct Shell {
     pub calendar_handle: Option<FocusHandle>,
     pub menu: Option<controls::Menu>,
     pub shortcut: Option<Vec<String>>,
+    pub alternate: bool,
+    pub previous: Option<Page>,
     pub mic: bool,
     pub mic_passed: bool,
     pub save_id: u64,
@@ -205,17 +207,15 @@ impl Workspace {
             }
             fields.push(self.overlay[0].clone());
             fields
-        } else if let Some(advanced) = self.wizard.sheet {
+        } else if self.wizard.sheet {
             let mut items = vec![self.overlay[0].clone()];
-            if advanced {
-                for id in ["stt-url", "stt-model", "stt-name", "cleanup-model"] {
-                    items.push(self.fields[id].read(cx).focus_handle(cx));
-                }
-                items.push(self.overlay[2].clone());
+            for id in ["stt-url", "stt-model", "stt-name", "cleanup-model"] {
+                items.push(self.fields[id].read(cx).focus_handle(cx));
             }
+            items.push(self.overlay[2].clone());
             items
         } else if self.shell.drawer {
-            self.overlay.to_vec()
+            self.overlay[1..].to_vec()
         } else {
             return false;
         };
@@ -239,7 +239,7 @@ impl Workspace {
         if self.invalid.is_some() && key.key != "tab" {
             return;
         }
-        if self.model_menu_key(&key.key, w, cx) {
+        if self.theme_key(&key.key, w, cx) || self.model_menu_key(&key.key, w, cx) {
             w.prevent_default();
             cx.stop_propagation();
             return;
@@ -259,6 +259,25 @@ impl Workspace {
                         w.focus_next(cx);
                     }
                 }
+                if self.page == Page::Settings
+                    && self.confirm.is_none()
+                    && !self.shell.mic
+                    && !self.shell.palette
+                    && !self.settings_focus.contains_focused(w, cx)
+                {
+                    // Skip the background controls as focus wraps around the dialog.
+                    let start = w.focused(cx);
+                    loop {
+                        if key.modifiers.shift {
+                            w.focus_prev(cx);
+                        } else {
+                            w.focus_next(cx);
+                        }
+                        if self.settings_focus.contains_focused(w, cx) || w.focused(cx) == start {
+                            break;
+                        }
+                    }
+                }
                 scroll::reveal_focus(w, cx);
             }
             "up" | "down" if self.shell.palette => {
@@ -273,6 +292,10 @@ impl Workspace {
             }
             "left" | "right" | "up" | "down"
                 if self.move_model_focus(matches!(key.key.as_str(), "right" | "down"), w, cx) => {}
+            "escape" if self.library.preview.is_some() => {
+                self.library.preview = None;
+                cx.notify();
+            }
             "escape" if self.shell.menu.is_some() => {
                 self.shell.menu = None;
                 cx.notify();
@@ -300,7 +323,8 @@ impl Workspace {
         }
         let key = &e.keystroke.key;
         let modifier = e.keystroke.modifiers.control || e.keystroke.modifiers.platform;
-        let modal = self.wizard.sheet.is_some()
+        let modal = self.page == Page::Settings
+            || self.wizard.sheet
             || self.shell.correction.is_some()
             || self.confirm.is_some()
             || self.shell.drawer
@@ -311,6 +335,7 @@ impl Workspace {
             return;
         } else if modifier
             && !modal
+            && self.shell.width < MOBILE_WIDTH
             && key == "b"
             && self.progress.complete
             && !self.shell.manage_keys
@@ -368,35 +393,31 @@ impl Workspace {
             .bg(p.rail)
             .border_r_1()
             .border_color(p.border);
-        let mut header = hstack().h(px(96.)).p(px(8.)).gap(px(8.)).flex_shrink_0();
-        if !compact {
-            header = header.child(
+        if mobile {
+            rail = rail.child(
                 hstack()
-                    .id("brand")
-                    .h(px(48.))
-                    .min_w_0()
-                    .px(px(8.))
-                    .flex_1()
-                    .rounded(px(8.))
-                    .cursor_pointer()
-                    .role(Role::Button)
-                    .aria_label("Caelum home")
-                    .tab_index(0)
-                    .when(mobile, |d| d.track_focus(&self.overlay[0]))
-                    .hover(move |s| s.bg(p.hover))
-                    .keyboard_focus(p.keyboard_cues, move |s| s.border_2().border_color(p.ring))
-                    .child(brand(p, true))
-                    .on_click(cx.listener(|v, _, w, cx| v.dispatch(Cmd::Page(Page::Home), w, cx))),
+                    .justify_end()
+                    .child(self.sidebar_toggle(true, cx).track_focus(&self.overlay[1])),
             );
         }
-        rail = rail.child(
-            header.child(
-                self.sidebar_toggle(!compact, cx)
-                    .when(mobile, |d| d.track_focus(&self.overlay[1])),
-            ),
-        );
-        let mut nav = vstack().flex_1().min_h_0().px(px(8.)).gap(px(4.));
+        let mut nav = vstack()
+            .flex_1()
+            .min_h_0()
+            .pt(px(20.))
+            .px(px(8.))
+            .gap(px(4.));
         for (index, page) in PAGES.into_iter().enumerate() {
+            if page == Page::Settings {
+                nav = nav.child(space());
+            }
+            let color = match page {
+                Page::Home => 0xf97316,
+                Page::History => 0x3985ef,
+                Page::Dictionary => 0x9061db,
+                Page::Insights => 0x099c83,
+                Page::Models => 0x2884cb,
+                Page::Settings => 0x747986,
+            };
             let selected = page == self.page;
             let item = hstack()
                 .id(SharedString::from(format!("nav-{page:?}")))
@@ -404,23 +425,25 @@ impl Workspace {
                 .aria_label(page.label())
                 .tab_index(0)
                 .when(mobile, |d| d.track_focus(&self.overlay[index + 2]))
-                .h(px(if compact { 32. } else { 36. }))
+                .h(px(40.))
                 .flex_shrink_0()
                 .rounded(px(8.))
                 .p(px(8.))
                 .gap(px(8.))
                 .cursor_pointer()
-                .when(page == Page::Settings, |d| d.mt(px(28.)))
                 .when(selected, |d| d.bg(p.hover).font_weight(FontWeight::MEDIUM))
-                .hover(move |s| s.bg(p.hover))
                 .keyboard_focus(p.keyboard_cues, move |s| s.border_2().border_color(p.ring))
                 .on_click(cx.listener(move |v, _, w, cx| v.dispatch(Cmd::Page(page), w, cx)))
-                .child(glyph(page.icon(), 16., p.ink).h_full())
+                .child(
+                    hstack()
+                        .flex_shrink_0()
+                        .justify_center()
+                        .rounded(px(6.))
+                        .size(px(23.))
+                        .bg(rgb(color))
+                        .child(glyph(page.icon(), 15., white())),
+                )
                 .when(!compact, |d| d.child(page.label()))
-                .when(!compact && selected, |d| {
-                    d.child(space())
-                        .child(div().size(px(6.)).rounded_full().bg(p.accent))
-                })
                 .when(compact, |d| {
                     d.tooltip(move |w, cx| {
                         gpui_component::tooltip::Tooltip::new(page.label()).build(w, cx)
@@ -432,7 +455,7 @@ impl Workspace {
             d.child(
                 hstack()
                     .justify_between()
-                    .p(px(16.))
+                    .p(px(10.))
                     .flex_shrink_0()
                     .child(
                         button(p, cx, "help", "Help", Tone::QuietOn(p.rail), Cmd::Help)
@@ -485,7 +508,7 @@ impl Workspace {
         }
         let return_to = match &cmd {
             _ if history_menu => self.history_delete_focus.clone(),
-            Cmd::RemoveKey(_) if self.wizard.sheet == Some(true) => self.overlay[2].clone(),
+            Cmd::RemoveKey(_) if self.wizard.sheet => self.overlay[2].clone(),
             Cmd::Model("remove", id) => self.library.radios[id].trigger.focus.clone(),
             _ => w.focused(cx).unwrap_or_else(|| self.focus.clone()),
         };
@@ -583,7 +606,7 @@ impl Workspace {
             .child(strong("Remember this correction",20.,p.ink).line_height(px(20.)))
             .child(icon_button(p,cx,"close-correction","Close",Icon::X,Cmd::Cancel).size(px(16.)).absolute().right(px(16.)).top(px(16.)).track_focus(&self.overlay[0]))
             .child(text(if self.cfg.cleanup.online_replacements{"Apply this spelling to future online and local dictations."}
-                else{"Apply this spelling to future local dictations. You can enable online replacements in Dictionary."},14.,p.quiet))
+                else{"Apply this spelling to future local dictations. You can enable online replacements in Vocabulary."},14.,p.quiet))
             .child(self.area("correction","Heard phrase",60.))
             .when(self.value("correction",cx).chars().count()>200,|d|d.child(text("Shorten the heard phrase to 200 characters or fewer.",14.,p.ink)))
             .child(self.area("spelling","Intended spelling",60.));
@@ -620,12 +643,76 @@ impl Workspace {
         )
     }
     pub(super) fn compact_settings(&self) -> bool {
-        compact_settings(self.shell.width, self.cfg.desktop.sidebar_visible)
+        compact_settings(self.shell.width, true)
     }
 
     fn main_area(&self, mobile: bool, window: &Window, cx: &Context<Self>) -> Div {
         let p = self.p;
         let mut main = vstack().h_full().flex_1().min_w_0();
+        if self.page == Page::Settings {
+            let content = self
+                .settings(cx)
+                .px(px(14.))
+                .py(px(10.))
+                .rounded(px(14.))
+                .bg(p.bg)
+                .border_1()
+                .border_color(p.border);
+            let body = if self.compact_settings() {
+                vstack().gap(px(12.)).child(self.tabs(cx)).child(content)
+            } else {
+                hstack()
+                    .items_start()
+                    .gap(px(16.))
+                    .child(self.tabs(cx))
+                    .child(content.flex_1().min_w_0())
+            };
+            let page = self
+                .settings_alerts(vstack().w_full().p(px(16.)).gap(px(12.)), cx)
+                .child(body);
+            let dialog = vstack()
+                .id("settings-dialog")
+                .role(Role::Dialog)
+                .aria_label("Settings")
+                .track_focus(&self.settings_focus)
+                .w_full()
+                .h_full()
+                .max_w(px(816.))
+                .max_h(px(520.))
+                .occlude()
+                .rounded(px(18.))
+                .shadow_lg()
+                .bg(p.rail)
+                .overflow_hidden()
+                .child(
+                    hstack()
+                        .px(px(20.))
+                        .pt(px(14.))
+                        .child(heading("Settings", p).track_focus(&self.heading_focus))
+                        .child(space())
+                        .child(icon_button(
+                            p,
+                            cx,
+                            "close-settings",
+                            "Close settings",
+                            Icon::X,
+                            Cmd::Cancel,
+                        )),
+                )
+                .child(
+                    vstack()
+                        .flex_1()
+                        .min_h_0()
+                        .id("settings-scroll")
+                        .overflow_y_scroll()
+                        .focus_viewport(&self.shell.scroll)
+                        .child(page.flex_shrink_0()),
+                );
+            return vstack()
+                .absolute()
+                .inset_0()
+                .child(backdrop("settings-backdrop").child(dialog));
+        }
         let small = self.shell.width < 640.;
         if mobile {
             main = main.child(
@@ -645,8 +732,12 @@ impl Workspace {
                 1024.
             }))
             .px(px(if small { 16. } else { 32. }))
-            .py(px(32.))
-            .gap(px(32.));
+            .py(px(22.))
+            .gap(px(if matches!(self.page, Page::Insights | Page::Models) {
+                14.
+            } else {
+                24.
+            }));
         if self.page != Page::Home {
             page = page.child(heading(self.page.label(), p).track_focus(&self.heading_focus));
         }
@@ -658,18 +749,7 @@ impl Workspace {
             Page::History => self.history(window, cx),
             Page::Insights => self.insights(cx),
             Page::Models => self.models_page(cx),
-            Page::Settings => {
-                let content = self.settings(cx);
-                if self.compact_settings() {
-                    vstack().gap(px(32.)).child(self.tabs(cx)).child(content)
-                } else {
-                    hstack()
-                        .items_start()
-                        .gap(px(32.))
-                        .child(self.tabs(cx))
-                        .child(content.flex_1())
-                }
-            }
+            Page::Settings => unreachable!(),
             Page::Dictionary => self.dictionary(cx),
         };
         page = page.child(screen.flex_shrink_0());
@@ -741,10 +821,33 @@ impl Render for Workspace {
                     .on_click(cx.listener(|v, _, w, cx| v.skip_navigation(w, cx))),
             );
             if !mobile {
-                root = root.child(self.sidebar(!self.cfg.desktop.sidebar_visible, false, cx));
+                root = root.child(self.sidebar(false, false, cx));
+            }
+            if self.page == Page::Settings {
+                let previous = self.shell.previous.unwrap_or(Page::Home);
+                let behind = match previous {
+                    Page::History => self.history(window, cx),
+                    Page::Models => self.models_page(cx),
+                    Page::Dictionary => self.dictionary(cx),
+                    Page::Insights => self.insights(cx),
+                    _ => self.home(window, cx),
+                };
+                root = root.child(
+                    vstack()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .overflow_hidden()
+                        .p(px(32.))
+                        .gap(px(24.))
+                        .when(previous != Page::Home, |d| {
+                            d.child(strong(previous.label(), 20., p.ink))
+                        })
+                        .child(behind.flex_shrink_0()),
+                );
             }
             root = root.child(self.main_area(mobile, window, cx));
-            if self.skip_focus.is_focused(window) && !modal {
+            if self.page != Page::Settings && self.skip_focus.is_focused(window) && !modal {
                 root = root.child(
                     div()
                         .id("skip-label")
@@ -783,12 +886,12 @@ impl Render for Workspace {
                 root = root.child(notification);
             }
         }
-        if let Some(advanced) = self.wizard.sheet {
+        if self.wizard.sheet {
             root = root.child(
                 backdrop("sheet-backdrop")
                     .items_end()
                     .p_0()
-                    .child(self.setup_sheet(advanced, cx)),
+                    .child(self.setup_sheet(cx)),
             );
         }
         if let Some(ask) = &self.confirm {
@@ -818,7 +921,16 @@ impl Render for Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::compact_settings;
+    use super::{compact_settings, model_grid, pane_width};
+
+    #[test]
+    fn model_cards_fit_the_default_and_minimum_window() {
+        for labels in [true, false] {
+            assert_eq!(model_grid(pane_width(960., labels)), 2);
+            assert_eq!(model_grid(pane_width(480., labels)), 1);
+        }
+        assert_eq!(model_grid(1280.), 3);
+    }
 
     #[test]
     fn settings_follow_the_available_pane_including_the_docked_sidebar() {

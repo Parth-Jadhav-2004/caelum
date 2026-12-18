@@ -2,20 +2,17 @@ use super::*;
 fn metric(label: &str, value: String, p: Palette) -> Div {
     vstack()
         .flex_1()
-        .py(px(16.))
-        .gap(px(12.))
+        .py(px(4.))
+        .gap(px(5.))
         .child(note(label.to_string(), p))
-        .child(
-            text(value, if label == "Total words" { 28. } else { 20. }, p.ink)
-                .font_weight(FontWeight::MEDIUM),
-        )
+        .child(text(value, 22., p.ink).font_weight(FontWeight::MEDIUM))
 }
 impl Workspace {
     pub(super) fn insights(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
         let Some(s) = &self.activity.summary else {
             return vstack()
-                .gap(px(32.))
+                .gap(px(12.))
                 .items_start()
                 .child(alert("insights-failure", "Couldn’t load your activity.", p))
                 .child(InlineButton::outlined(
@@ -36,20 +33,20 @@ impl Workspace {
             ("Total words", number(s.total_words)),
             ("Words/min", format!("{:.0}", s.wpm)),
         ];
-        let mut grid = vstack().gap(px(16.));
-        for cells in totals.chunks(if self.shell.width < 640. { 1 } else { 2 }) {
+        let mut grid = vstack().gap(px(9.));
+        for cells in totals.chunks(if self.shell.width < 840. { 2 } else { 4 }) {
             grid = grid.child(
-                hstack().items_start().gap(px(16.)).children(
+                hstack().items_start().gap(px(9.)).children(
                     cells
                         .iter()
                         .map(|(label, value)| metric(label, value.clone(), p)),
                 ),
             );
         }
-        let mut bars = hstack().items_end().gap(px(12.)).h(px(192.)).w_full();
+        let mut bars = hstack().items_end().gap(px(5.)).h(px(130.)).w_full();
         let max = s.daily.values().copied().max().unwrap_or(1).max(1);
         for (&day, &words) in &s.daily {
-            let height = (144. * words as f32 / max as f32).max(3.84);
+            let height = (82. * words as f32 / max as f32).max(3.84);
             let bar = vstack()
                 .h_full()
                 .flex_1()
@@ -72,15 +69,14 @@ impl Workspace {
             bars = bars.child(bar);
         }
         let chart = vstack()
-            .pt(px(24.))
-            .gap(px(32.))
+            .gap(px(12.))
             .child(title("The last seven days", p))
             .child(bars)
-            .when(max == 1, |d| {
-                d.child(text("Your first dictation starts the chart.", 14., p.quiet).mt(px(-16.)))
+            .when(s.daily.values().all(|&n| n == 0), |d| {
+                d.child(text("Your first dictation starts the chart.", 14., p.quiet))
             });
         vstack()
-            .gap(px(32.))
+            .gap(px(12.))
             .child(grid)
             .child(chart)
             .child(self.calendar(s, cx))
@@ -99,7 +95,7 @@ impl Workspace {
                     self.month
                 }
             });
-        let mut calendar = vstack().gap(px(16.)).child(
+        let mut calendar = vstack().gap(px(9.)).child(
             hstack()
                 .gap(px(8.))
                 .child(title("Daily usage", p))
@@ -177,7 +173,7 @@ impl Workspace {
                     .when(date == focus, |d| d.focus_target())
                     .id(SharedString::from(date.to_string()))
                     .flex_1()
-                    .h(px(36.))
+                    .h(px(29.))
                     .justify_center()
                     .rounded(px(8.))
                     .bg(color)

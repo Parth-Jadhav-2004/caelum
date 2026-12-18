@@ -107,8 +107,8 @@ impl Workspace {
         let label_width = if detail.is_empty() { 136. } else { 176. };
         let info = vstack()
             .min_w_0()
-            .py(px(8.))
-            .gap(px(4.))
+            .py(px(4.))
+            .gap(px(2.))
             .when(!stacked, |d| d.flex_1().min_w(px(label_width)))
             .child(SettingText {
                 value: label.into(),
@@ -132,14 +132,14 @@ impl Workspace {
                 .child(control),
         );
         let row = if stacked {
-            vstack().gap(px(4.)).pb(px(12.))
+            vstack().gap(px(3.)).pb(px(8.))
         } else {
             hstack().flex_wrap().gap_x(px(16.)).gap_y(px(4.)).pb(px(4.))
         };
         row.flex_shrink_0()
             .w_full()
-            .min_h(px(48.))
-            .pt(px(4.))
+            .min_h(px(42.))
+            .pt(px(3.))
             .when(!last, |d| d.border_b_1().border_color(p.border))
             .child(info)
             .child(controls)
@@ -322,24 +322,55 @@ impl Workspace {
         self.select("mic", "Microphone", &value, options, cx)
     }
     pub(super) fn shortcut_button(&self, large: bool, cx: &Context<Self>) -> Stateful<Div> {
-        let label = if let Some(held) = &self.shell.shortcut {
+        self.mode_button(false, large, cx)
+    }
+    pub(super) fn mode_button(
+        &self,
+        alternate: bool,
+        large: bool,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let label = if let Some(held) = self
+            .shell
+            .shortcut
+            .as_ref()
+            .filter(|_| self.shell.alternate == alternate)
+        {
             if held.is_empty() {
                 "Press keys… Esc cancels".into()
             } else {
                 format_hotkey(&held.join(" + "))
             }
-        } else {
+        } else if !alternate {
             format_hotkey(&self.value("hotkey", cx))
+        } else if self.draft.app.alternate_hotkey.is_empty() {
+            "Set shortcut".into()
+        } else {
+            format_hotkey(&self.draft.app.alternate_hotkey)
         };
         button(
             self.p,
             cx,
-            "shortcut-capture",
+            if alternate {
+                "alternate-capture"
+            } else {
+                "shortcut-capture"
+            },
             label,
             Tone::NeutralOn(self.p.bg),
-            Cmd::ListenShortcut,
+            if alternate {
+                Cmd::ListenAlternate
+            } else {
+                Cmd::ListenShortcut
+            },
         )
-        .aria_label("Recording shortcut")
+        .aria_label(
+            if alternate != (self.draft.app.recording_mode == "toggle") {
+                "Toggle recording"
+            } else {
+                "Push to talk"
+            },
+        )
         .font_family(if cfg!(windows) {
             "Consolas"
         } else {
@@ -347,8 +378,8 @@ impl Workspace {
         })
         .text_size(px(if large { 20. } else { 14. }))
         .h(px(if large { 48. } else { 36. }))
-        .on_mouse_down_out(cx.listener(|v, _, _, cx| {
-            if v.shell.shortcut.is_some() {
+        .on_mouse_down_out(cx.listener(move |v, _, _, cx| {
+            if v.shell.alternate == alternate && v.shell.shortcut.is_some() {
                 v.end_edit();
                 cx.notify();
             }
@@ -364,7 +395,18 @@ impl Workspace {
         if keys.len() < 2 {
             return;
         }
-        self.dispatch(Cmd::Choose("shortcut", keys.join(" + ")), w, cx);
+        self.dispatch(
+            Cmd::Choose(
+                if self.shell.alternate {
+                    "alternate"
+                } else {
+                    "shortcut"
+                },
+                keys.join(" + "),
+            ),
+            w,
+            cx,
+        );
     }
     pub(super) fn modifier_change(
         &mut self,
@@ -392,6 +434,11 @@ impl Workspace {
     ) -> bool {
         let key = e.keystroke.key.as_str();
         if self.shell.shortcut.is_some() {
+            if self.shell.alternate && key == "backspace" {
+                self.end_edit();
+                self.dispatch(Cmd::Choose("alternate", String::new()), w, cx);
+                return true;
+            }
             if matches!(key, "escape" | "tab") {
                 self.end_edit();
                 cx.notify();

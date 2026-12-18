@@ -117,7 +117,7 @@ impl Workspace {
             && !self.profile.isolated
             && updates::supported()
         {
-            self.check_pending(w, cx);
+            self.check_pending(release::Check::Settings, w, cx);
         }
         if keys_changed {
             self.key_info();
@@ -136,7 +136,7 @@ impl Workspace {
         if online {
             ensure!(
                 self.progress.complete
-                    || self.online_consent
+                    || self.provider_checked
                     || self.progress.checks.contains("provider"),
                 "Review online processing before checking the connection."
             );
@@ -193,6 +193,11 @@ impl Workspace {
         w.focus(&self.heading_focus, cx);
         self.reset_scroll();
         self.library.menu = None;
+        self.library.preview = None;
+        if page == Page::Settings && self.page != page {
+            self.shell.previous = Some(self.page);
+            self.tab = Tab::Appearance;
+        }
         self.page = page;
         self.shell.detail_return = None;
         self.expanded = None;
@@ -236,7 +241,7 @@ impl Workspace {
             }
             "online-model" => {
                 if cfg.stt.engine != "online" {
-                    self.online_consent = false;
+                    self.provider_checked = false;
                     cfg.stt.engine = "online".into();
                     cfg.stt.fallback = "none".into();
                 }
@@ -246,7 +251,7 @@ impl Workspace {
                 if cfg.stt.engine == value {
                     return Ok(());
                 }
-                self.online_consent = false;
+                self.provider_checked = false;
                 cfg.stt.engine = value.into();
                 cfg.stt.fallback = "none".into();
             }
@@ -286,6 +291,12 @@ impl Workspace {
                 );
             }
             "language" => self.put("language", value, w, cx),
+            "alternate" => {
+                let mut next = cfg.app.clone();
+                next.alternate_hotkey = value.into();
+                platform::validate_hotkey(&self.cfg.app, &next)?;
+                cfg.app = next;
+            }
             "shortcut" => {
                 let mut next = cfg.app.clone();
                 next.hotkey = value.into();
@@ -307,7 +318,9 @@ impl Workspace {
         if matches!(key, "appearance" | "accent") {
             self.apply_theme(w, cx);
         }
-        if self.progress.complete && matches!(key, "engine" | "online-model" | "shortcut") {
+        if self.progress.complete
+            && matches!(key, "engine" | "online-model" | "shortcut" | "alternate")
+        {
             // Apply the new route or binding before the next shortcut press.
             self.flush(w, cx)?;
         } else if !self.progress.complete && matches!(key, "mic" | "shortcut" | "mode") {
@@ -332,15 +345,12 @@ impl Workspace {
             self.sync_pill(cx);
             return Ok(());
         }
-        if key == "online-consent" {
-            self.online_consent = !self.online_consent;
-            return Ok(());
-        }
         self.can_edit()?;
         let d = &mut self.draft.desktop;
         match key {
             "history" => d.history_enabled = !d.history_enabled,
             "updates" => d.check_updates = !d.check_updates,
+            "auto-install" => d.auto_install = !d.auto_install,
             "online-rules" => {
                 self.draft.cleanup.online_replacements = !self.draft.cleanup.online_replacements
             }
@@ -401,7 +411,7 @@ impl Workspace {
         });
         self.refresh(w, cx);
         if self.progress.complete && !self.profile.isolated && updates::supported() {
-            self.check_pending(w, cx);
+            self.check_pending(release::Check::Settings, w, cx);
         }
         Ok(())
     }
@@ -462,7 +472,7 @@ impl Workspace {
                     step: 1,
                     ..Default::default()
                 };
-                self.online_consent = false;
+                self.provider_checked = false;
                 self.key_info();
                 w.focus(&self.focus, cx);
             }
@@ -470,19 +480,12 @@ impl Workspace {
                 self.shell.drawer = !self.shell.drawer;
                 if self.shell.drawer {
                     self.save_focus(w, cx);
-                    w.focus(&self.overlay[0], cx);
+                    w.focus(&self.overlay[1], cx);
                 } else {
                     self.return_focus(w, cx);
                 }
             }
-            Cmd::Sidebar => {
-                let visible = !self.cfg.desktop.sidebar_visible;
-                let mut next = self.cfg.clone();
-                next.desktop.sidebar_visible = visible;
-                self.profile.save(&next)?;
-                self.cfg = next;
-                self.draft.desktop.sidebar_visible = visible;
-            }
+            Cmd::Sidebar => {}
             Cmd::Feedback(action) => self.feedback_action(action, w, cx),
             Cmd::Dismiss => self.notice = None,
             Cmd::Releases => cx.open_url("https://github.com/Parth-Jadhav-2004/caelum/releases"),
@@ -492,7 +495,8 @@ impl Workspace {
             Cmd::Expand(key) => {
                 self.expanded = (self.expanded != Some(key)).then_some(key);
             }
-            Cmd::ListenShortcut => {
+            Cmd::ListenShortcut | Cmd::ListenAlternate => {
+                self.shell.alternate = matches!(cmd, Cmd::ListenAlternate);
                 self.can_edit()?;
                 self.end_test();
                 w.focus(&self.focus, cx);
@@ -718,7 +722,7 @@ impl Workspace {
                 if self.close_confirmation(w, cx).is_some() {
                     return Ok(());
                 }
-                if self.wizard.sheet.is_some() {
+                if self.wizard.sheet {
                     self.wizard_action(setup_flow::Action::CloseSheet, w, cx)?;
                 } else if self.shell.mic {
                     self.execute(Cmd::CloseMic, w, cx)?;
@@ -732,6 +736,8 @@ impl Workspace {
                 } else if self.shell.drawer {
                     self.shell.drawer = false;
                     self.return_focus(w, cx);
+                } else if self.page == Page::Settings {
+                    self.go(self.shell.previous.unwrap_or(Page::Home), w, cx);
                 } else if self.expanded == Some("history-menu") {
                     self.expanded = None;
                     w.focus(&self.history_menu_focus, cx);

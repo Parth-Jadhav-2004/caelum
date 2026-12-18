@@ -17,7 +17,7 @@ pub(super) fn outcome(entry: &Entry, fallback: bool) -> (&'static str, &'static 
         )
     } else if fallback {
         (
-            "Done · used Online",
+            "Done · used Cloud",
             "This dictation used your online provider.",
         )
     } else if entry.refined == 0 {
@@ -94,14 +94,14 @@ impl Workspace {
             return (outcome(entry, self.last_fallback).0, false);
         }
         if stt.engine != "local" {
-            return ("Ready · Online", false);
+            return ("Ready · Cloud", false);
         }
         let title = if stt.local_model.is_empty()
             || self.library.installed.get(&stt.local_model) != Some(&true)
         {
             "Speech model needs attention"
         } else {
-            "Ready · On this computer"
+            "Ready · Local"
         };
         (title, false)
     }
@@ -121,7 +121,7 @@ mod tests {
         assert_eq!(outcome(&result, true).0, "Text wasn’t inserted");
         assert!(outcome(&result, false).1.contains("view the transcript"));
         result.copied = 0;
-        assert_eq!(outcome(&result, true).0, "Done · used Online");
+        assert_eq!(outcome(&result, true).0, "Done · used Cloud");
         result.engine = "local".into();
         assert_eq!(outcome(&result, true).0, "Done · used this computer");
         assert_eq!(outcome(&result, false).0, "Done · unrefined");
