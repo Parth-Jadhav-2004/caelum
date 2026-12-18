@@ -320,7 +320,7 @@ impl Workspace {
             kind: Kind::Dictation,
             level: Level::default(),
             pill: None,
-            shortcut: Err("Checking the shortcutâ€¦".into()),
+            shortcut: Err("Checking the shortcut…".into()),
             shortcut_label: None,
             testing: false,
             busy: None,
@@ -622,7 +622,7 @@ impl Workspace {
                 self.checked("microphone");
                 self.shell.mic_passed = true;
                 if !self.shell.mic {
-                    self.info("We hear you âœ“");
+                    self.info("We hear you ✓");
                 }
             }
             Event::PracticeResult(text) => {
@@ -643,11 +643,11 @@ impl Workspace {
                 self.storage_error = storage_error;
                 #[cfg(target_os = "linux")]
                 self.host.outcome(if entry.copied == 1 {
-                    "Text wasnâ€™t inserted. You can view the transcript on Home."
+                    "Text wasn’t inserted. You can view the transcript on Home."
                 } else if fallback && entry.engine == "online" {
-                    "Done Â· used Online"
+                    "Done · used Online"
                 } else if fallback {
-                    "Done Â· used this computer"
+                    "Done · used this computer"
                 } else {
                     "Dictation inserted."
                 });

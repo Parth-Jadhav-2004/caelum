@@ -13,6 +13,29 @@ fn online_choices(groq: bool, configured: &str) -> Vec<&str> {
     choices
 }
 
+fn online_description(
+    provider: &str,
+    online: bool,
+    configured: bool,
+    key: credentials::Storage,
+) -> String {
+    let mut description = provider.to_owned();
+    if configured {
+        description.push_str(if online {
+            " · Active"
+        } else {
+            " · Saved for Online"
+        });
+    }
+    if matches!(
+        key,
+        credentials::Storage::Missing | credentials::Storage::Unavailable
+    ) {
+        description.push_str(" · Add a key in Manage keys");
+    }
+    description
+}
+
 impl Workspace {
     pub(super) fn tabs(&self, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.p;
@@ -157,18 +180,8 @@ impl Workspace {
                     "" => "Choose a model",
                     _ => id,
                 };
-                let description = if matches!(
-                    self.key_status[0],
-                    credentials::Storage::Missing | credentials::Storage::Unavailable
-                ) {
-                    format!("{provider} · Add a key in Manage keys")
-                } else if selected {
-                    format!("{provider} · Active")
-                } else if !online && id == configured {
-                    format!("{provider} · Saved for Online")
-                } else {
-                    provider.to_owned()
-                };
+                let description =
+                    online_description(provider, online, id == configured, self.key_status[0]);
                 let command = Cmd::Choose("online-model", id.to_owned());
                 let radio = hstack()
                     .justify_center()
@@ -710,7 +723,31 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::online_choices;
+    use super::{online_choices, online_description};
+    use crate::credentials::Storage;
+
+    #[test]
+    fn key_warning_preserves_online_model_status() {
+        for key in [Storage::Missing, Storage::Unavailable] {
+            assert_eq!(
+                online_description("Groq", false, true, key),
+                "Groq · Saved for Online · Add a key in Manage keys"
+            );
+            assert_eq!(
+                online_description("Groq", true, true, key),
+                "Groq · Active · Add a key in Manage keys"
+            );
+            assert_eq!(
+                online_description("Groq", false, false, key),
+                "Groq · Add a key in Manage keys"
+            );
+        }
+        assert_eq!(
+            online_description("Groq", false, true, Storage::Keyring),
+            "Groq · Saved for Online"
+        );
+    }
+
     #[test]
     fn online_cards_preserve_custom_models_and_do_not_duplicate_the_default() {
         let default = crate::config::Config::default().stt.model;
