@@ -80,7 +80,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-          package-manager-cache: false
+          cache: npm
+          cache-dependency-path: website/package-lock.json
       - run: npm ci --prefix website
       - run: node --test website/release-check.mjs
       - run: npm run build --prefix website
@@ -105,6 +106,9 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && !inputs.separate_installer && needs.changes.outputs.installer != 'false' }}
     uses: ./.github/workflows/windows.yml
+    with:
+      # GPUI --check already tests this revision. Both jobs must pass native.
+      tested_by_gpui: ${{ github.event_name == 'pull_request' && needs.changes.outputs.windows == 'true' }}
 
   native:
     name: native
