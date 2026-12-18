@@ -31,7 +31,7 @@ cuda = ["whisper", "ct2rs-sys/cuda", "ct2rs-sys/cudnn", "ct2rs-sys/cuda-dynamic-
 [dependencies]
 anyhow = "1"
 async-channel = "2"
-base64 = "0.22"
+base64 = "0.23"
 bzip2 = "0.6"
 chrono = { version = "0.4", features = ["serde"] }
 cpal = "0.16"
