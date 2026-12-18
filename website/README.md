@@ -15,6 +15,8 @@ Build locally with `npm run build --prefix website`.
 
 Import the repository with the Next.js preset, root directory `website` and default output directory. Enable **Include files outside the root directory in the Build Step** for the guides, signature verifier and trust files. Leave the build command override off so [vercel.json](vercel.json) refreshes and checks the signed downloads before building.
 
+The [ignored build command](vercel.json) shares [PR routing](../scripts/ci_checks.py). It skips a preview only when a comparison with the last successful deployment shows exclusively known non-site changes. Missing Git history, first builds, empty diffs and production deploy hooks proceed with the build. Keep public docs, release verification inputs and shared assets in the website rules.
+
 Connect the production branch to Vercel for Git deployments. Create a deploy hook for that branch and store its URL in the GitHub Actions repository secret `VERCEL_DEPLOY_HOOK`. The [website workflow](../.github/workflows/website.yml) requests a rebuild on stable releases or manual dispatch. The publish workflow dispatches it explicitly because releases created with the GitHub token do not trigger release events.
 
 ## Documentation

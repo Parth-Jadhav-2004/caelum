@@ -345,6 +345,38 @@ def test_rc_number_must_be_a_positive_integer(rc):
         preview.tag_for({"run_id": "123", "run_attempt": "2", "version": "0.5.0"}, rc)
 
 
+def test_production_reuses_manual_dev_run_only_for_identical_merge_tree(tmp_path, monkeypatch):
+    output = tmp_path / "outputs"
+    candidate, merge = "a" * 40, "b" * 40
+    for name, value in {
+        "RUN_ID": "123", "CHANNEL": "production", "GH_REPO": "owner/caelum",
+        "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": merge, "QUALIFIED": "true",
+        "GITHUB_OUTPUT": str(output),
+    }.items():
+        monkeypatch.setenv(name, value)
+    responses = {
+        "issues/26": {"state": "closed"},
+        "actions/workflows/release.yml": {"id": 42},
+        "actions/runs/123": {
+            "workflow_id": 42, "head_repository": {"full_name": "owner/caelum"},
+            "head_branch": "dev", "event": "workflow_dispatch", "status": "completed",
+            "conclusion": "success", "head_sha": candidate, "run_attempt": 2,
+        },
+        f"git/commits/{candidate}": {"tree": {"sha": "tested"}},
+        "commits/main": {"sha": merge, "commit": {"tree": {"sha": "tested"}}},
+    }
+
+    def api(command):
+        return json.dumps(responses[command[-1].removeprefix("repos/owner/caelum/")])
+
+    monkeypatch.setattr(resolver.subprocess, "check_output", api)
+    resolver.main()
+    assert output.read_text().splitlines() == [f"sha={candidate}", "attempt=2", "run_id=123"]
+    responses["commits/main"]["commit"]["tree"]["sha"] = "changed"
+    with pytest.raises(ValueError, match="exact candidate tree"):
+        resolver.main()
+
+
 def test_production_cannot_override_open_qualification_hold(monkeypatch):
     monkeypatch.setenv("RUN_ID", "123")
     monkeypatch.setenv("CHANNEL", "production")

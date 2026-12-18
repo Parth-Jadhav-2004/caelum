@@ -1,3 +1,4 @@
 {
+  "ignoreCommand": "cd .. && python3 scripts/ci_checks.py vercel",
   "buildCommand": "python3 ../scripts/update-website-release.py && node --test release-check.mjs && npm run build"
 }

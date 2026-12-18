@@ -2,6 +2,9 @@ name: Windows desktop
 on:
   workflow_call:
     inputs:
+      tested_by_gpui:
+        type: boolean
+        default: false
       rc_number:
         type: string
   workflow_dispatch:
@@ -23,6 +26,7 @@ jobs:
       - name: Build GPUI installer and verify isolated installation
         shell: pwsh
         env:
+          TESTED_BY_GPUI: ${{ inputs.tested_by_gpui }}
           CAELUM_RC_NUMBER: ${{ inputs.rc_number }}
           CAELUM_NIGHTLY_PUBLIC_KEY: ${{ vars.CAELUM_NIGHTLY_PUBLIC_KEY }}
           CARGO_BUILD_JOBS: "3"
@@ -51,7 +55,11 @@ jobs:
             $env:CAELUM_RELEASE_TARGET = 'windows-x64'
           }
           Push-Location native
-          cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --test
+          $options = @()
+          if ($env:TESTED_BY_GPUI -ne 'true' -or $env:CAELUM_RC_NUMBER) {
+            $options += '--test'
+          }
+          cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- @options
           Pop-Location
           $installer = Get-Item dist/native/*-setup.exe
           $dest = "$env:RUNNER_TEMP\Caelum Install"
