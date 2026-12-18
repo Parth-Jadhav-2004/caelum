@@ -50,7 +50,10 @@ function Packages() {
         {unsupportedPlatform(...platform)
           ? "No build for " + unsupportedPlatform(...platform) + ". "
           : ""}
-        Caelum {release.version} for x86-64 desktops
+        Caelum {release.version} supports x86-64 Windows and Linux. Match your
+        distribution and version. AppImage needs an Ubuntu 24.04-compatible
+        system with WebKitGTK 4.1 and PortAudio.{" "}
+        <a href="/docs/">Installation guide</a>
       </Dialog.Description>
       <Select.Root
         value={item?.id}
