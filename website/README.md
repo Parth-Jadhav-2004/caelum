@@ -6,7 +6,7 @@ Use the Node version in `.node-version`. From the repository root run
 ```sh
 npm ci --prefix website
 npm run dev --prefix website
-# Open http://localhost:3000/caelum
+# Open http://localhost:3000/
 ```
 
 Build locally with `npm run build --prefix website`.
@@ -63,6 +63,15 @@ The selector and no-JavaScript link lead to the published stable release. Vercel
 Run `scripts/download-counts.sh` with GitHub CLI and jq to retrieve GitHub's cumulative installer requests for every published release. The **Installer downloads** workflow saves a daily JSON snapshot and a per-release summary. Counts include repeat downloads and updater requests. Checksums, signatures and provenance files are excluded.
 
 The website has no Vercel visitor analytics integration. Release download totals come from GitHub independently of visits to the site.
+
+## Publishing the site independently
+
+Keep the existing production branch until a maintainer reviews the branch and deploy hook together. On 2026-12-18 the custom domain resolved to a production deployment from `ci/route-pr-checks` at `76e57d4`. A deployed commit does not establish the configured tracking branch. Check the Production branch in Vercel project settings and the hook target before approving the next deployment.
+
+1. Check the PR preview against its commit. Confirm website-only changes run website tests and build without desktop packaging. Check a README-only and desktop-only PR for skipped previews and inspect mixed changes for all relevant jobs.
+2. Test the homepage and guides, keyboard package selection, package link and checksum against GitHub Latest. Check robots.txt and each sitemap URL on the production host. Preview HTML must use the production canonical domain.
+3. Promote the approved preview in Vercel for a production rebuild. For identical bytes, stage a production build without assigning domains, test that deployment, then assign production to it. No desktop candidate is needed. Confirm the custom domain points at the approved deployment and repeat the signed-out checks.
+4. After a stable publication, confirm the hook rebuilt the approved site source with the new signed version and assets. If a build fails, inspect signature verification before retrying **Refresh product page**. For a site regression, restore the previous known-good production deployment, check its download version, then rebuild the corrected source against Latest.
 
 ## Demo assets
 
