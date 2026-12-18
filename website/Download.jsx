@@ -57,10 +57,10 @@ function Packages() {
         Caelum {release.version} supports x86-64 Windows and Linux. Match your
         distribution and version. AppImage needs an Ubuntu 24.04-compatible
         system with WebKitGTK 4.1 and PortAudio.{" "}
-        <a href="/docs/">Installation guide</a>
+        <a href={item?.manager === "exe" ? "/docs/windows/" : item ? "/docs/linux/" : "/docs/"}>Installation guide</a>
       </Dialog.Description>
       <Select.Root
-        value={item?.id}
+        value={item?.id || ""}
         onValueChange={(id) => set(release.packages.find((p) => p.id === id))}
       >
         <Select.Trigger className="select" aria-label="Package">

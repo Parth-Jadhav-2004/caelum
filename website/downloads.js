@@ -6,7 +6,7 @@ export function unsupportedPlatform(platform, userAgent) {
   if (/iPad/i.test(system)) return "iPadOS";
   if (/iPhone|iPod|\biOS\b/i.test(system)) return "iOS";
   if (/MacIntel|MacPPC|Macintosh|Mac OS|macOS/i.test(system)) return "macOS";
-  if (/arm|aarch64|riscv|ppc|s390|i[3-6]86/i.test(system)) return "this processor";
+  if (/arm|aarch64|riscv|ppc|s390|i[3-6]86|\bx86\b/i.test(system)) return "this processor";
   const ubuntu = system.match(/Ubuntu[ /-]+(\d{2})\.(\d{2})/i);
   if (ubuntu && Number(ubuntu[1] + ubuntu[2]) < 2404) return ubuntu[0];
   return null;

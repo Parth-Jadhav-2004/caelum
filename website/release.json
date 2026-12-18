@@ -1,63 +1,63 @@
 {
-  "version": "0.5.5",
-  "releaseUrl": "https://github.com/Parth-Jadhav-2004/caelum/releases/tag/v0.5.5",
-  "checksumsUrl": "https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.5/SHA256SUMS",
+  "version": "0.5.8",
+  "releaseUrl": "https://github.com/Parth-Jadhav-2004/caelum/releases/tag/v0.5.8",
+  "checksumsUrl": "https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.8/SHA256SUMS",
   "packages": [
     {
       "id": "appimage",
       "name": "Linux AppImage",
       "manager": "appimage",
-      "file": "caelum-0.5.5-x86_64.AppImage",
-      "size": 66836984,
-      "sha256": "dd07934fbdb0be72da0ac85828381b2c5a753dab6ff9ae562ced385ecf54af19"
+      "file": "caelum-0.5.8-x86_64.AppImage",
+      "size": 85109240,
+      "sha256": "e590466edd13eed1c25a03d4d872b2864c385cb36520554f40bedbd170cd01be"
     },
     {
       "id": "windows",
       "name": "Windows x64",
       "manager": "exe",
-      "file": "caelum-0.5.5-x64-setup.exe",
-      "size": 95815777,
-      "sha256": "b6facfe79ebbb98802f4e09a4b70acb8ca009fe1a45dd4f74241a9f684a5e4f9"
+      "file": "caelum-0.5.8-x64-setup.exe",
+      "size": 102186129,
+      "sha256": "f39d957b25b9956d65c38fa1afe1a4fcfbd500b264964ec9741624a378d62f95"
     },
     {
       "id": "ubuntu-2404",
       "name": "Ubuntu 24.04",
       "manager": "apt",
-      "file": "caelum_0.5.5-1_ubuntu-24.04_amd64.deb",
-      "size": 38475780,
-      "sha256": "27b58835ca66e6ea0193b05319c21a4fde2baf72cc5daaebfeb4c83fa2197b15"
+      "file": "caelum_0.5.8-1_ubuntu-24.04_amd64.deb",
+      "size": 61113780,
+      "sha256": "46cd68467f9be83e5cf9f0b38126bc595a4914ab4461c37dc9bc6053492c4797"
     },
     {
       "id": "ubuntu-2604",
       "name": "Ubuntu 26.04",
       "manager": "apt",
-      "file": "caelum_0.5.5-1_ubuntu-26.04_amd64.deb",
-      "size": 38471074,
-      "sha256": "bffe6022288f6a9a379720dc5e833d1c5b33a110dd6e13177da04356a092255f"
+      "file": "caelum_0.5.8-1_ubuntu-26.04_amd64.deb",
+      "size": 61111472,
+      "sha256": "647a07ccda5131927b2194773a556bbaf02f903964de2e6f6cca390c18c73fa6"
     },
     {
       "id": "debian-12",
       "name": "Debian 12",
       "manager": "apt",
-      "file": "caelum_0.5.5-1_debian-12_amd64.deb",
-      "size": 38619942,
-      "sha256": "b73ae9ab4f52148d4e69a0f980b2c153a46d062aa90c6e3fb560e4df259ecd24"
+      "file": "caelum_0.5.8-1_debian-12_amd64.deb",
+      "size": 61242608,
+      "sha256": "4ebde1d5896e882583652d1ebc9e909bfcaaa1cc05a486de844cf992678edf09"
     },
     {
       "id": "arch",
       "name": "Arch Linux",
       "manager": "pacman",
-      "file": "caelum-0.5.5-1-x86_64.pkg.tar.zst",
-      "size": 28537050,
-      "sha256": "a745a4b4aed33e81bf94b84f6cfd7ae933fd92b129117607de21a3dd22b76426"
+      "file": "caelum-0.5.8-1-x86_64.pkg.tar.zst",
+      "size": 37537929,
+      "sha256": "c02bd45cb112801a325e3faf38b25b7526e29bac7a04f41b7d18bdd7dcb639ca"
     },
     {
       "id": "fedora",
       "name": "Fedora 43",
       "manager": "dnf",
-      "file": "caelum-0.5.5-1.fedora43.x86_64.rpm",
-      "size": 28864366,
-      "sha256": "e65238e205043d25acecb55d98ba813b3825e5a23ea2192f9cfbbc82a62d064c"
+      "file": "caelum-0.5.8-1.fedora43.x86_64.rpm",
+      "size": 37880494,
+      "sha256": "1b82cf4523a8695f7f411ecb20591c249591378e7526bb16933efdb3e29436e5"
     }
   ]
 }

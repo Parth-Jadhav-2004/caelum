@@ -5,7 +5,7 @@ Caelum writes in the text field where you start recording. Install it on [Window
 ## Choose where to transcribe
 
 - **On this computer** downloads a speech model once. Choose a model that covers your language. For offline use, leave online fallback off.
-- **Online** sends speech and custom vocabulary to your chosen provider. Enter your provider's API key in Models. Optional online cleanup can send the transcript to a separate provider.
+- **Online** sends speech and custom vocabulary to your chosen provider. Enter your provider's API key in **Models**. Switch engines on **Home**. Optional online cleanup can send the transcript to a separate provider.
 
 Read [Privacy](../../docs/privacy.md) for details about storage and online services.
 
