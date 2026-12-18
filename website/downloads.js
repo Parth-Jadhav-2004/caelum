@@ -6,6 +6,9 @@ export function unsupportedPlatform(platform, userAgent) {
   if (/iPad/i.test(system)) return "iPadOS";
   if (/iPhone|iPod|\biOS\b/i.test(system)) return "iOS";
   if (/MacIntel|MacPPC|Macintosh|Mac OS|macOS/i.test(system)) return "macOS";
+  if (/arm|aarch64|riscv|ppc|s390|i[3-6]86|\bx86\b/i.test(system)) return "this processor";
+  const ubuntu = system.match(/Ubuntu[ /-]+(\d{2})\.(\d{2})/i);
+  if (ubuntu && Number(ubuntu[1] + ubuntu[2]) < 2404) return ubuntu[0];
   return null;
 }
 
@@ -13,19 +16,16 @@ export function unsupportedPlatform(platform, userAgent) {
 export function packageChoices(packages, platform, userAgent) {
   const system = platform + " " + userAgent;
   if (unsupportedPlatform(platform, userAgent)) return [];
+  if (!/\b(?:x86_64|x64|amd64)\b/i.test(system)) return [];
   if (/Windows|Win32/i.test(system)) return packages.filter(p => p.manager === "exe");
-  if (!/Linux|Ubuntu|Arch Linux|Debian|Fedora/i.test(system)) return [];
-  const linux = packages.filter(p => p.manager !== "exe");
-  const ubuntu = system.match(/Ubuntu(?:[ /-]+(\d{2})\.(\d{2}))?/i);
-  if (ubuntu) {
-    const exact = ubuntu[1] && linux.find(p => p.id === "ubuntu-" + ubuntu[1] + ubuntu[2]);
-    if (exact) return [exact];
-    return linux.filter(p => p.manager === "appimage");
-  }
-  if (/Arch(?:[ -]?Linux)?\b/i.test(system)) return linux.filter(p => p.id === "arch");
-  if (/Fedora/i.test(system)) return linux.filter(p => p.id === "fedora");
-  if (/Debian/i.test(system)) return linux.filter(p => p.id.startsWith("debian-"));
-  return linux.filter(p => p.manager === "appimage");
+  const ubuntu = system.match(/Ubuntu[ /-]+(\d{2})\.(\d{2})\b/i);
+  const debian = system.match(/Debian[ /-]+(\d+)\b/i);
+  const fedora = system.match(/Fedora[ /-]+(\d+)\b/i);
+  if (ubuntu) return packages.filter(p => p.id === "ubuntu-" + ubuntu[1] + ubuntu[2]);
+  if (debian) return packages.filter(p => p.id === "debian-" + debian[1]);
+  if (fedora) return packages.filter(p => p.manager === "dnf" && p.name === "Fedora " + fedora[1]);
+  if (/\bArch[ -]?Linux\b/i.test(system)) return packages.filter(p => p.id === "arch");
+  return [];
 }
 
 

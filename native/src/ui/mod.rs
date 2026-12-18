@@ -73,6 +73,10 @@ enum Page {
     Settings,
 }
 impl Page {
+    fn can_copy_transcript(self) -> bool {
+        self == Self::History
+    }
+
     fn label(self) -> &'static str {
         match self {
             Self::Home => "Home",
@@ -841,4 +845,22 @@ pub fn run(profile: Profile, background: bool) {
             })
             .detach();
         });
+}
+
+#[cfg(test)]
+mod page_tests {
+    use super::Page;
+    #[test]
+    fn only_history_can_copy_saved_transcripts() {
+        assert!(Page::History.can_copy_transcript());
+        for page in [
+            Page::Home,
+            Page::Insights,
+            Page::Dictionary,
+            Page::Models,
+            Page::Settings,
+        ] {
+            assert!(!page.can_copy_transcript());
+        }
+    }
 }

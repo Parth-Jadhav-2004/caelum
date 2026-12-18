@@ -1,6 +1,6 @@
 # Install on Linux
 
-Choose a package for your x86-64 distribution or use the portable AppImage. On-device transcription requires AVX2 and enough available memory for the selected model.
+Choose a package for your x86-64 distribution or use the portable AppImage on an Ubuntu 24.04-compatible system with WebKitGTK 4.1 and PortAudio. On-device transcription requires AVX2 and enough available memory for the selected model.
 
 ## Choose a package
 

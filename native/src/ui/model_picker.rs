@@ -372,16 +372,18 @@ impl Workspace {
                         "Download"
                     },
                 )
-                .aria_label(format!("Download {}", m.label)),
+                .aria_label(format!(
+                    "Download {} · {}",
+                    m.label,
+                    bytes(m.download_bytes)
+                )),
             );
         }
         if loading || in_use {
             let status = if loading {
                 "Loading…"
-            } else if self.engine.local.loaded().is_some_and(|s| s.id == *id) {
-                "In use"
             } else {
-                "Selected"
+                "Switch models to delete"
             };
             controls = controls.child(note(status, p).px(px(8.)));
         } else {
@@ -489,9 +491,16 @@ impl Workspace {
             languages(m)
         };
         copy = copy.child(note(format!("{language} / {size}"), p));
-        if !self.progress.complete || needs_check || installed && !in_use {
-            copy = copy.child(note(status, p));
-        }
+        let state = if installed && self.progress.complete && chosen {
+            "Installed · Active"
+        } else if installed && self.progress.complete && in_use {
+            "Installed · Fallback"
+        } else if installed && self.progress.complete && self.cfg.stt.local_model == *id {
+            "Installed · Saved for Offline"
+        } else {
+            status
+        };
+        copy = copy.child(note(state, p));
         let info = hstack()
             .focus_target()
             .gap(px(8.))

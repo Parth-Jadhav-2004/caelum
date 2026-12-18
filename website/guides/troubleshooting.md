@@ -16,7 +16,7 @@ Check Home for the transcript before you start another recording. Click in the d
 
 ## An offline model will not load
 
-Check the model's download status in Settings. Confirm that your processor supports AVX2 and that you have enough disk space and free memory. Try a smaller model if memory is limited.
+Check the model's download status in the offline model list. Confirm that your processor supports AVX2 and that you have enough disk space and free memory. Try a smaller model if memory is limited.
 
 ## Online transcription fails
 

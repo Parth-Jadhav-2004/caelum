@@ -4,7 +4,7 @@ Caelum is a free, open-source dictation app for Windows and Linux. Use a keyboar
 
 ## Choose how to work
 
-Download a local model to dictate offline, or connect a speech provider with your own key. You can change the engine in Settings. The [user guide](start.md) walks you through your first recording.
+Download a local model to dictate offline, or connect a speech provider with your own key. The [user guide](start.md) walks you through your first recording.
 
 ## Get involved
 

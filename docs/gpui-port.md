@@ -77,7 +77,7 @@ The isolated profile holds settings, setup and separate credentials under `confi
 
 Isolated profiles ignore system credentials and provider environment variables. Normal profiles honor stored credentials and deletion markers first. Without a stored record, the process environment can supply a provider key. On Linux the app also reads literal assignments from the private Caelum `environment` file, including `export NAME="value"`. It never executes the file or expands shell expressions.
 
-The base download excludes speech weights and the optional NVIDIA runtime. To try offline dictation, use the model picker or `models download parakeet-110m` and `models verify parakeet-110m` on the **same** profile. For a synthetic run add `--input-wav /absolute/path/to/clip.wav` to the launch command with a mono 16 kHz PCM16 file. This replaces the microphone and disables automatic text insertion. Select local speech and disable online fallback for offline testing. The `hud-demo --seconds 2` command shows synthetic levels for two seconds without a capture. The recording pill has **only the 13 level bars**, no symbols or labels, including in high contrast.
+The base download excludes speech weights and the optional NVIDIA runtime. To try offline dictation, use the model picker or `models download parakeet-v3` and `models verify parakeet-v3` on the **same** profile. For a synthetic run add `--input-wav /absolute/path/to/clip.wav` to the launch command with a mono 16 kHz PCM16 file. This replaces the microphone and disables automatic text insertion. Select local speech and disable online fallback for offline testing. The `hud-demo --seconds 2` command shows synthetic levels for two seconds without a capture. The recording pill has **only the 13 level bars**, no symbols or labels, including in high contrast.
 
 ### Desktop and automation commands
 
@@ -109,7 +109,7 @@ For paired replay only, prepare a separate reference checkout at commit 821e74f 
 ```sh
 /path/to/reference/.venv/bin/python scripts/compare-native-accuracy.py /path/to/fixtures/manifest.json \
   --reference-source /path/to/reference --native /path/to/caelum \
-  --profile /path/to/isolated-profile --model parakeet-110m \
+  --profile /path/to/isolated-profile --model parakeet-v3 \
   --threads 4 --output /path/to/new-report.json
 ```
 
@@ -121,7 +121,7 @@ Run [the Linux smoke test](../scripts/smoke-native-linux.sh) from the repository
 
 ```sh
 bash scripts/smoke-native-linux.sh /usr/bin/caelum \
-  /tmp/test-models/parakeet-110m /tmp/samples/one.wav /tmp/samples/one.txt \
+  /tmp/test-models/parakeet-v3 /tmp/samples/one.wav /tmp/samples/one.txt \
   /tmp/caelum-smoke /usr/share/applications/io.caelum.Dictation.desktop
 ```
 

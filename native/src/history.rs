@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn upgrade_preserves_release_settings_and_history() -> Result<()> {
-        for release in ["v0.3.9", "v0.4.0"] {
+        for release in ["v0.3.9", "v0.4.0", "v0.5.8"] {
             let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../tests/fixtures/upgrades")
                 .join(release);

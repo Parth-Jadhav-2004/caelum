@@ -84,3 +84,12 @@ version and verify the running build after each restart. Cancel and retry
 authorization or Windows Setup. Return to Stable with an RC staged and verify
 the RC can no longer be installed. Exercise promotion from both the accepted RC
 and a different RC, and confirm settings, history and the launch-check preference.
+
+## Upgrade from signed v0.5.8 and roll back
+
+Use disposable Windows and Linux desktops with empty homes and synthetic data. Record the OS, session, RC tag, source SHA, run, attempt, package name, SHA-256 and trust path for each result. Mark each check passed, unsupported, failed or untested. The v0.5.8 fixture tests settings and SQLite compatibility only.
+
+1. Verify the published stable package against signed metadata. Install it, set a custom shortcut and theme, save synthetic history, provision a model and record its receipt. Record only whether a disposable key is available. Snapshot the machine.
+2. Test the exact published Testing RC with the updater. Scope any rehearsal trust to the disposable machine. Verify a modified copy is rejected before installation. On Windows confirm the existing Caelum registration upgrades in place. On Linux record the supported package manager and package.
+3. Restart, verify the shortcut, settings, history, receipt, offline dictation and key availability. Check uninstall and retained data separately on a clone.
+4. Restore the snapshot, launch stable and repeat the data checks. Record failures and limitations with the RC evidence. Never downgrade a live profile in place.

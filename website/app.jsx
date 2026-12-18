@@ -7,7 +7,7 @@ import {
   Plus,
   ChevronDown,
 } from "lucide-react";
-import Installer from "./Download";
+import Installer, { stableVersion, nativeDesktop } from "./Download";
 import Scene from "./Scene";
 import Demo from "./Demo";
 
@@ -32,9 +32,9 @@ const groups = [
       "Download once and dictate offline. Your audio stays on your computer.",
     items: [
       ["Parakeet v3", "25 languages"],
-      ["Parakeet 110M", "English"],
+      ...(!nativeDesktop ? [["Parakeet 110M", "English"]] : []),
       ["Cohere Transcribe 2 Nano", "14 languages"],
-      ["Whisper Turbo", "99 languages"],
+      ...(!nativeDesktop ? [["Whisper Turbo", "99 languages"]] : []),
     ],
   },
 ];
@@ -124,15 +124,15 @@ const questions = [
   ],
   [
     "Can I dictate offline?",
-    "Yes. Download a speech model in Settings, select local dictation and leave online fallback off. You can then disconnect from the internet and dictate with that model.",
+    "Yes. Download a speech model in " + (nativeDesktop ? "Models" : "Settings") + ", select local dictation and leave online fallback off. You can then disconnect from the internet and dictate with that model.",
   ],
   [
     "Which model should I choose?",
-    "Parakeet v3 supports English and 24 other European languages. For English on a computer with less memory, try Parakeet 110M. Whisper Turbo covers 99 languages but needs a larger download.",
+    nativeDesktop ? "Parakeet v3 covers 25 languages. Check Models for other language options." : "Parakeet v3 supports English and 24 other European languages. For English on a computer with less memory, try Parakeet 110M. Whisper Turbo covers 99 languages but needs a larger download.",
   ],
   [
     "Do I need an API key?",
-    "Caelum is free and open source. Local dictation needs no account or API key. For online dictation, add your provider\u2019s key in Settings. Your provider\u2019s usage limits and fees apply.",
+    "Caelum is free and open source. Local dictation needs no account or API key. For online dictation, add your provider\u2019s key in " + (nativeDesktop ? "Models" : "Settings") + ". Your provider\u2019s usage limits and fees apply.",
   ],
   [
     "Which shortcuts can I use?",
@@ -225,7 +225,7 @@ export default function App() {
               Free, open source, and yours to run offline.
             </p>
             <div className="actions">
-              <Installer>Download Caelum</Installer>
+              <Installer>Download Caelum{stableVersion && " " + stableVersion}</Installer>
               <Primitive.a className="btn secondary" href="#demo">
                 <CirclePlay size={20} />
                 Watch demo

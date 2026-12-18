@@ -1,3 +1,4 @@
+import { stableVersion, nativeDesktop } from "../../Download";
 import Head from "next/head";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -18,19 +19,28 @@ export async function getStaticProps({ params }) {
   const slug = (params.slug || []).join("/");
   const entry = pages.find(([, id]) => id === slug);
   if (!entry) return { notFound: true };
-  const [label, , file] = entry;
+  const [label, , guide] = entry;
+  let file = guide;
+  if (nativeDesktop && slug === "") file = "website/guides/start-native.md";
+  if (!nativeDesktop && slug === "privacy") file = "website/guides/privacy-0.5.8.md";
   // These files are read only while generating static pages.
-  const source = await readFile(
+  let source = await readFile(
     /* turbopackIgnore: true */ path.resolve("..", file),
     "utf8",
   );
+  if (slug === "changelog") {
+    const start = source.split("\n").findIndex(line => line.trim() === "## " + stableVersion);
+    source = start < 0
+      ? "# Changelog\n\nRelease notes are unavailable for this version."
+      : "# Changelog\n\n" + source.split("\n").slice(start).join("\n");
+  }
   const md = new MarkdownIt({ html: false });
   md.renderer.rules.link_open = (tokens, idx, options, env, renderer) => {
     const token = tokens[idx];
     let href = token.attrGet("href");
     if (!/^(?:[a-z]+:|#|\/)/i.test(href)) {
       const [relative, fragment] = href.split("#");
-      const destination = path.posix.join(path.posix.dirname(file), relative);
+      const destination = path.posix.join(path.posix.dirname(guide), relative);
       const page = pages.find(([, , name]) => name === destination);
       const asset = path.posix.basename(destination);
       if (page) href = docUrl(page[1]);
@@ -120,6 +130,7 @@ export default function Documentation({ slug, label, html }) {
               </select>
             </label>
           </div>
+          {stableVersion && <p>Stable release · Caelum {stableVersion}</p>}
           <article dangerouslySetInnerHTML={{ __html: html }} />
           <div className="docPager">
             {previous && (

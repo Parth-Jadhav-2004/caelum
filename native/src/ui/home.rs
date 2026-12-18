@@ -14,7 +14,7 @@ struct TranscriptRow {
     history_top: Option<Pixels>,
     time: Div,
     text: Div,
-    buttons: [Stateful<Div>; 3],
+    buttons: [Option<Stateful<Div>>; 3],
     background: Hsla,
     ring: Hsla,
     keyboard_cues: bool,
@@ -42,14 +42,23 @@ impl RenderOnce for TranscriptRow {
             .flex_shrink_0()
             .opacity(if visible { 1. } else { 0. })
             .group_hover("entry", |s| s.opacity(1.))
-            .children(self.buttons.into_iter().zip(&handles).map(|(btn, handle)| {
-                btn.track_focus(handle)
-                    .keyboard_focus(self.keyboard_cues, move |s| {
-                        s.bg(bg).shadow(vec![
-                            BoxShadow::new(px(0.), px(0.), ring.opacity(0.5)).spread_radius(px(3.)),
-                        ])
-                    })
-            }));
+            .children(
+                self.buttons
+                    .into_iter()
+                    .zip(&handles)
+                    .filter_map(|(btn, handle)| {
+                        let btn = btn?;
+                        Some(
+                            btn.track_focus(handle)
+                                .keyboard_focus(self.keyboard_cues, move |s| {
+                                    s.bg(bg).shadow(vec![
+                                        BoxShadow::new(px(0.), px(0.), ring.opacity(0.5))
+                                            .spread_radius(px(3.)),
+                                    ])
+                                }),
+                        )
+                    }),
+            );
         let row = hstack().items_start().gap(px(16.));
         if render_text {
             row.child(self.time).child(self.text).child(actions)
@@ -718,35 +727,39 @@ impl Workspace {
             ring: p.ring,
             keyboard_cues: p.keyboard_cues,
             buttons: [
-                icon_button(
-                    p,
-                    cx,
-                    format!("view-{id}"),
-                    "Show dictation details",
-                    if open {
-                        Icon::ChevronDown
-                    } else {
-                        Icon::ChevronRight
-                    },
-                    Cmd::View(id.clone()),
-                )
-                .aria_expanded(open),
-                icon_button(
-                    p,
-                    cx,
-                    format!("copy-{id}"),
-                    if copied { "Copied" } else { "Copy transcript" },
-                    if copied { Icon::Check } else { Icon::Copy },
-                    Cmd::CopyTranscript(id.clone()),
+                Some(
+                    icon_button(
+                        p,
+                        cx,
+                        format!("view-{id}"),
+                        "Show dictation details",
+                        if open {
+                            Icon::ChevronDown
+                        } else {
+                            Icon::ChevronRight
+                        },
+                        Cmd::View(id.clone()),
+                    )
+                    .aria_expanded(open),
                 ),
-                icon_button(
+                self.page.can_copy_transcript().then(|| {
+                    icon_button(
+                        p,
+                        cx,
+                        format!("copy-{id}"),
+                        if copied { "Copied" } else { "Copy transcript" },
+                        if copied { Icon::Check } else { Icon::Copy },
+                        Cmd::CopyTranscript(id.clone()),
+                    )
+                }),
+                Some(icon_button(
                     p,
                     cx,
                     format!("delete-{id}"),
                     "Delete dictation",
                     Icon::Trash,
                     delete_cmd(Some(id.clone())),
-                ),
+                )),
             ],
         };
         vstack()
