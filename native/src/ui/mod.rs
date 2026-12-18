@@ -72,20 +72,6 @@ enum Page {
     Models,
     Settings,
 }
-#[test]
-fn only_history_can_copy_saved_transcripts() {
-    assert!(Page::History.can_copy_transcript());
-    for page in [
-        Page::Home,
-        Page::Insights,
-        Page::Dictionary,
-        Page::Models,
-        Page::Settings,
-    ] {
-        assert!(!page.can_copy_transcript());
-    }
-}
-
 impl Page {
     fn can_copy_transcript(self) -> bool {
         self == Self::History
@@ -334,7 +320,7 @@ impl Workspace {
             kind: Kind::Dictation,
             level: Level::default(),
             pill: None,
-            shortcut: Err("Checking the shortcut…".into()),
+            shortcut: Err("Checking the shortcutâ€¦".into()),
             shortcut_label: None,
             testing: false,
             busy: None,
@@ -636,7 +622,7 @@ impl Workspace {
                 self.checked("microphone");
                 self.shell.mic_passed = true;
                 if !self.shell.mic {
-                    self.info("We hear you ✓");
+                    self.info("We hear you âœ“");
                 }
             }
             Event::PracticeResult(text) => {
@@ -657,11 +643,11 @@ impl Workspace {
                 self.storage_error = storage_error;
                 #[cfg(target_os = "linux")]
                 self.host.outcome(if entry.copied == 1 {
-                    "Text wasn’t inserted. You can view the transcript on Home."
+                    "Text wasnâ€™t inserted. You can view the transcript on Home."
                 } else if fallback && entry.engine == "online" {
-                    "Done · used Online"
+                    "Done Â· used Online"
                 } else if fallback {
-                    "Done · used this computer"
+                    "Done Â· used this computer"
                 } else {
                     "Dictation inserted."
                 });
@@ -859,4 +845,22 @@ pub fn run(profile: Profile, background: bool) {
             })
             .detach();
         });
+}
+
+#[cfg(test)]
+mod page_tests {
+    use super::Page;
+    #[test]
+    fn only_history_can_copy_saved_transcripts() {
+        assert!(Page::History.can_copy_transcript());
+        for page in [
+            Page::Home,
+            Page::Insights,
+            Page::Dictionary,
+            Page::Models,
+            Page::Settings,
+        ] {
+            assert!(!page.can_copy_transcript());
+        }
+    }
 }
