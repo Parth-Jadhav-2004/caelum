@@ -117,7 +117,7 @@ impl Workspace {
             && !self.profile.isolated
             && updates::supported()
         {
-            self.check_pending(w, cx);
+            self.check_pending(release::Check::Settings, w, cx);
         }
         if keys_changed {
             self.key_info();
@@ -411,7 +411,7 @@ impl Workspace {
         });
         self.refresh(w, cx);
         if self.progress.complete && !self.profile.isolated && updates::supported() {
-            self.check_pending(w, cx);
+            self.check_pending(release::Check::Settings, w, cx);
         }
         Ok(())
     }

@@ -16,6 +16,23 @@ const INSTALL: &str = if cfg!(windows) {
     "Update & restart"
 };
 
+pub(super) enum Check {
+    Startup,
+    Settings,
+    PendingOnly,
+}
+
+impl Check {
+    fn policy(self, check_updates: bool, auto_install: bool) -> (bool, bool) {
+        let online = check_updates || auto_install;
+        match self {
+            Self::Startup => (online, auto_install),
+            Self::Settings => (online, false),
+            Self::PendingOnly => (false, false),
+        }
+    }
+}
+
 enum ResultState {
     Checked(Box<Option<updates::Update>>, bool),
     Installed(Arc<()>),
@@ -119,17 +136,14 @@ impl Workspace {
         }
     }
 
-    pub(super) fn check_pending(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.check_on_startup(
-            self.cfg.desktop.check_updates || self.cfg.desktop.auto_install,
-            w,
-            cx,
-        );
-    }
-    fn check_on_startup(&mut self, automatic: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn check_pending(&mut self, check: Check, w: &mut Window, cx: &mut Context<Self>) {
         if !updates::supported() || self.profile.isolated {
             return;
         }
+        let (online, install_on_startup) = check.policy(
+            self.cfg.desktop.check_updates,
+            self.cfg.desktop.auto_install,
+        );
         let profile = self.profile.clone();
         let channel = self.cfg.desktop.update_channel.clone();
         self.update_request += 1;
@@ -137,7 +151,7 @@ impl Workspace {
         background(
             w,
             cx,
-            move || discover(&profile, &channel, automatic),
+            move || discover(&profile, &channel, online),
             move |v, result, w, cx| {
                 if request != v.update_request {
                     return;
@@ -145,7 +159,7 @@ impl Workspace {
                 match result {
                     Ok((update, pending)) => {
                         v.receive_update(update, pending);
-                        if automatic
+                        if install_on_startup
                             && v.cfg.desktop.auto_install
                             && v.progress.complete
                             && v.phase == Phase::Idle
@@ -262,7 +276,7 @@ impl Workspace {
                         }
                         v.error(error.to_string());
                         if v.profile.data.join("updates/pending").exists() {
-                            v.check_on_startup(false, w, cx);
+                            v.check_pending(Check::PendingOnly, w, cx);
                         }
                     }
                 }
@@ -288,4 +302,25 @@ fn discover(
         },
         false,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Check;
+
+    #[test]
+    fn only_startup_can_auto_install() {
+        for check_updates in [false, true] {
+            assert_eq!(Check::Startup.policy(check_updates, true), (true, true));
+            assert_eq!(Check::Settings.policy(check_updates, true), (true, false));
+            assert_eq!(
+                Check::PendingOnly.policy(check_updates, true),
+                (false, false)
+            );
+            assert_eq!(
+                Check::Startup.policy(check_updates, false),
+                (check_updates, false)
+            );
+        }
+    }
 }

@@ -453,7 +453,7 @@ impl Workspace {
         })
         .detach();
         if view.progress.complete && !view.profile.isolated && updates::supported() {
-            view.check_pending(window, cx);
+            view.check_pending(release::Check::Startup, window, cx);
         }
         if view.invalid.is_some() || !view.progress.complete {
             view.show(window, cx);
