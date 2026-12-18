@@ -16,6 +16,10 @@ function readRelease() {
   }
 }
 const release = readRelease();
+export const stableVersion = release?.version;
+const [major, minor, patch] = (stableVersion || "0.0.0").split(".").map(Number);
+// The native desktop cutover is scheduled for 0.5.9.
+export const nativeDesktop = major > 0 || minor > 5 || (minor === 5 && patch >= 9);
 function CopyLine({ label, value }) {
   const [state, set] = useState("");
   async function copy() {

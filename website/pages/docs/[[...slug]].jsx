@@ -1,3 +1,4 @@
+import { stableVersion, nativeDesktop } from "../../Download";
 import Head from "next/head";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -18,7 +19,8 @@ export async function getStaticProps({ params }) {
   const slug = (params.slug || []).join("/");
   const entry = pages.find(([, id]) => id === slug);
   if (!entry) return { notFound: true };
-  const [label, , file] = entry;
+  const [label, , guide] = entry;
+  const file = nativeDesktop && slug === "" ? "website/guides/start-native.md" : guide;
   // These files are read only while generating static pages.
   const source = await readFile(
     /* turbopackIgnore: true */ path.resolve("..", file),
@@ -120,6 +122,7 @@ export default function Documentation({ slug, label, html }) {
               </select>
             </label>
           </div>
+          {stableVersion && <p>Stable release ? Caelum {stableVersion}</p>}
           <article dangerouslySetInnerHTML={{ __html: html }} />
           <div className="docPager">
             {previous && (
