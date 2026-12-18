@@ -192,7 +192,7 @@ impl Workspace {
         let description = if local {
             "Download a model once. No API key needed."
         } else {
-            "Use your provider key, or choose On this computer to dictate offline."
+            "Online uploads speech to your provider and requires an API key."
         };
         let row = if self.shell.width < 640. {
             vstack()
@@ -239,7 +239,7 @@ impl Workspace {
         vstack().gap(px(24.)).child(hstack().flex_wrap().justify_between().gap(px(12.))
             .child(text("Use your dictation shortcut in the field where you want to write.",14.,p.quiet)).child(note(description,p)))
             .child(row).when(local,|d|d.child(vstack().gap(px(8.)).child(title("Choose a speech model",p))
-                .child(note("Audio stays on this computer. Choose a model to download; no API key needed.",p)))
+                .child(note("Model files stay on this computer. Leave online fallback off to keep speech local. Resume interrupted downloads here or choose a compatible model.",p)))
                 .child(self.models(cx)))
     }
     fn service(&self, cx: &Context<Self>) -> Div {
@@ -363,7 +363,7 @@ impl Workspace {
         let retry = !self.phase.busy() && !self.shell.mic_passed;
         vstack()
             .gap(px(24.))
-            .child(text("Say a few words.", 14., p.ink))
+            .child(text("Say a few words. If the meter stays still, allow microphone access in system settings, reconnect your mic and choose Change mic.", 14., p.ink))
             .child(self.mic_meter())
             .child(
                 vstack()
@@ -443,7 +443,10 @@ impl Workspace {
     }
     fn setup_practice(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
-        let mut form = vstack().gap(px(24.));
+        let mut form = vstack().gap(px(24.)).child(note(
+            "Practice here first. If your first dictation does not appear, check Home and try a plain text editor with the caret focused.",
+            p,
+        ));
         if self.cfg.stt.engine == "local" {
             form = form.child(note("Your practice recording stays on this computer.", p));
         } else if !self.online_consent {

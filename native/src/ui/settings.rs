@@ -222,7 +222,7 @@ impl Workspace {
             .child(title("Online models", p))
             .child(cards)
             .child(note(
-                "Speech and custom vocabulary are sent to your provider.",
+                "Online requires an API key and sends speech and custom vocabulary to your provider.",
                 p,
             ));
         let right = vstack()
@@ -230,6 +230,7 @@ impl Workspace {
             .when(split, |d| d.flex_1())
             .gap(px(16.))
             .child(title("Offline models", p))
+            .child(note("Download once. Files stay on this computer. No provider key is needed for offline speech. Leave online fallback off to keep audio local.", p))
             .child(self.models(cx));
         let groups = if split {
             hstack().items_start()
