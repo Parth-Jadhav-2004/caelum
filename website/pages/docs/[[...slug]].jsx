@@ -130,7 +130,7 @@ export default function Documentation({ slug, label, html }) {
               </select>
             </label>
           </div>
-          {stableVersion && <p>Stable release ? Caelum {stableVersion}</p>}
+          {stableVersion && <p>Stable release · Caelum {stableVersion}</p>}
           <article dangerouslySetInnerHTML={{ __html: html }} />
           <div className="docPager">
             {previous && (

@@ -29,14 +29,40 @@ Use `--ref main` for a candidate on `main`. The publisher checks the run, attemp
 
 ## Promote the accepted bytes to Stable
 
-Complete [desktop acceptance](acceptance.md) on the selected RC and record the results with its commit, run and attempt. For production, attach the acceptance record as the workflow's **qualification** JSON input. Use string fields `tag` (e.g. `v0.5.9-rc.1`), `sha`, `run_id`, `run_attempt` and a `packages` object mapping every package filename to its SHA-256 from candidate.json (exclude build-info files). Include nonempty `windows`, `linux` and `limitations` strings describing actual sessions, results, evidence links and remaining gaps. Use ?none? only for no known limitations. The production environment reviewer must compare the dispatch inputs with the acceptance log and reject incomplete or failed qualification. The automated check binds the record to the artifacts but cannot validate human observations. Keep subsequent releases small. A change to the candidate bytes requires a new RC.
+Complete [desktop acceptance](acceptance.md) on the selected RC. Save the results in `qualification.json` using the structure below. All values in this example are illustrative.
+
+```json
+{
+  "tag": "v0.5.9-rc.1",
+  "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "run_id": "123456789",
+  "run_attempt": "2",
+  "packages": {
+    "caelum-0.5.9-1-x86_64.pkg.tar.zst": "1111111111111111111111111111111111111111111111111111111111111111",
+    "caelum-0.5.9-1.fedora43.x86_64.rpm": "2222222222222222222222222222222222222222222222222222222222222222",
+    "caelum-0.5.9-x64-setup.exe": "3333333333333333333333333333333333333333333333333333333333333333",
+    "caelum-0.5.9-x86_64.AppImage": "4444444444444444444444444444444444444444444444444444444444444444",
+    "caelum_0.5.9-1_debian-12_amd64.deb": "5555555555555555555555555555555555555555555555555555555555555555",
+    "caelum_0.5.9-1_ubuntu-24.04_amd64.deb": "6666666666666666666666666666666666666666666666666666666666666666",
+    "caelum_0.5.9-1_ubuntu-26.04_amd64.deb": "7777777777777777777777777777777777777777777777777777777777777777"
+  },
+  "windows": "Windows 11 x64 upgrade and rollback passed (acceptance log W1).",
+  "linux": "Ubuntu 24.04 Wayland upgrade and rollback passed (acceptance log L1).",
+  "limitations": "Legacy Windows console focus return remains unsupported."
+}
+```
+
+Use the published Testing tag and copy `sha`, `run_id` and `run_attempt` from the reviewed `candidate.json` as strings. For each entry in `files` except those starting with `build-info-`, map the exact filename to its `sha256` in `packages`. Record actual sessions, outcomes and evidence links in `windows` and `linux`. List remaining gaps in `limitations` or write `none` if there are no known limitations.
+
+The publisher verifies the candidate identity and package hashes. The production environment reviewer must compare the record with the acceptance log and reject incomplete or failed qualification. A change to the candidate bytes requires a new RC.
 
 Open a release PR from the repository's `dev` branch to `main`. The `promotion-route` check verifies that a published, numbered RC for this version points to the exact PR head and that the proposed merge has the same tree. If the PR was opened before Testing publication, rerun the failed job once the RC is public. Keep unrelated work off `dev` until promotion finishes.
 
 After desktop acceptance and all required checks pass, use **Create a merge commit**. Fetch `main` and compare `git rev-parse 'origin/main^{tree}'` with `git rev-parse "$CANDIDATE_SHA^{tree}"`; the trees must match even though the merge commit has a different SHA. Dispatch from `main` with the original candidate run and RC number. The publisher tags the candidate SHA, not the merge commit.
 
 ```sh
-gh workflow run publish.yml --ref main -f channel=production -f candidate_run_id="$RUN" -f rc_number="$RC" -f desktop_qualified=true
+gh workflow run publish.yml --ref main -f channel=production -f candidate_run_id="$RUN" -f rc_number="$RC" -f desktop_qualified=true \
+  -f qualification="$(cat qualification.json)"
 ```
 
 The release job downloads the candidate, reconstructs its RC manifest, verifies the Nightly signature and compares every public RC asset with the tested candidate. It then signs a stable manifest for the same package bytes with the production key. Only this job can mark the stable tag Latest. The stable updater reads signed metadata from Latest. The website workflow calls the Vercel deploy hook after publication. Vercel regenerates the verified download inventory during the build. See [website setup](../website/README.md).

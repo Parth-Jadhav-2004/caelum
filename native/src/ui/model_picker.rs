@@ -373,7 +373,7 @@ impl Workspace {
                     },
                 )
                 .aria_label(format!(
-                    "Download {} ? {}",
+                    "Download {} · {}",
                     m.label,
                     bytes(m.download_bytes)
                 )),
@@ -492,11 +492,11 @@ impl Workspace {
         };
         copy = copy.child(note(format!("{language} / {size}"), p));
         let state = if installed && self.progress.complete && chosen {
-            "Installed ? Active"
+            "Installed · Active"
         } else if installed && self.progress.complete && in_use {
-            "Installed ? Fallback"
+            "Installed · Fallback"
         } else if installed && self.progress.complete && self.cfg.stt.local_model == *id {
-            "Installed ? Saved for Offline"
+            "Installed · Saved for Offline"
         } else {
             status
         };

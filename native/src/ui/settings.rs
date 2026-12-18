@@ -161,11 +161,11 @@ impl Workspace {
                     self.key_status[0],
                     credentials::Storage::Missing | credentials::Storage::Unavailable
                 ) {
-                    format!("{provider} ? Add a key in Manage keys")
+                    format!("{provider} · Add a key in Manage keys")
                 } else if selected {
-                    format!("{provider} ? Active")
+                    format!("{provider} · Active")
                 } else if !online && id == configured {
-                    format!("{provider} ? Saved for Online")
+                    format!("{provider} · Saved for Online")
                 } else {
                     provider.to_owned()
                 };
