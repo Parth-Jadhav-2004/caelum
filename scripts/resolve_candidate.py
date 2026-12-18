@@ -38,8 +38,6 @@ def main():
     if ref not in allowed:
         raise ValueError("Run promotion from an allowed integration branch")
     branch = ref.removeprefix("refs/heads/")
-    if channel == "production" and api(f"repos/{repository}/issues/26")["state"] != "closed":
-        raise ValueError("Production is on hold pending the evidence in issue #26")
     workflow = api(f"repos/{repository}/actions/workflows/release.yml")
     run = api(f"repos/{repository}/actions/runs/{run_id}")
     identity = resolve(run, workflow["id"], repository)

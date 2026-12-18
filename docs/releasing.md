@@ -29,7 +29,7 @@ Use `--ref main` for a candidate on `main`. The publisher checks the run, attemp
 
 ## Promote the accepted bytes to Stable
 
-Complete [desktop acceptance](acceptance.md) on the selected RC and record the results with its commit, run and attempt. The [0.5.0 qualification issue](https://github.com/Parth-Jadhav-2004/caelum/issues/26) records the Linux desktop and signed-upgrade checklist. A change to the candidate bytes requires a new RC.
+Complete [desktop acceptance](acceptance.md) on the selected RC and record the results with its commit, run and attempt. For production, attach the acceptance record as the workflow's **qualification** JSON input. Use string fields `tag` (e.g. `v0.5.9-rc.1`), `sha`, `run_id`, `run_attempt` and a `packages` object mapping every package filename to its SHA-256 from candidate.json (exclude build-info files). Include nonempty `windows`, `linux` and `limitations` strings describing actual sessions, results, evidence links and remaining gaps. Use ?none? only for no known limitations. The production environment reviewer must compare the dispatch inputs with the acceptance log and reject incomplete or failed qualification. The automated check binds the record to the artifacts but cannot validate human observations. Keep subsequent releases small. A change to the candidate bytes requires a new RC.
 
 Open a release PR from the repository's `dev` branch to `main`. The `promotion-route` check verifies that a published, numbered RC for this version points to the exact PR head and that the proposed merge has the same tree. If the PR was opened before Testing publication, rerun the failed job once the RC is public. Keep unrelated work off `dev` until promotion finishes.
 

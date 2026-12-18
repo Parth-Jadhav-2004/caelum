@@ -365,7 +365,6 @@ def test_production_reuses_manual_dev_run_only_for_identical_merge_tree(tmp_path
     }.items():
         monkeypatch.setenv(name, value)
     responses = {
-        "issues/26": {"state": "closed"},
         "actions/workflows/release.yml": {"id": 42},
         "actions/runs/123": {
             "workflow_id": 42, "head_repository": {"full_name": "owner/caelum"},
@@ -387,20 +386,26 @@ def test_production_reuses_manual_dev_run_only_for_identical_merge_tree(tmp_path
         resolver.main()
 
 
-def test_production_cannot_override_open_qualification_hold(monkeypatch):
-    monkeypatch.setenv("RUN_ID", "123")
-    monkeypatch.setenv("CHANNEL", "production")
-    monkeypatch.setenv("GH_REPO", "owner/caelum")
-    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
-    monkeypatch.setenv("QUALIFIED", "true")
-
-    def issue_state(command):
-        assert command[-1] == "repos/owner/caelum/issues/26"
-        return b'{"state":"open"}'
-
-    monkeypatch.setattr(resolver.subprocess, "check_output", issue_state)
-    with pytest.raises(ValueError, match="issue #26"):
-        resolver.main()
+def test_qualification_matches_reviewed_packages_and_run():
+    manifest = {
+        "version": "0.5.9", "run_id": "123", "run_attempt": "2", "rc_number": "1",
+        "sha": "a" * 40, "files": {"setup.exe": {"sha256": "b" * 64}},
+    }
+    evidence = {
+        "tag": "v0.5.9-rc.1", "run_id": "123", "run_attempt": "2", "sha": "a" * 40,
+        "packages": {"setup.exe": "b" * 64}, "windows": "Win11 upgrade passed",
+        "linux": "Ubuntu 24.04 rollback passed", "limitations": "No ARM support",
+    }
+    preview.check_qualification(manifest, json.dumps(evidence))
+    for key in evidence:
+        with pytest.raises(ValueError):
+            preview.check_qualification(manifest, json.dumps({**evidence, key: ""}))
+    for change in ({"packages": {"setup.exe": "c" * 64}}, {"run_attempt": "1"},
+                   {"run_id": "321"}, {"sha": "c" * 40}, {"tag": "v0.5.9-rc.2"}):
+        with pytest.raises(ValueError):
+            preview.check_qualification(manifest, json.dumps({**evidence, **change}))
+    with pytest.raises(ValueError):
+        preview.check_qualification(manifest, "")
 
 
 def test_production_resolution_requires_manual_acceptance(monkeypatch):
