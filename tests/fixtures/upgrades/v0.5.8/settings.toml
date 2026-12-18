@@ -1,0 +1,56 @@
+# ~/.config/caelum/config.toml; credentials belong in environment variables.
+[app]
+backend = "auto" # auto, hyprland, or portable (GNOME/KDE/X11)
+# Omit hotkey for the desktop default: CTRL + SUPER on Windows/Hyprland,
+# SUPER + ALT + V on portal desktops. Uncomment to choose a fixed shortcut.
+hotkey = "SUPER + ALT + V"
+recording_mode = "hold" # "hold" or "toggle" (press once to start, again to stop)
+strategy = "single" # "chunked" is experimental; benchmark before enabling
+max_recording_seconds = 180
+minimum_recording_ms = 200
+retry_expiry_seconds = 60
+high_contrast = false
+# sounddevice index or device name; omit to use the system default
+# microphone = "USB Audio"
+silence_dbfs = -60.0 # conservative silence rejection, never an audio gate
+
+[stt]
+engine = "online"                # online | local
+local_model = ""                 # Catalog id, e.g. parakeet-v3
+local_device = "auto" # auto, gpu, or cpu
+local_idle_seconds = 300 # 0 keeps the model in memory
+local_threads = 0                # 0 = automatic (at most 4)
+fallback = "none"                # Opt-in only: none | online | local
+local_timeout_seconds = 300.0
+base_url = "https://api.groq.com/openai/v1"
+model = "whisper-large-v3-turbo"
+key_env = "GROQ_API_KEY"
+language = "" # auto detect, or "en", "hi", etc.
+vocabulary = ""
+timeout_seconds = 15.0
+chunk_seconds = 7.0
+overlap_seconds = 0.8
+concurrency = 2
+
+[cleanup]
+online_replacements = true # Apply saved rules on device after online dictation too
+replacements = {} # e.g. { "sea lum" = "Caelum" }
+# Online refinement runs automatically. Set model = "" for transcription only.
+base_url = "https://api.groq.com/openai/v1"
+key_env = "GROQ_API_KEY"
+model = "openai/gpt-oss-20b"
+reasoning_effort = "" # omit for custom providers unless supported
+timeout_seconds = 1.8
+
+[desktop]
+# Disable to dictate without saving new transcripts. Existing history is kept.
+history_enabled = true
+# Use the clipboard for a paste gesture when the original field needs formatted text.
+paste_formatted = true
+update_channel = "stable" # Choose "nightly" to include signed release candidates.
+check_updates = true # Official native packages check GitHub on app launch; never auto-download.
+theme = "dark" # system follows desktop appearance; light and dark override it.
+color_theme = "caelum" # t3-code, t3-chat, grove, ocean, ember, iris, or caelum.
+sidebar_visible = true
+retention_days = 30
+stt_usd_per_hour = 0.0 # 0 means unknown; configure your own rate for new-session estimates
