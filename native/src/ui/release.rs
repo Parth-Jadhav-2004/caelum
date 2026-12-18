@@ -112,8 +112,9 @@ impl Workspace {
     }
 
     fn unverified_package(&mut self) {
-        if self.profile.data.join("updates/pending").exists() {
-            self.receive_update(None, true);
+        let pending = self.profile.data.join("updates/pending").exists();
+        self.receive_update(None, pending);
+        if pending {
             self.error("The queued installer could not be verified. Discard it in Settings.");
         }
     }
@@ -178,6 +179,7 @@ impl Workspace {
             self.ask(title, body, Cmd::Update(Action::Install(version)), w, cx);
             return Ok(());
         }
+        let checking = matches!(&action, Action::Check);
         let profile = self.profile.clone();
         let channel = self.cfg.desktop.update_channel.clone();
         let control = self.control.clone();
@@ -239,6 +241,9 @@ impl Workspace {
                         v.control.send(CaptureAction::Quit);
                     }
                     Err(error) => {
+                        if checking {
+                            v.receive_update(None, v.profile.data.join("updates/pending").exists());
+                        }
                         v.error(error.to_string());
                         if v.profile.data.join("updates/pending").exists() {
                             v.check_on_startup(false, w, cx);
