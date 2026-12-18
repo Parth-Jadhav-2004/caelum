@@ -54,6 +54,7 @@ mod fields;
 mod insights;
 mod model_menu;
 mod model_picker;
+mod model_preview;
 mod models_view;
 mod scroll;
 use scroll::{FocusTarget, FocusViewport};
@@ -82,7 +83,7 @@ impl Page {
             Self::Home => "Home",
             Self::Insights => "Insights",
             Self::History => "History",
-            Self::Dictionary => "Dictionary",
+            Self::Dictionary => "Vocabulary",
             Self::Models => "Models",
             Self::Settings => "Settings",
         }
@@ -100,9 +101,8 @@ impl Page {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tab {
-    General,
-    Dictionary,
-    Privacy,
+    Shortcuts,
+    Application,
     Appearance,
     Advanced,
     Updates,
@@ -110,9 +110,8 @@ enum Tab {
 impl Tab {
     fn label(self) -> &'static str {
         match self {
-            Self::General => "General",
-            Self::Dictionary => "Dictionary",
-            Self::Privacy => "Privacy & data",
+            Self::Shortcuts => "Shortcuts",
+            Self::Application => "Application",
             Self::Appearance => "Appearance",
             Self::Advanced => "Advanced",
             Self::Updates => "System",
@@ -160,6 +159,7 @@ enum Cmd {
     DropWord(usize),
     Menu(controls::Menu),
     ListenShortcut,
+    ListenAlternate,
     OpenMic,
     CloseMic,
     Model(&'static str, String),
@@ -189,6 +189,8 @@ struct Library {
     queue: VecDeque<String>,
     active: Option<Transfer>,
     menu: Option<model_menu::Menu>,
+    previews: HashMap<String, model_menu::Trigger>,
+    preview: Option<String>,
     selected: Option<String>,
     pending: Option<String>,
     activate_local: bool,
@@ -204,6 +206,8 @@ struct Workspace {
     shell: Shell,
     focus: FocusHandle,
     heading_focus: FocusHandle,
+    theme_focus: [FocusHandle; 3],
+    settings_focus: FocusHandle,
     skip_focus: FocusHandle,
     detail_focus: FocusHandle,
     history_menu_focus: FocusHandle,
@@ -243,7 +247,7 @@ struct Workspace {
     expanded: Option<&'static str>,
     devices: Vec<audio::InputDevice>,
     dirty: bool,
-    online_consent: bool,
+    provider_checked: bool,
     fields: HashMap<&'static str, Entity<InputState>>,
     areas: HashMap<&'static str, Entity<TextareaState>>,
     key_status: [credentials::Storage; 2],
@@ -292,6 +296,8 @@ impl Workspace {
             wizard: setup_flow::Wizard::resume(&progress),
             shell: Shell::default(),
             focus: cx.focus_handle(),
+            theme_focus: std::array::from_fn(|_| cx.focus_handle()),
+            settings_focus: cx.focus_handle(),
             heading_focus: cx.focus_handle(),
             skip_focus: cx.focus_handle().tab_stop(true),
             detail_focus: cx.focus_handle(),
@@ -313,7 +319,7 @@ impl Workspace {
             tray: false,
             hidden: background,
             page: Page::Home,
-            tab: Tab::General,
+            tab: Tab::Appearance,
             cfg: cfg.clone(),
             draft: cfg,
             phase: Phase::Idle,
@@ -332,7 +338,7 @@ impl Workspace {
             expanded: None,
             devices: Vec::new(),
             dirty: false,
-            online_consent: false,
+            provider_checked: false,
             fields: HashMap::new(),
             areas: HashMap::new(),
             key_status: Default::default(),
@@ -356,6 +362,7 @@ impl Workspace {
             .iter()
             .map(|m| (m.id.clone(), model_picker::Radio::new(cx)))
             .collect();
+        view.init_previews(window, cx);
         view.make_fields(window, cx);
         let weak = cx.weak_entity();
         let id = window.window_handle().window_id();
@@ -645,7 +652,7 @@ impl Workspace {
                 self.host.outcome(if entry.copied == 1 {
                     "Text wasn’t inserted. You can view the transcript on Home."
                 } else if fallback && entry.engine == "online" {
-                    "Done · used Online"
+                    "Done · used Cloud"
                 } else if fallback {
                     "Done · used this computer"
                 } else {
@@ -794,7 +801,16 @@ pub fn run(profile: Profile, background: bool) {
             gpui_component::init(cx);
             #[cfg(not(target_os = "linux"))]
             let _ = cx.text_system().add_fonts(vec![Cow::Borrowed(INTER)]);
-            let bounds = Bounds::centered(None, size(px(1100.), px(780.)), cx);
+            let initial = size(px(960.), px(720.));
+            let bounds = cx.primary_display().map_or_else(
+                || Bounds::centered(None, initial, cx),
+                |display| {
+                    let area = display.visible_bounds();
+                    let width = initial.width.min(area.size.width);
+                    let height = initial.height.min(area.size.height);
+                    Bounds::centered_at(area.center(), size(width, height))
+                },
+            );
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(480.), px(480.))),
@@ -850,6 +866,12 @@ pub fn run(profile: Profile, background: bool) {
 #[cfg(test)]
 mod page_tests {
     use super::Page;
+
+    #[test]
+    fn editor_uses_vocabulary() {
+        assert_eq!(Page::Dictionary.label(), "Vocabulary");
+    }
+
     #[test]
     fn only_history_can_copy_saved_transcripts() {
         assert!(Page::History.can_copy_transcript());

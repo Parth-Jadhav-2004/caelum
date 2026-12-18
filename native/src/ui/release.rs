@@ -120,7 +120,11 @@ impl Workspace {
     }
 
     pub(super) fn check_pending(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.check_on_startup(self.cfg.desktop.check_updates, w, cx);
+        self.check_on_startup(
+            self.cfg.desktop.check_updates || self.cfg.desktop.auto_install,
+            w,
+            cx,
+        );
     }
     fn check_on_startup(&mut self, automatic: bool, w: &mut Window, cx: &mut Context<Self>) {
         if !updates::supported() || self.profile.isolated {
@@ -134,12 +138,24 @@ impl Workspace {
             w,
             cx,
             move || discover(&profile, &channel, automatic),
-            move |v, result, _, _| {
+            move |v, result, w, cx| {
                 if request != v.update_request {
                     return;
                 }
                 match result {
-                    Ok((update, pending)) => v.receive_update(update, pending),
+                    Ok((update, pending)) => {
+                        v.receive_update(update, pending);
+                        if automatic
+                            && v.cfg.desktop.auto_install
+                            && v.progress.complete
+                            && v.phase == Phase::Idle
+                            && v.busy.is_none()
+                            && !v.dirty
+                            && let Some(update) = &v.update
+                        {
+                            v.dispatch(Cmd::Update(Action::Install(update.version.clone())), w, cx);
+                        }
+                    }
                     Err(_) => v.unverified_package(),
                 }
             },

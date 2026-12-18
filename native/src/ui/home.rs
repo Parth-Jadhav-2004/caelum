@@ -413,7 +413,7 @@ impl Workspace {
             "engine",
             "Transcription engine",
             &self.draft.stt.engine,
-            &[("online", "Online"), ("local", "Offline")],
+            &[("online", "Cloud"), ("local", "Local")],
             cx,
         ));
         let mut card = panel(p).gap(px(24.)).child(header);
@@ -662,9 +662,9 @@ impl Workspace {
     fn details(&self, entry: &Entry) -> Div {
         let p = self.p;
         let mut model = if entry.engine == "local" {
-            "On this computer"
+            "Local"
         } else {
-            "Online"
+            "Cloud"
         }
         .to_owned();
         if !entry.stt_model.is_empty() {
@@ -674,9 +674,9 @@ impl Workspace {
         let status = if entry.copied == 1 {
             "Not inserted"
         } else if entry.engine == "local" {
-            "Offline cleanup"
+            "Local cleanup"
         } else if entry.refined == 0 {
-            "Unrefined · Online refinement was skipped or unavailable."
+            "Unrefined · Cloud refinement was skipped or unavailable."
         } else {
             "Cleaned up"
         };

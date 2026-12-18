@@ -2,7 +2,7 @@ use super::*;
 
 fn hint(engine: &str, id: &str) -> String {
     if engine == "online" {
-        return "Online speech sends your vocabulary to the transcription provider as a prompt."
+        return "Cloud speech sends your vocabulary to the transcription provider as a prompt."
             .into();
     }
     if id.is_empty() {

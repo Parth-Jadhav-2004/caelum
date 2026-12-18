@@ -193,11 +193,12 @@ impl Chord {
             .iter()
             .all(|group| group.iter().copied().any(down))
     }
-    fn register(&self, window: HWND) -> Result<()> {
+    fn register(&self, window: HWND, id: i32) -> Result<()> {
         if let Some(key) = self.key {
             ensure!(
-                unsafe { RegisterHotKey(window, 1, self.modifiers | MOD_NOREPEAT, u32::from(key)) }
-                    != 0,
+                unsafe {
+                    RegisterHotKey(window, id, self.modifiers | MOD_NOREPEAT, u32::from(key))
+                } != 0,
                 "This Windows shortcut is already in use. Choose another."
             );
         }
@@ -205,11 +206,19 @@ impl Chord {
     }
 }
 pub fn validate_hotkey(current: &App, next: &App) -> Result<()> {
-    let chord = Chord::parse(&next.hotkey)?;
-    if current.hotkey != next.hotkey && chord.key.is_some() {
-        chord.register(null_mut())?;
-        unsafe {
-            UnregisterHotKey(null_mut(), 1);
+    for (old, new) in [
+        (&current.hotkey, &next.hotkey),
+        (&current.alternate_hotkey, &next.alternate_hotkey),
+    ] {
+        if new.is_empty() {
+            continue;
+        }
+        let chord = Chord::parse(new)?;
+        if old != new && chord.key.is_some() {
+            chord.register(null_mut(), 1)?;
+            unsafe {
+                UnregisterHotKey(null_mut(), 1);
+            }
         }
     }
     Ok(())
@@ -428,18 +437,29 @@ fn pump(
         });
         let register = |app: &App| {
             UnregisterHotKey(window, 1);
-            let chord = Chord::parse(&app.hotkey).and_then(|c| {
-                c.register(window)?;
-                Ok(c)
-            });
+            UnregisterHotKey(window, 2);
+            let chord = (|| -> Result<_> {
+                let primary = Chord::parse(&app.hotkey)?;
+                let alternate = (!app.alternate_hotkey.is_empty())
+                    .then(|| Chord::parse(&app.alternate_hotkey))
+                    .transpose()?;
+                primary.register(window, 1)?;
+                if let Some(other) = &alternate
+                    && let Err(e) = other.register(window, 2)
+                {
+                    UnregisterHotKey(window, 1);
+                    return Err(e);
+                }
+                Ok([Some(primary), alternate])
+            })();
             let _ = ui.try_send(Event::ShortcutStatus(
                 chord.as_ref().map(|_| ()).map_err(|e| e.to_string()),
             ));
-            chord.ok()
+            chord.unwrap_or_default()
         };
         let mut current = cfg;
         let mut chord = register(&current);
-        let mut pressed = false;
+        let mut pressed = [false; 2];
         let mut escape = false;
         let mut last = Instant::now();
         let mut msg = MSG::default();
@@ -451,18 +471,21 @@ fn pump(
                 match command {
                     System::Configure(app) => {
                         if phase != Phase::Stopped
-                            && (current.hotkey != app.hotkey || chord.is_none())
+                            && (current.hotkey != app.hotkey
+                                || current.alternate_hotkey != app.alternate_hotkey
+                                || chord[0].is_none())
                         {
                             chord = register(&app);
-                            pressed = false;
+                            pressed = [false; 2];
                         }
                         current = app;
                     }
                     System::Status(next, _kind) => {
                         if next == Phase::Stopped {
                             UnregisterHotKey(window, 1);
-                            pressed = false;
-                            chord = None;
+                            pressed = [false; 2];
+                            UnregisterHotKey(window, 2);
+                            chord = [None, None];
                         } else if phase == Phase::Stopped && next == Phase::Idle {
                             chord = register(&current);
                         }
@@ -492,10 +515,10 @@ fn pump(
                     System::Shutdown => break 'messages,
                 }
             }
-            let poll = pressed
+            let poll = pressed.contains(&true)
                 || phase.busy()
                 || phase == Phase::Retry
-                || chord.as_ref().is_some_and(|c| c.key.is_none());
+                || chord.iter().flatten().any(|c| c.key.is_none());
             if poll && timer == 0 {
                 last = Instant::now();
                 timer = SetTimer(window, 1, 20, None);
@@ -508,9 +531,10 @@ fn pump(
             }
             match msg.message {
                 WM_TIMER | WM_HOTKEY => {
-                    let fired = msg.message == WM_HOTKEY && chord.is_some();
                     let now = Instant::now();
-                    let active = chord.as_ref().is_some_and(Chord::pressed);
+                    let active = chord
+                        .each_ref()
+                        .map(|c| c.as_ref().is_some_and(Chord::pressed));
                     let cancel = down(VK_ESCAPE);
                     if now.duration_since(last) > Duration::from_secs(2)
                         && (phase.busy() || phase == Phase::Retry)
@@ -518,15 +542,23 @@ fn pump(
                         control.send(Action::Lock);
                     } else if cancel && !escape && (phase.busy() || phase == Phase::Retry) {
                         control.send(Action::Cancel);
-                    } else if fired
-                        || (!pressed && active && chord.as_ref().is_some_and(|c| c.key.is_none()))
-                    {
-                        control.send(Action::Press);
-                        if !active {
-                            control.send(Action::Release);
+                    } else {
+                        for (i, binding) in chord.iter().enumerate() {
+                            let Some(binding) = binding else { continue };
+                            let fired = msg.message == WM_HOTKEY && msg.wParam == i + 1;
+                            if fired || (!pressed[i] && active[i] && binding.key.is_none()) {
+                                control.send(if i == 0 {
+                                    Action::Press
+                                } else {
+                                    Action::AlternatePress(None)
+                                });
+                                if !active[i] {
+                                    control.send(Action::Release);
+                                }
+                            } else if !active[i] && pressed[i] {
+                                control.send(Action::Release);
+                            }
                         }
-                    } else if !active && pressed {
-                        control.send(Action::Release);
                     }
                     pressed = active;
                     escape = cancel;
@@ -566,6 +598,7 @@ fn pump(
         WTSUnRegisterSessionNotification(window);
         KillTimer(window, 1);
         UnregisterHotKey(window, 1);
+        UnregisterHotKey(window, 2);
         notify(window, icon, NIM_DELETE, state);
         if !icon.is_null() {
             DestroyIcon(icon);

@@ -24,7 +24,7 @@ fn online_description(
         description.push_str(if online {
             " · Active"
         } else {
-            " · Saved for Online"
+            " · Saved for Cloud"
         });
     }
     if matches!(
@@ -48,10 +48,9 @@ impl Workspace {
         .gap(px(4.))
         .flex_shrink_0();
         for tab in [
-            Tab::General,
-            Tab::Dictionary,
-            Tab::Privacy,
             Tab::Appearance,
+            Tab::Shortcuts,
+            Tab::Application,
             Tab::Updates,
             Tab::Advanced,
         ] {
@@ -68,6 +67,7 @@ impl Workspace {
                 },
                 Cmd::Tab(tab),
             )
+            .h(px(32.))
             .justify_start();
             tabs = if small {
                 tabs.child(InlineButton::plain(button, label))
@@ -81,43 +81,48 @@ impl Workspace {
     }
     pub(super) fn settings(&self, cx: &Context<Self>) -> Div {
         match self.tab {
-            Tab::General => self.general(cx),
-            Tab::Privacy => self.privacy(cx),
-            Tab::Dictionary => self.dictionary(cx),
+            Tab::Shortcuts => self.shortcuts(cx),
+            Tab::Application => self.application(cx),
             Tab::Appearance => self.appearance(cx),
             Tab::Advanced => self.advanced(cx),
             Tab::Updates => self.updates(cx),
         }
     }
-    fn general(&self, cx: &Context<Self>) -> Div {
+    fn shortcuts(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
-        let a = &self.draft.app;
-        let lang = self.value("language", cx);
-        let status = self
-            .shortcut_label
-            .as_ref()
-            .map(|s| format!("Active shortcut: {s}"))
-            .or_else(|| self.shortcut.as_ref().err().cloned())
-            .unwrap_or_default();
+        let toggle = self.draft.app.recording_mode == "toggle";
         vstack()
             .child(self.setting(
-                "Recording shortcut",
-                &status,
-                self.shortcut_button(false, cx),
+                "Push to talk",
+                "",
+                self.mode_button(toggle, false, cx),
                 false,
             ))
             .child(self.setting(
-                "Recording mode",
+                "Toggle recording",
                 "",
-                self.dropdown(
-                    "mode",
-                    "Recording mode",
-                    &a.recording_mode,
-                    &[("hold", "Hold to talk"), ("toggle", "Press to toggle")],
-                    cx,
-                ),
+                self.mode_button(!toggle, false, cx),
                 false,
             ))
+            .child(self.setting("Cancel recording", "", keycaps("Esc", p, false), true))
+            .when(!self.draft.app.alternate_hotkey.is_empty(), |d| {
+                d.child(note(
+                    if toggle {
+                        "Select Push to talk and press Backspace to clear it."
+                    } else {
+                        "Select Toggle recording and press Backspace to clear it."
+                    },
+                    p,
+                ))
+            })
+            .when_some(self.shortcut.as_ref().err(), |d, e| {
+                d.child(note(e.clone(), p))
+            })
+    }
+    fn audio_preferences(&self, cx: &Context<Self>) -> Div {
+        let p = self.p;
+        let lang = self.value("language", cx);
+        vstack()
             .child(self.setting("Microphone", "", self.microphone_select(cx), false))
             .child(self.setting(
                 "Test your microphone",
@@ -164,13 +169,13 @@ impl Workspace {
         let mut cards = vstack()
             .id("engine-cards")
             .role(Role::RadioGroup)
-            .aria_label("Online models")
-            .gap(px(12.));
-        let (split, columns) = self.model_layout();
+            .aria_label("Cloud models")
+            .gap(px(8.));
+        let columns = self.model_layout();
         let choices = online_choices(groq, &configured);
         let columns = columns.min(choices.len());
         for (row_index, chunk) in choices.chunks(columns).enumerate() {
-            let mut row = hstack().gap(px(12.)).items_stretch();
+            let mut row = hstack().gap(px(8.)).items_stretch();
             for (i, &id) in chunk.iter().enumerate() {
                 let index = row_index * columns + i;
                 let selected = online && id == configured;
@@ -183,55 +188,48 @@ impl Workspace {
                 let description =
                     online_description(provider, online, id == configured, self.key_status[0]);
                 let command = Cmd::Choose("online-model", id.to_owned());
-                let radio = hstack()
-                    .justify_center()
-                    .size(px(16.))
-                    .flex_shrink_0()
-                    .rounded_full()
+                let selection = hstack()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h(px(48.))
+                    .focus_target()
+                    .id(SharedString::from(format!("engine-card-{index}")))
+                    .tab_index(0)
+                    .role(Role::RadioButton)
+                    .aria_label(format!("{name} {description}"))
+                    .aria_toggled(if selected {
+                        Toggled::True
+                    } else {
+                        Toggled::False
+                    })
+                    .gap(px(8.))
+                    .px(px(12.))
+                    .py(px(6.))
+                    .pr(px(40.))
+                    .rounded(px(10.))
                     .border_1()
-                    .border_color(if selected { p.primary } else { p.input })
-                    .when(selected, |d| {
-                        d.child(div().size(px(10.)).rounded_full().bg(p.primary))
-                    });
+                    .border_color(if selected { p.ink } else { p.border })
+                    .when(selected, |d| d.bg(p.panel))
+                    .cursor_pointer()
+                    .hover(move |d| d.bg(p.hover))
+                    .keyboard_focus(p.keyboard_cues, move |d| d.border_color(p.ring).border_2())
+                    .child(model_preview::logo(if groq { id } else { "" }, p))
+                    .child(
+                        text(name.to_owned(), 14., p.ink)
+                            .min_w_0()
+                            .font_weight(FontWeight::MEDIUM),
+                    )
+                    .on_click(cx.listener(move |v, _, w, cx| v.dispatch(command.clone(), w, cx)));
+                let preview =
+                    self.preview_button(&format!("cloud-{index}"), name, None, &description, cx);
                 row = row.child(
-                    hstack()
-                        .items_start()
+                    div()
+                        .relative()
                         .flex_1()
                         .min_w_0()
-                        .min_h(px(132.))
-                        .focus_target()
-                        .id(SharedString::from(format!("engine-card-{index}")))
-                        .tab_index(0)
-                        .role(Role::RadioButton)
-                        .aria_label(format!("{name} {description}"))
-                        .aria_toggled(if selected {
-                            Toggled::True
-                        } else {
-                            Toggled::False
-                        })
-                        .gap(px(8.))
-                        .p(px(12.))
-                        .rounded(px(10.))
-                        .border_1()
-                        .border_color(if selected { p.ink } else { p.border })
-                        .when(selected, |d| d.bg(p.panel))
-                        .cursor_pointer()
-                        .hover(move |d| d.bg(p.hover))
-                        .keyboard_focus(p.keyboard_cues, move |d| d.border_color(p.ring).border_2())
-                        .child(radio)
-                        .child(
-                            vstack()
-                                .flex_1()
-                                .gap(px(4.))
-                                .child(
-                                    text(name.to_owned(), 14., p.ink)
-                                        .font_weight(FontWeight::MEDIUM),
-                                )
-                                .child(note(description, p)),
-                        )
-                        .on_click(
-                            cx.listener(move |v, _, w, cx| v.dispatch(command.clone(), w, cx)),
-                        ),
+                        .flex()
+                        .child(selection)
+                        .child(div().absolute().right(px(8.)).top(px(11.)).child(preview)),
                 );
             }
             for _ in chunk.len()..columns {
@@ -239,31 +237,23 @@ impl Workspace {
             }
             cards = cards.child(row);
         }
-        let left = vstack()
-            .min_w_0()
-            .when(split, |d| d.flex_1())
-            .gap(px(16.))
-            .child(title("Online models", p))
-            .child(cards)
-            .child(note(
-                "Online requires an API key and sends speech and custom vocabulary to your provider.",
-                p,
-            ));
-        let right = vstack()
-            .min_w_0()
-            .when(split, |d| d.flex_1())
-            .gap(px(16.))
-            .child(title("Offline models", p))
-            .child(note("Download once. Files stay on this computer. No provider key is needed for offline speech. Leave online fallback off to keep audio local.", p))
-            .child(self.models(cx));
-        let groups = if split {
-            hstack().items_start()
-        } else {
-            vstack()
-        };
         let view = vstack()
-            .gap(px(24.))
-            .child(groups.gap(px(24.)).child(left).child(right));
+            .gap(px(8.))
+            .child(
+                hstack()
+                    .gap(px(5.))
+                    .child(title("Cloud", p))
+                    .child(self.preview_button("cloud-info", "Cloud", None, "", cx)),
+            )
+            .child(cards)
+            .child(
+                hstack()
+                    .mt(px(6.))
+                    .gap(px(5.))
+                    .child(title("Local", p))
+                    .child(self.preview_button("local-info", "Local", None, "", cx)),
+            )
+            .child(self.models(cx));
         if s.engine == "local" {
             let device = self
                 .engine
@@ -294,10 +284,10 @@ impl Workspace {
             ];
             let fallback = [
                 ("none", "Keep audio on this computer"),
-                ("online", "Use Online"),
+                ("online", "Use Cloud"),
             ];
-            let warning = "Use Online sends speech and vocabulary to your provider if the model fails to load. Unclear speech alone never triggers an upload.";
-            let explanation = "Local dictation uses built-in rules for Dictionary replacements, clear English lists and spoken formatting commands. No text model is needed.";
+            let warning = "Use Cloud sends speech and vocabulary to your provider if the model fails to load. Unclear speech alone never triggers an upload.";
+            let explanation = "Local dictation uses built-in rules for Vocabulary replacements, clear English lists and spoken formatting commands. No text model is needed.";
             view.child(self.setting(
                 "Run local models on",
                 &device,
@@ -401,7 +391,7 @@ impl Workspace {
                 ),
                 false,
             ))
-            .child(self.setting("Online refinement", "", settings, false))
+            .child(self.setting("Cloud refinement", "", settings, false))
             .child(self.setting(
                 "Connection",
                 "",
@@ -409,34 +399,15 @@ impl Workspace {
                 false,
             ))
             .child(self.setting(
-                "When Online is unavailable",
+                "When Cloud is unavailable",
                 "",
-                self.dropdown("fallback", "Online fallback", &s.fallback, &fallback, cx),
+                self.dropdown("fallback", "Cloud fallback", &s.fallback, &fallback, cx),
                 false,
             ))
             .child(self.provider_fields(false, cx))
         }
     }
-    pub(super) fn privacy_text(&self) -> String {
-        let processing = match (
-            self.draft.stt.engine.as_str(),
-            self.draft.stt.fallback.as_str(),
-        ) {
-            ("local", "online") => {
-                "Online fallback is enabled. If the model can't run, that dictation and your custom vocabulary are sent to your online provider. If Online text cleanup is enabled, the text is sent to your cleanup provider."
-            }
-            ("local", _) => {
-                "Audio stays on this computer. Caelum downloads speech models once from Hugging Face or GitHub."
-            }
-            _ => {
-                "In Online mode, speech and custom vocabulary are sent to your transcription provider. Local mode transcribes on this computer and uses offline cleanup. In Online mode, when refinement is on, text is sent to your refinement provider."
-            }
-        };
-        format!(
-            "{processing} Regular dictations save final text in local history when Save dictation history is on (disable it in Settings → Privacy & data). Dictation goes directly to supported fields without using the clipboard. After consent, practice records up to 15 seconds. The result is only shown in setup. History is not encrypted by Caelum. Exports remain separate. Groq free usage has provider limits."
-        )
-    }
-    fn privacy(&self, cx: &Context<Self>) -> Div {
+    fn application(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
         let d = &self.draft.desktop;
         let retention = if d.history_forever {
@@ -452,17 +423,34 @@ impl Workspace {
         ];
         let history = "Save dictation history";
         vstack()
-            .child(note("Text only, stored on this device", p).mb(px(16.)))
+            .child(self.setting(
+                "Automatically install updates",
+                "Verified releases only. Your system may request approval.",
+                toggle(
+                    p,
+                    cx,
+                    "Automatically install updates",
+                    d.auto_install,
+                    Cmd::Toggle("auto-install"),
+                ),
+                false,
+            ))
+            .child(self.setting(
+                "Launch on login",
+                "",
+                toggle(p, cx, "Launch on login", self.autostart, Cmd::Startup),
+                false,
+            ))
             .child(self.setting(
                 history,
-                "",
+                "Only transcripts are saved. Audio is never kept in history.",
                 toggle(p, cx, history, d.history_enabled, Cmd::Toggle("history")),
                 false,
             ))
             .child(self.setting(
-                "Keep history for",
+                "Keep recordings for",
                 "",
-                self.dropdown("retention", "Keep history for", &retention, &choices, cx),
+                self.dropdown("retention", "Keep recordings for", &retention, &choices, cx),
                 false,
             ))
             .child(self.setting("Saved dictations", "", self.history_tools(cx), true))
@@ -491,25 +479,136 @@ impl Workspace {
             .child(text(if open { "▼" } else { "▶" }, 11., p.ink))
             .child(text(label, 14., p.ink))
     }
+    pub(super) fn theme_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(i) = self.theme_focus.iter().position(|h| h.is_focused(w)) else {
+            return false;
+        };
+        let next = match key {
+            "right" | "down" => (i + 1) % 3,
+            "left" | "up" => (i + 2) % 3,
+            "home" => 0,
+            "end" => 2,
+            _ => return false,
+        };
+        w.focus(&self.theme_focus[next], cx);
+        self.dispatch(
+            Cmd::Choose("appearance", ["system", "light", "dark"][next].into()),
+            w,
+            cx,
+        );
+        true
+    }
+    fn theme_picker(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let p = self.p;
+        let mut group = hstack()
+            .id("themes")
+            .role(Role::RadioGroup)
+            .aria_label("Theme")
+            .gap(px(10.))
+            .py(px(8.));
+        for (i, (value, label)) in [("system", "Auto"), ("light", "Light"), ("dark", "Dark")]
+            .into_iter()
+            .enumerate()
+        {
+            let selected = self.draft.desktop.theme == value;
+            let dark = i == 2;
+            let panel = rgb(if dark { 0x111112 } else { 0xffffff });
+            let faint = rgb(if dark { 0x2c2c30 } else { 0xebebf0 });
+            let strong = rgb(if dark { 0x4a4a50 } else { 0xd6d6de });
+            let tile = rgb(if dark { 0x232326 } else { 0xf2f2f6 });
+            let bar =
+                |width: f32, color: Rgba| div().rounded_full().h(px(3.)).w(px(width)).bg(color);
+            let side = vstack()
+                .w(px(23.))
+                .h_full()
+                .p(px(4.))
+                .gap(px(5.))
+                .child(
+                    hstack()
+                        .gap(px(2.))
+                        .children((0..3).map(|_| div().rounded_full().size(px(3.)).bg(faint))),
+                )
+                .child(bar(16., strong))
+                .child(bar(12., faint))
+                .child(bar(17., faint));
+            let body =
+                vstack()
+                    .flex_1()
+                    .h_full()
+                    .mt(px(4.))
+                    .rounded_tl(px(5.))
+                    .p(px(6.))
+                    .gap(px(4.))
+                    .bg(panel)
+                    .child(bar(13., strong))
+                    .child(bar(22., faint))
+                    .child(hstack().gap(px(3.)).children(
+                        (0..3).map(|_| div().flex_1().rounded(px(3.)).h(px(10.)).bg(tile)),
+                    ))
+                    .child(div().h(px(24.)).rounded(px(3.)).bg(tile));
+            let preview = hstack()
+                .overflow_hidden()
+                .rounded(px(10.))
+                .h(px(60.))
+                .w_full()
+                .items_end()
+                .pl(px(9.))
+                .pt(px(9.))
+                .bg(rgb(if dark { 0x262626 } else { 0xf4f4f9 }))
+                .child(
+                    hstack()
+                        .items_start()
+                        .rounded_tl(px(6.))
+                        .size_full()
+                        .bg(rgb(if i == 1 { 0xfafafc } else { 0x1c1c1e }))
+                        .child(side)
+                        .child(body),
+                );
+            let option = vstack()
+                .focus_target()
+                .flex_1()
+                .max_w(px(104.))
+                .gap(px(3.))
+                .items_center()
+                .cursor_pointer()
+                .id(("theme", i))
+                .role(Role::RadioButton)
+                .aria_label(label)
+                .aria_toggled(if selected {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
+                .track_focus(&self.theme_focus[i].clone().tab_stop(selected))
+                .child(
+                    div()
+                        .w_full()
+                        .p(px(3.))
+                        .rounded(px(14.))
+                        .border_2()
+                        .border_color(if selected {
+                            p.ink.opacity(0.5)
+                        } else {
+                            transparent_black()
+                        })
+                        .child(preview),
+                )
+                .child(text(label, 12., if selected { p.ink } else { p.quiet }))
+                .keyboard_focus(p.keyboard_cues, |d| {
+                    d.border_1().border_color(rgb(0xfc4c01))
+                })
+                .on_click(cx.listener(move |v, _, w, cx| {
+                    v.dispatch(Cmd::Choose("appearance", value.into()), w, cx)
+                }));
+            group = group.child(option);
+        }
+        group
+    }
     fn appearance(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
         vstack()
-            .child(self.setting(
-                "Appearance",
-                "",
-                self.dropdown(
-                    "appearance",
-                    "Appearance",
-                    &self.draft.desktop.theme,
-                    &[
-                        ("dark", "Dark"),
-                        ("light", "Light"),
-                        ("system", "Follow system"),
-                    ],
-                    cx,
-                ),
-                !self.supports_pill(),
-            ))
+            .child(title("Theme", p))
+            .child(self.theme_picker(cx))
             .when(self.supports_pill(), |d| {
                 d.child(self.setting(
                     "Recording pill",
@@ -539,7 +638,10 @@ impl Workspace {
     }
     fn advanced(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
-        let mut body = self.provider_fields(true, cx);
+        let mut body = vstack()
+            .gap(px(16.))
+            .child(self.audio_preferences(cx))
+            .child(self.provider_fields(true, cx));
         if online::needs_consent(&self.draft.cleanup) {
             body = body
                 .child(text(
@@ -563,13 +665,13 @@ impl Workspace {
         let small = self.compact_settings();
         let (name, url, model, key) = if cleanup {
             (
-                "Online text cleanup",
+                "Cloud text cleanup",
                 "cleanup-url",
                 "cleanup-model",
                 "cleanup-name",
             )
         } else {
-            ("Online transcription", "stt-url", "stt-model", "stt-name")
+            ("Cloud transcription", "stt-url", "stt-model", "stt-name")
         };
         let row = || {
             if small {
@@ -618,23 +720,7 @@ impl Workspace {
     fn updates(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
         let d = &self.draft.desktop;
-        let stopped = self.phase == Phase::Stopped;
-        let action = if stopped {
-            Cmd::Control(CaptureAction::StartService)
-        } else {
-            Cmd::Ask(
-                "Stop the dictation service?",
-                "Active or retryable audio will be discarded. Start the service again to record.",
-                Box::new(Cmd::Control(CaptureAction::StopService)),
-            )
-        };
         let mut page = vstack()
-            .child(self.setting(
-                "Start at login",
-                "",
-                toggle(p, cx, "Start at login", self.autostart, Cmd::Startup),
-                false,
-            ))
             .child(self.setting(
                 "Add to app launcher",
                 "",
@@ -645,23 +731,6 @@ impl Workspace {
                     "Add to launcher",
                     Tone::NeutralOn(p.bg),
                     Cmd::Launcher,
-                ),
-                false,
-            ))
-            .child(self.setting(
-                "Dictation service",
-                "",
-                button(
-                    p,
-                    cx,
-                    "stop-service",
-                    if stopped {
-                        "Start service"
-                    } else {
-                        "Stop service"
-                    },
-                    Tone::NeutralOn(p.bg),
-                    action,
                 ),
                 false,
             ))
@@ -677,18 +746,20 @@ impl Workspace {
                 ),
                 false,
             ));
-        page = self.release_row(page, cx).child(self.setting(
-            "Check updates when Caelum opens",
-            "",
-            toggle(
-                p,
-                cx,
-                "Check updates on launch",
-                d.check_updates,
-                Cmd::Toggle("updates"),
-            ),
-            false,
-        ));
+        page = self.release_row(page, cx).when(!d.auto_install, |page| {
+            page.child(self.setting(
+                "Check updates when Caelum opens",
+                "",
+                toggle(
+                    p,
+                    cx,
+                    "Check updates on launch",
+                    d.check_updates,
+                    Cmd::Toggle("updates"),
+                ),
+                false,
+            ))
+        });
         let expanded = self.expanded == Some("licences");
         page.child(
             button(
@@ -731,7 +802,7 @@ mod tests {
         for key in [Storage::Missing, Storage::Unavailable] {
             assert_eq!(
                 online_description("Groq", false, true, key),
-                "Groq · Saved for Online · Add a key in Manage keys"
+                "Groq · Saved for Cloud · Add a key in Manage keys"
             );
             assert_eq!(
                 online_description("Groq", true, true, key),
@@ -744,7 +815,7 @@ mod tests {
         }
         assert_eq!(
             online_description("Groq", false, true, Storage::Keyring),
-            "Groq · Saved for Online"
+            "Groq · Saved for Cloud"
         );
     }
 

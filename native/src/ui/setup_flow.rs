@@ -14,7 +14,6 @@ pub(super) enum Action {
     Reveal,
     Console,
     Training,
-    Privacy,
     Provider,
     CloseSheet,
     CancelCheck,
@@ -27,7 +26,7 @@ pub(super) struct Wizard {
     pub cleanup: bool,
     pub revealed: bool,
     pub training: bool,
-    pub sheet: Option<bool>,
+    pub sheet: bool,
     pub checking: Option<Arc<AtomicBool>>,
     pub saved: Vec<(String, credentials::Storage)>,
 }
@@ -69,10 +68,10 @@ impl Workspace {
             && if local {
                 self.local_ready()
             } else {
-                self.online_consent
+                self.provider_checked
             };
         self.control.send(CaptureAction::ArmPractice(
-            available.then_some(!local && self.online_consent),
+            available.then_some(!local && self.provider_checked),
         ));
     }
     pub(super) fn setup_step(
@@ -87,7 +86,7 @@ impl Workspace {
         self.expanded = None;
         self.shell.menu = None;
         self.notice = None;
-        self.wizard.sheet = None;
+        self.wizard.sheet = false;
         self.wizard.step = step;
         self.reset_scroll();
         self.progress.stage = step.saturating_sub(1).min(3);
@@ -182,7 +181,6 @@ impl Workspace {
         }
     }
     fn check_keys(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
-        ensure!(self.online_consent, "Allow audio processing to continue.");
         let mut cfg = self.draft_values(cx)?;
         if online::needs_consent(&cfg.cleanup) {
             ensure!(self.wizard.training, "Choose whether to allow training.");
@@ -223,6 +221,7 @@ impl Workspace {
                 }
                 let result = response.and_then(|()| {
                     v.persist(cfg, w, cx)?;
+                    v.provider_checked = true;
                     v.hide_keys(w, cx);
                     v.key_info();
                     v.wizard.saved = names
@@ -265,21 +264,16 @@ impl Workspace {
                     self.control.send(CaptureAction::Cancel);
                 }
             }
-            Privacy | Provider => {
+            Provider => {
                 self.save_focus(w, cx);
-                let advanced = matches!(action, Provider);
-                self.wizard.sheet = Some(advanced);
-                if advanced {
-                    self.fields["stt-url"].update(cx, |s, cx| {
-                        s.focus(w, cx);
-                        s.select_all(w, cx);
-                    });
-                } else {
-                    w.focus(&self.overlay[0], cx);
-                }
+                self.wizard.sheet = true;
+                self.fields["stt-url"].update(cx, |s, cx| {
+                    s.focus(w, cx);
+                    s.select_all(w, cx);
+                });
             }
             CloseSheet => {
-                if self.wizard.sheet == Some(true) && self.dirty {
+                if self.wizard.sheet && self.dirty {
                     let cfg = self.draft_values(cx)?;
                     if cfg.stt.key_env != self.cfg.stt.key_env
                         || cfg.stt.base_url != self.cfg.stt.base_url
@@ -287,13 +281,13 @@ impl Workspace {
                         self.hide_keys(w, cx);
                         self.wizard.cleanup = false;
                     }
-                    self.online_consent = false;
+                    self.provider_checked = false;
                     self.wizard.training = false;
                     self.save_setup_changes(w, cx)?;
                     self.key_info();
                 }
                 self.shell.menu = None;
-                self.wizard.sheet = None;
+                self.wizard.sheet = false;
                 self.return_focus(w, cx);
             }
             Login => self.wizard.login = Some(!self.wizard.login.unwrap_or(self.autostart)),
@@ -327,7 +321,7 @@ impl Workspace {
             Edit(target) => self.setup_step(target, w, cx)?,
             Defer => self.start_local_setup(true, w, cx)?,
             Skip => {
-                ensure!(local, "Online setup requires a practice check.");
+                ensure!(local, "Cloud setup requires a practice check.");
                 self.wizard.skip = true;
                 self.setup_step(5, w, cx)?;
             }
@@ -359,12 +353,12 @@ impl Workspace {
                     4 => {
                         ensure!(
                             self.progress.checks.contains("provider")
-                                && (local && self.local_ready() || !local && self.online_consent),
+                                && (local && self.local_ready() || !local && self.provider_checked),
                             "Review the speech service before recording."
                         );
                         self.areas["practice"].update(cx, |s, cx| s.focus(w, cx));
                         self.control.send(CaptureAction::Practice {
-                            allow_upload: !local && self.online_consent,
+                            allow_upload: !local && self.provider_checked,
                         });
                     }
                     5 => {

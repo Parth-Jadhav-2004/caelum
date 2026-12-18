@@ -128,10 +128,10 @@ fn install_code(cfg: &App, prefix: &str, exe: &Path) -> Result<String> {
             {{description="Caelum cancel",ignore_mods=true}})
         c.escape:set_enabled(false)
         table.insert(c.binds,c.escape)
-        local function start()
+        local function start(alternate)
             if c.held then return end
             c.held=true
-            c.token=c.token+1
+            c.token=c.token+2-(c.token%2)+alternate
             local w=hl.get_active_window()
             local addr=w and tostring(w.address) or "none"
             if not addr:match("^0x%x+$") then addr="none" end
@@ -142,23 +142,28 @@ fn install_code(cfg: &App, prefix: &str, exe: &Path) -> Result<String> {
         end
     "#
     );
-    let label = if cfg.recording_mode == "hold" {
-        "hold to dictate"
-    } else {
-        "toggle dictation"
-    };
-    for binding in keys(&cfg.hotkey)? {
-        let chord = serde_json::to_string(&binding.chord)?;
-        let key = serde_json::to_string(&binding.key)?;
-        let pass = binding.modifier_only;
-        writeln!(
-            lua,
-            r#"
-            table.insert(c.binds,hl.bind({chord},start,{{description="Caelum {label}",non_consuming={pass}}}))
+    for (alternate, hotkey) in [&cfg.hotkey, &cfg.alternate_hotkey].into_iter().enumerate() {
+        if hotkey.is_empty() {
+            continue;
+        }
+        let label = if (cfg.recording_mode == "hold") == (alternate == 0) {
+            "hold to dictate"
+        } else {
+            "toggle dictation"
+        };
+        for binding in keys(hotkey)? {
+            let chord = serde_json::to_string(&binding.chord)?;
+            let key = serde_json::to_string(&binding.key)?;
+            let pass = binding.modifier_only;
+            writeln!(
+                lua,
+                r#"
+            table.insert(c.binds,hl.bind({chord},function() start({alternate}) end,{{description="Caelum {label}",non_consuming={pass}}}))
             table.insert(c.binds,hl.bind({key},stop,{{release=true,ignore_mods=true,non_consuming=true,
                 transparent=true,description="Caelum release"}}))
         "#
-        )?;
+            )?;
+        }
     }
     Ok(lua)
 }
@@ -175,6 +180,9 @@ impl Hypr {
             "Caelum requires Hyprland’s Lua configuration API."
         );
         check_bindings(&cfg.hotkey, &hypr_json("binds")?, false)?;
+        if !cfg.alternate_hotkey.is_empty() {
+            check_bindings(&cfg.alternate_hotkey, &hypr_json("binds")?, false)?;
+        }
         let binding = Self {
             prefix: uuid::Uuid::new_v4().simple().to_string(),
             sequence: 0,
@@ -204,7 +212,11 @@ impl Hypr {
                 }
                 self.sequence = sequence;
                 self.held = true;
-                Some(Action::PressAt(addr.into()))
+                Some(if sequence % 2 == 1 {
+                    Action::AlternatePress(Some(addr.into()))
+                } else {
+                    Action::PressAt(addr.into())
+                })
             }
             "release" if sequence == self.sequence && self.held && addr.is_none() => {
                 self.held = false;
@@ -277,16 +289,31 @@ async fn portal(
         } else {
             "Toggle dictation in Caelum"
         };
-        let shortcuts = [NewShortcut::new("dictate", label).preferred_trigger(preferred.as_str())];
+        let mut shortcuts =
+            vec![NewShortcut::new("dictate", label).preferred_trigger(preferred.as_str())];
+        if !cfg.alternate_hotkey.is_empty() {
+            let other = trigger(&cfg.alternate_hotkey)
+                .context("Choose a non-modifier key for the second shortcut.")?;
+            let label = if cfg.recording_mode == "hold" {
+                "Toggle dictation in Caelum"
+            } else {
+                "Hold to dictate in Caelum"
+            };
+            shortcuts.push(NewShortcut::new("alternate", label).preferred_trigger(other.as_str()));
+        }
         let response = proxy
             .bind_shortcuts(&session, &shortcuts, None, Default::default())
             .await?
             .response()?;
+        ensure!(
+            shortcuts.len() == 1 || response.shortcuts().iter().any(|s| s.id() == "alternate"),
+            "Desktop did not assign both shortcuts."
+        );
         bound_label(response.shortcuts(), ui)?;
-        let mut held = false;
+        let mut held = None;
         enum Change {
-            Press,
-            Release,
+            Press(bool),
+            Release(bool),
             Binding(Vec<Shortcut>),
             Ignore,
             End,
@@ -297,9 +324,9 @@ async fn portal(
                     match activated.next().await {
                         Some(e)
                             if e.session_handle().as_str() == path
-                                && e.shortcut_id() == "dictate" =>
+                                && matches!(e.shortcut_id(), "dictate" | "alternate") =>
                         {
-                            Change::Press
+                            Change::Press(e.shortcut_id() == "alternate")
                         }
                         None => Change::End,
                         _ => Change::Ignore,
@@ -309,9 +336,9 @@ async fn portal(
                     match deactivated.next().await {
                         Some(e)
                             if e.session_handle().as_str() == path
-                                && e.shortcut_id() == "dictate" =>
+                                && matches!(e.shortcut_id(), "dictate" | "alternate") =>
                         {
-                            Change::Release
+                            Change::Release(e.shortcut_id() == "alternate")
                         }
                         None => Change::End,
                         _ => Change::Ignore,
@@ -334,17 +361,21 @@ async fn portal(
                 },
             );
             match race(edge, update).await {
-                Change::Press if !held => {
-                    held = true;
-                    control.send(Action::Press);
+                Change::Press(other) if held.is_none() => {
+                    held = Some(other);
+                    control.send(if other {
+                        Action::AlternatePress(None)
+                    } else {
+                        Action::Press
+                    });
                 }
-                Change::Release if held => {
-                    held = false;
+                Change::Release(other) if held == Some(other) => {
+                    held = None;
                     control.send(Action::Release);
                 }
                 Change::Binding(choices) => bound_label(&choices, ui)?,
                 Change::End => {
-                    if held {
+                    if held.is_some() {
                         control.send(Action::Cancel);
                     }
                     bail!("Desktop shortcut session closed.");
@@ -462,13 +493,17 @@ mod tests {
         assert!(b.action("press", "other1", Some("0x1")).is_none());
         assert!(matches!(
             b.action("press", "test1", Some("0x1")),
-            Some(Action::PressAt(_))
+            Some(Action::AlternatePress(Some(_)))
         ));
         assert!(b.action("press", "test1", Some("0x1")).is_none());
         assert!(b.action("release", "test2", None).is_some());
         assert!(b.action("press", "test2", Some("0x1")).is_none());
         assert!(b.action("cancel", "test1", None).is_none());
         assert!(b.action("press", "test3", Some("0x1;other")).is_none());
+        assert!(matches!(
+            b.action("press", "test4", Some("0x1")),
+            Some(Action::PressAt(_))
+        ));
     }
     #[test]
     fn cli_tokens_and_addresses_survive_independent_control_processes() {

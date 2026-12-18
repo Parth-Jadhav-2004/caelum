@@ -192,7 +192,7 @@ impl Workspace {
         let description = if local {
             "Download a model once. No API key needed."
         } else {
-            "Online uploads speech to your provider and requires an API key."
+            "Cloud requires an API key. Your provider receives speech and vocabulary. Cloud cleanup also sends the transcript to your cleanup provider."
         };
         let row = if self.shell.width < 640. {
             vstack()
@@ -210,7 +210,7 @@ impl Workspace {
             "engine",
             "Transcribe with",
             &self.draft.stt.engine,
-            &[("online", "Online"), ("local", "On this computer")],
+            &[("online", "Cloud"), ("local", "Local")],
             cx,
         );
         let mut row = row.gap(px(16.)).child(field("Transcribe with", mode));
@@ -251,18 +251,6 @@ impl Workspace {
         let other = separate && self.wizard.cleanup;
         let url = self.value("stt-url", cx);
         let endpoint = self.value("cleanup-url", cx);
-        let who = if url.starts_with("https://api.groq.com/") {
-            "Groq"
-        } else {
-            "this service"
-        };
-        let mut consent =
-            format!("Send my voice to {who} with my custom vocabulary to turn it into text");
-        if !model.is_empty() {
-            consent.push_str(&format!(
-                ", and send the transcript to {endpoint} for cleanup"
-            ));
-        }
         let revealed = self.wizard.revealed;
         let info = self.key_status[usize::from(other)].description();
         let secret = if other {
@@ -303,7 +291,7 @@ impl Workspace {
                 )
                 .child(note(info.to_owned(), p)),
         );
-        if who == "Groq" {
+        if url.starts_with("https://api.groq.com/") {
             body = body.child(hstack().child(InlineButton::plain(
                 button(
                     p,
@@ -316,13 +304,6 @@ impl Workspace {
                 "Get a free Groq key ↗",
             )));
         }
-        body = body.child(self.check_box(
-            "allow-audio",
-            consent,
-            self.online_consent,
-            Cmd::Toggle("online-consent"),
-            cx,
-        ));
         if (model + &endpoint)
             .to_ascii_lowercase()
             .contains("contributor")
@@ -335,27 +316,14 @@ impl Workspace {
                 cx,
             ));
         }
-        body.child(
-            hstack()
-                .gap(px(8.))
-                .flex_wrap()
-                .child(button(
-                    p,
-                    cx,
-                    "processing-privacy",
-                    "How your data is handled",
-                    Tone::Quiet,
-                    Cmd::Wizard(Action::Privacy),
-                ))
-                .child(button(
-                    p,
-                    cx,
-                    "service-form",
-                    "Use another service",
-                    Tone::Quiet,
-                    Cmd::Wizard(Action::Provider),
-                )),
-        )
+        body.child(hstack().gap(px(8.)).flex_wrap().child(button(
+            p,
+            cx,
+            "service-form",
+            "Use another service",
+            Tone::Quiet,
+            Cmd::Wizard(Action::Provider),
+        )))
     }
     fn setup_microphone(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
@@ -449,7 +417,7 @@ impl Workspace {
         ));
         if self.cfg.stt.engine == "local" {
             form = form.child(note("Your practice recording stays on this computer.", p));
-        } else if !self.online_consent {
+        } else if !self.provider_checked {
             form = form.child(button(
                 p,
                 cx,
@@ -520,7 +488,7 @@ impl Workspace {
         let p = self.p;
         let local = self.cfg.stt.engine == "local";
         let service = if local {
-            "On this computer"
+            "Local"
         } else if self.cfg.stt.base_url.contains("groq") {
             "Groq"
         } else {
@@ -655,13 +623,12 @@ impl Workspace {
         let enabled = !busy
             && match step {
                 0 if local => selected.is_some_and(|m| self.model_available(m).is_none()),
-                1 => self.online_consent,
                 2 => self.shell.mic_passed,
                 4 => {
                     if local {
                         self.local_ready()
                     } else {
-                        self.online_consent
+                        self.provider_checked
                     }
                 }
                 _ => true,
@@ -716,20 +683,12 @@ impl Workspace {
                 )),
         )
     }
-    pub(super) fn setup_sheet(&self, advanced: bool, cx: &Context<Self>) -> Stateful<Div> {
+    pub(super) fn setup_sheet(&self, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.p;
-        let heading = if advanced {
-            "Speech service"
-        } else {
-            "How your data is handled"
-        };
-        let description = if advanced {
-            "Use an OpenAI compatible service.".to_owned()
-        } else {
-            self.privacy_text()
-        };
+        let heading = "Speech service";
+        let description = "Use an OpenAI compatible service.";
         let close = Cmd::Wizard(Action::CloseSheet);
-        let mut sheet = vstack()
+        let sheet = vstack()
             .id("setup-sheet")
             .role(Role::Dialog)
             .aria_label(heading)
@@ -766,64 +725,61 @@ impl Workspace {
                     )
                     .child(text(description, 14., p.quiet)),
             );
-        if advanced {
-            let fields = [
-                ("stt-url", "Service URL"),
-                ("stt-model", "Model"),
-                ("stt-name", "Key name"),
-                ("cleanup-model", "Online cleanup model"),
-            ];
-            // Snap the entire block once. At fractional scales, snapping every
-            // 14px label independently loses half a device pixel per row.
-            let count = fields.len() as f32;
-            let editors =
-                vstack()
-                    .flex_shrink_0()
-                    .h(px(count * (14. + 8. + 36.) + (count - 1.) * 16.))
-                    .gap(px(16.))
-                    .children(fields.map(|(id, label)| {
-                        self.labeled(id, label).flex_1().justify_between().gap_0()
-                    }));
-            let body = vstack().gap(px(16.)).p(px(16.));
-            let delete = Cmd::Ask(
-                "Remove the saved key?",
-                "Dictation with this key will stop working.",
-                Box::new(Cmd::RemoveKey(self.wizard.cleanup)),
+        let fields = [
+            ("stt-url", "Service URL"),
+            ("stt-model", "Model"),
+            ("stt-name", "Key name"),
+            ("cleanup-model", "Cloud cleanup model"),
+        ];
+        // Snap the entire block once. At fractional scales, snapping every
+        // 14px label independently loses half a device pixel per row.
+        let count = fields.len() as f32;
+        let editors = vstack()
+            .flex_shrink_0()
+            .h(px(count * (14. + 8. + 36.) + (count - 1.) * 16.))
+            .gap(px(16.))
+            .children(
+                fields
+                    .map(|(id, label)| self.labeled(id, label).flex_1().justify_between().gap_0()),
             );
-            sheet = sheet.child(
-                body.child(
-                    vstack().gap(px(8.)).child(editors).child(
-                        hstack()
-                            .flex_wrap()
-                            .gap_x(px(3.))
-                            .child(note("Clear this field to skip sending transcripts to", p))
-                            .child(
-                                note(format!("{}.", self.value("cleanup-url", cx)), p)
-                                    .flex_shrink_0()
-                                    .max_w_full(),
-                            ),
-                    ),
-                )
-                .child(
-                    hstack().child(InlineButton::plain(
-                        button(
-                            p,
-                            cx,
-                            "remove-service-key",
-                            "Remove saved key",
-                            Tone::Quiet,
-                            delete,
-                        )
-                        .track_focus(&self.overlay[2]),
+        let body = vstack().gap(px(16.)).p(px(16.));
+        let delete = Cmd::Ask(
+            "Remove the saved key?",
+            "Dictation with this key will stop working.",
+            Box::new(Cmd::RemoveKey(self.wizard.cleanup)),
+        );
+        sheet.child(
+            body.child(
+                vstack().gap(px(8.)).child(editors).child(
+                    hstack()
+                        .flex_wrap()
+                        .gap_x(px(3.))
+                        .child(note("Clear this field to skip sending transcripts to", p))
+                        .child(
+                            note(format!("{}.", self.value("cleanup-url", cx)), p)
+                                .flex_shrink_0()
+                                .max_w_full(),
+                        ),
+                ),
+            )
+            .child(
+                hstack().child(InlineButton::plain(
+                    button(
+                        p,
+                        cx,
+                        "remove-service-key",
                         "Remove saved key",
-                    )),
-                )
-                .when_some(self.notice.as_ref(), |d, (s, _)| {
-                    d.child(text(s.clone(), 14., p.ink))
-                }),
-            );
-        }
-        sheet
+                        Tone::Quiet,
+                        delete,
+                    )
+                    .track_focus(&self.overlay[2]),
+                    "Remove saved key",
+                )),
+            )
+            .when_some(self.notice.as_ref(), |d, (s, _)| {
+                d.child(text(s.clone(), 14., p.ink))
+            }),
+        )
     }
     pub(super) fn setup(&self, window: &Window, cx: &Context<Self>) -> Div {
         let p = self.p;
