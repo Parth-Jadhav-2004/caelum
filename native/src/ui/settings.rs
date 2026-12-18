@@ -157,7 +157,18 @@ impl Workspace {
                     "" => "Choose a model",
                     _ => id,
                 };
-                let description = provider;
+                let description = if matches!(
+                    self.key_status[0],
+                    credentials::Storage::Missing | credentials::Storage::Unavailable
+                ) {
+                    format!("{provider} ? Add a key in Manage keys")
+                } else if selected {
+                    format!("{provider} ? Active")
+                } else if !online && id == configured {
+                    format!("{provider} ? Saved for Online")
+                } else {
+                    provider.to_owned()
+                };
                 let command = Cmd::Choose("online-model", id.to_owned());
                 let radio = hstack()
                     .justify_center()

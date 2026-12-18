@@ -489,9 +489,16 @@ impl Workspace {
             languages(m)
         };
         copy = copy.child(note(format!("{language} / {size}"), p));
-        if !self.progress.complete || needs_check || installed && !in_use {
-            copy = copy.child(note(status, p));
-        }
+        let state = if installed && self.progress.complete && chosen {
+            "Installed ? Active"
+        } else if installed && self.progress.complete && in_use {
+            "Installed ? Fallback"
+        } else if installed && self.progress.complete && self.cfg.stt.local_model == *id {
+            "Installed ? Saved for Offline"
+        } else {
+            status
+        };
+        copy = copy.child(note(state, p));
         let info = hstack()
             .focus_target()
             .gap(px(8.))
