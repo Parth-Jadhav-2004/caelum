@@ -1,5 +1,18 @@
 use super::*;
 
+// The configured endpoint owns its model IDs. Never offer Groq presets for a custom endpoint.
+fn online_choices(groq: bool, configured: &str) -> Vec<&str> {
+    let mut choices = if groq {
+        vec!["whisper-large-v3-turbo", "whisper-large-v3"]
+    } else {
+        Vec::new()
+    };
+    if !choices.contains(&configured) {
+        choices.push(configured);
+    }
+    choices
+}
+
 impl Workspace {
     pub(super) fn tabs(&self, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.p;
@@ -13,7 +26,6 @@ impl Workspace {
         .flex_shrink_0();
         for tab in [
             Tab::General,
-            Tab::Speech,
             Tab::Dictionary,
             Tab::Privacy,
             Tab::Appearance,
@@ -47,7 +59,6 @@ impl Workspace {
     pub(super) fn settings(&self, cx: &Context<Self>) -> Div {
         match self.tab {
             Tab::General => self.general(cx),
-            Tab::Speech => self.speech_settings(cx),
             Tab::Privacy => self.privacy(cx),
             Tab::Dictionary => self.dictionary(cx),
             Tab::Appearance => self.appearance(cx),
@@ -120,17 +131,114 @@ impl Workspace {
                 true,
             ))
     }
-    fn speech_settings(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn models_page(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
         let s = &self.draft.stt;
-        let selector = self.dropdown(
-            "engine",
-            "Transcription engine",
-            &s.engine,
-            &[("online", "Online"), ("local", "On this computer")],
-            cx,
-        );
-        let view = vstack().child(self.setting("Transcription engine", "", selector, false));
+        let online = s.engine == "online";
+        let groq = self.value("stt-url", cx) == "https://api.groq.com/openai/v1";
+        let provider = if groq { "Groq" } else { "Custom provider" };
+        let configured = self.value("stt-model", cx);
+        let mut cards = vstack()
+            .id("engine-cards")
+            .role(Role::RadioGroup)
+            .aria_label("Online models")
+            .gap(px(12.));
+        let (split, columns) = self.model_layout();
+        let choices = online_choices(groq, &configured);
+        let columns = columns.min(choices.len());
+        for (row_index, chunk) in choices.chunks(columns).enumerate() {
+            let mut row = hstack().gap(px(12.)).items_stretch();
+            for (i, &id) in chunk.iter().enumerate() {
+                let index = row_index * columns + i;
+                let selected = online && id == configured;
+                let name = match id {
+                    "whisper-large-v3-turbo" if groq => "Whisper Large v3 Turbo",
+                    "whisper-large-v3" if groq => "Whisper Large v3",
+                    "" => "Choose a model",
+                    _ => id,
+                };
+                let description = provider;
+                let command = Cmd::Choose("online-model", id.to_owned());
+                let radio = hstack()
+                    .justify_center()
+                    .size(px(16.))
+                    .flex_shrink_0()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(if selected { p.primary } else { p.input })
+                    .when(selected, |d| {
+                        d.child(div().size(px(10.)).rounded_full().bg(p.primary))
+                    });
+                row = row.child(
+                    hstack()
+                        .items_start()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h(px(132.))
+                        .focus_target()
+                        .id(SharedString::from(format!("engine-card-{index}")))
+                        .tab_index(0)
+                        .role(Role::RadioButton)
+                        .aria_label(format!("{name} {description}"))
+                        .aria_toggled(if selected {
+                            Toggled::True
+                        } else {
+                            Toggled::False
+                        })
+                        .gap(px(8.))
+                        .p(px(12.))
+                        .rounded(px(10.))
+                        .border_1()
+                        .border_color(if selected { p.ink } else { p.border })
+                        .when(selected, |d| d.bg(p.panel))
+                        .cursor_pointer()
+                        .hover(move |d| d.bg(p.hover))
+                        .keyboard_focus(p.keyboard_cues, move |d| d.border_color(p.ring).border_2())
+                        .child(radio)
+                        .child(
+                            vstack()
+                                .flex_1()
+                                .gap(px(4.))
+                                .child(
+                                    text(name.to_owned(), 14., p.ink)
+                                        .font_weight(FontWeight::MEDIUM),
+                                )
+                                .child(note(description, p)),
+                        )
+                        .on_click(
+                            cx.listener(move |v, _, w, cx| v.dispatch(command.clone(), w, cx)),
+                        ),
+                );
+            }
+            for _ in chunk.len()..columns {
+                row = row.child(space());
+            }
+            cards = cards.child(row);
+        }
+        let left = vstack()
+            .min_w_0()
+            .when(split, |d| d.flex_1())
+            .gap(px(16.))
+            .child(title("Online models", p))
+            .child(cards)
+            .child(note(
+                "Speech and custom vocabulary are sent to your provider.",
+                p,
+            ));
+        let right = vstack()
+            .min_w_0()
+            .when(split, |d| d.flex_1())
+            .gap(px(16.))
+            .child(title("Offline models", p))
+            .child(self.models(cx));
+        let groups = if split {
+            hstack().items_start()
+        } else {
+            vstack()
+        };
+        let view = vstack()
+            .gap(px(24.))
+            .child(groups.gap(px(24.)).child(left).child(right));
         if s.engine == "local" {
             let device = self
                 .engine
@@ -165,50 +273,45 @@ impl Workspace {
             ];
             let warning = "Use Online sends speech and vocabulary to your provider if the model fails to load. Unclear speech alone never triggers an upload.";
             let explanation = "Local dictation uses built-in rules for Dictionary replacements, clear English lists and spoken formatting commands. No text model is needed.";
-            view.child(self.models(cx))
-                .child(self.setting(
-                    "Run local models on",
-                    &device,
-                    self.dropdown(
-                        "device",
-                        "Local model device",
-                        &s.local_device,
-                        &devices,
-                        cx,
-                    ),
-                    false,
-                ))
-                .child(self.setting(
-                    "Free memory after",
-                    "The model loads again when you next dictate.",
-                    self.dropdown(
-                        "idle",
-                        "Unload idle model",
-                        &self.value("idle", cx),
-                        &limits,
-                        cx,
-                    ),
-                    false,
-                ))
-                .child(self.setting(
-                    "If the model is missing or won’t load",
-                    warning,
-                    self.dropdown(
-                        "fallback",
-                        "Local model fallback",
-                        &s.fallback,
-                        &fallback,
-                        cx,
-                    ),
-                    false,
-                ))
-                .child(note(explanation, p).py(px(16.)))
+            view.child(self.setting(
+                "Run local models on",
+                &device,
+                self.dropdown(
+                    "device",
+                    "Local model device",
+                    &s.local_device,
+                    &devices,
+                    cx,
+                ),
+                false,
+            ))
+            .child(self.setting(
+                "Free memory after",
+                "The model loads again when you next dictate.",
+                self.dropdown(
+                    "idle",
+                    "Unload idle model",
+                    &self.value("idle", cx),
+                    &limits,
+                    cx,
+                ),
+                false,
+            ))
+            .child(self.setting(
+                "If the model is missing or won’t load",
+                warning,
+                self.dropdown(
+                    "fallback",
+                    "Local model fallback",
+                    &s.fallback,
+                    &fallback,
+                    cx,
+                ),
+                false,
+            ))
+            .child(note(explanation, p).py(px(16.)))
         } else {
-            let provider = if self.value("stt-url", cx) == "https://api.groq.com/openai/v1" {
-                "groq"
-            } else {
-                "custom"
-            };
+            let provider = if groq { "groq" } else { "custom" };
             let checking = self.busy.is_some();
             let check = InlineButton::icon(
                 p,
@@ -246,7 +349,22 @@ impl Workspace {
                 Tone::NeutralOn(p.bg),
                 Cmd::Tab(Tab::Advanced),
             );
-            view.child(self.setting(
+            view.when(
+                matches!(
+                    self.key_status[0],
+                    credentials::Storage::Missing | credentials::Storage::Unavailable
+                ),
+                |d| {
+                    d.child(
+                        note(
+                            "Open Manage keys to add or restore your transcription key.",
+                            p,
+                        )
+                        .mt(px(8.)),
+                    )
+                },
+            )
+            .child(self.setting(
                 "Transcribe with",
                 "",
                 self.dropdown(
@@ -271,13 +389,7 @@ impl Workspace {
                 self.dropdown("fallback", "Online fallback", &s.fallback, &fallback, cx),
                 false,
             ))
-            .when(s.fallback == "local", |d| d.child(self.models(cx)))
-            .child(self.setting(
-                "Model",
-                "",
-                self.input("stt-model", "Transcription model").w(px(217.)),
-                true,
-            ))
+            .child(self.provider_fields(false, cx))
         }
     }
     pub(super) fn privacy_text(&self) -> String {
@@ -402,69 +514,7 @@ impl Workspace {
     }
     fn advanced(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
-        let small = self.compact_settings();
-        let mut body = vstack();
-        for (cleanup, name, url, model, key) in [
-            (
-                false,
-                "Online transcription",
-                "stt-url",
-                "stt-model",
-                "stt-name",
-            ),
-            (
-                true,
-                "Online text cleanup",
-                "cleanup-url",
-                "cleanup-model",
-                "cleanup-name",
-            ),
-        ] {
-            let row = || {
-                if small {
-                    vstack().gap(px(16.))
-                } else {
-                    hstack().items_start().gap(px(16.))
-                }
-            };
-            let field = |name, label| self.labeled(name, label).when(!small, |d| d.flex_1());
-            let section = vstack()
-                .py(px(24.))
-                .gap(px(16.))
-                .child(title(name, p))
-                .child(
-                    row()
-                        .child(field(url, "Provider URL"))
-                        .child(field(model, "Model")),
-                )
-                .child(
-                    row()
-                        .child(field(key, "API key name"))
-                        .when(!small || cleanup, |d| {
-                            d.child(vstack().when(!small, |d| d.flex_1()).when(cleanup, |d| {
-                                d.gap(px(8.))
-                                    .child(
-                                        text("Reasoning effort", 14., p.ink)
-                                            .line_height(px(14.))
-                                            .font_weight(FontWeight::MEDIUM),
-                                    )
-                                    .child(self.dropdown(
-                                        "reasoning",
-                                        "Reasoning effort",
-                                        &self.draft.cleanup.reasoning_effort,
-                                        &[
-                                            ("", "Default"),
-                                            ("low", "Low"),
-                                            ("medium", "Medium"),
-                                            ("high", "High"),
-                                        ],
-                                        cx,
-                                    ))
-                            }))
-                        }),
-                );
-            body = body.child(section);
-        }
+        let mut body = self.provider_fields(true, cx);
         if online::needs_consent(&self.draft.cleanup) {
             body = body
                 .child(text(
@@ -482,6 +532,63 @@ impl Workspace {
                 ));
         }
         body
+    }
+    fn provider_fields(&self, cleanup: bool, cx: &Context<Self>) -> Div {
+        let p = self.p;
+        let small = self.compact_settings();
+        let (name, url, model, key) = if cleanup {
+            (
+                "Online text cleanup",
+                "cleanup-url",
+                "cleanup-model",
+                "cleanup-name",
+            )
+        } else {
+            ("Online transcription", "stt-url", "stt-model", "stt-name")
+        };
+        let row = || {
+            if small {
+                vstack().gap(px(16.))
+            } else {
+                hstack().items_start().gap(px(16.))
+            }
+        };
+        let field = |name, label| self.labeled(name, label).when(!small, |d| d.flex_1());
+        vstack()
+            .py(px(24.))
+            .gap(px(16.))
+            .child(title(name, p))
+            .child(
+                row()
+                    .child(field(url, "Provider URL"))
+                    .child(field(model, "Model")),
+            )
+            .child(
+                row()
+                    .child(field(key, "API key name"))
+                    .when(!small || cleanup, |d| {
+                        d.child(vstack().when(!small, |d| d.flex_1()).when(cleanup, |d| {
+                            d.gap(px(8.))
+                                .child(
+                                    text("Reasoning effort", 14., p.ink)
+                                        .line_height(px(14.))
+                                        .font_weight(FontWeight::MEDIUM),
+                                )
+                                .child(self.dropdown(
+                                    "reasoning",
+                                    "Reasoning effort",
+                                    &self.draft.cleanup.reasoning_effort,
+                                    &[
+                                        ("", "Default"),
+                                        ("low", "Low"),
+                                        ("medium", "Medium"),
+                                        ("high", "High"),
+                                    ],
+                                    cx,
+                                ))
+                        }))
+                    }),
+            )
     }
     fn updates(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
@@ -557,6 +664,52 @@ impl Workspace {
             ),
             false,
         ));
-        page
+        let expanded = self.expanded == Some("licences");
+        page.child(
+            button(
+                p,
+                cx,
+                "model-licences",
+                "Model licences",
+                Tone::Quiet,
+                Cmd::Expand("licences"),
+            )
+            .aria_expanded(expanded),
+        )
+        .when(expanded, |d| {
+            d.children(
+                models::catalog()
+                    .iter()
+                    .filter(|m| !m.retired() || self.library.installed.get(&m.id) == Some(&true))
+                    .map(|m| {
+                        note(
+                            format!(
+                                "{} - {} ({})",
+                                m.label, m.licence.attribution, m.licence.url
+                            ),
+                            p,
+                        )
+                        .py(px(6.))
+                    }),
+            )
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::online_choices;
+    #[test]
+    fn online_cards_preserve_custom_models_and_do_not_duplicate_the_default() {
+        let default = crate::config::Config::default().stt.model;
+        assert_eq!(
+            online_choices(true, &default)
+                .iter()
+                .filter(|id| **id == default)
+                .count(),
+            1
+        );
+        assert_eq!(online_choices(false, "custom-stt"), ["custom-stt"]);
+        assert!(online_choices(true, "other-stt").contains(&"other-stt"));
     }
 }

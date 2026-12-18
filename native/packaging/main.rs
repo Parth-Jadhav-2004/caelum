@@ -152,9 +152,17 @@ fn main() -> Result<()> {
         smoke.env_remove("LD_LIBRARY_PATH");
     }
     let result = output_text(&mut smoke)?;
+    let expected = caelum_native::models::catalog()
+        .iter()
+        .filter(|model| !model.retired())
+        .map(|model| model.id.as_str());
     ensure!(
-        result.lines().count() == 11 && result.contains("whisper-turbo"),
-        "Staged runtime smoke test failed."
+        !result.is_empty()
+            && result
+                .lines()
+                .map(|line| line.split('\t').next().unwrap_or_default())
+                .eq(expected),
+        "Staged model list does not match the active catalog."
     );
     println!("Verified {size} installed bytes before installer bookkeeping.");
     if cfg!(windows) {

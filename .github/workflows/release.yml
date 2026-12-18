@@ -105,12 +105,12 @@ jobs:
             dnf install -y ./dist/native/*.rpm
           fi
           profile=$(mktemp -d)
-          caelum --profile "$profile" models list | grep parakeet-110m
+          caelum --profile "$profile" models list | grep '^parakeet-v3[[:space:]]'
           xvfb-run -a caelum --profile "$profile" hud-demo --seconds 1
           if [[ "$CAELUM_RELEASE_TARGET" == ubuntu-24.04 ]]; then
             (cd native && env -u CAELUM_RELEASE_TARGET "${package[@]}" --distribution=appimage)
             image=$(find dist/native -maxdepth 1 -name '*.AppImage')
-            APPIMAGE_EXTRACT_AND_RUN=1 "$image" --profile "$profile" models list | grep parakeet-110m
+            APPIMAGE_EXTRACT_AND_RUN=1 "$image" --profile "$profile" models list | grep '^parakeet-v3[[:space:]]'
             mv "$image" "dist/native/c${image##*/C}"
           fi
           python3 scripts/release_candidate.py record dist/native "$CAELUM_RELEASE_TARGET"

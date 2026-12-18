@@ -83,13 +83,15 @@ stays literal.
 
 ### On this computer
 
-Settings → Transcription offers **On this computer | Online**. The local
+Switch between **Offline** and **Online** on Home or select an engine card in **Models**. Manage online credentials and provider settings in **Models**. The local
 picker includes Parakeet, Cohere Transcribe 2 Nano (528 MB), Cohere Transcribe 2
 (2.4 GB, for machines with at least 8 GB RAM), the original Cohere Transcribe,
 and Whisper. Use **Show all models** to see additional options. Hardware and
 language guide the recommendation; Hindi and other Indian languages are pointed
 to Online for now. Downloads are resumable, verified against pinned SHA-256
-values, and never start without your action.
+values, and never start without your action. Choose **Delete** on an inactive installed model to remove its files after confirmation. Switch away from an active model or fallback first.
+
+On Home and History, **Copy transcript** beside Delete copies the full saved entry, including line breaks. Dictation delivery does not use the clipboard.
 
 Local dictations do not upload audio or refinement text. Fallback is **off by
 default**. “Use Online instead” explicitly authorizes uploading a dictation only
@@ -99,7 +101,7 @@ record the engine actually used. Update checks remain controlled separately.
 
 Existing configs without an engine remain Online. The old `cloud` spelling
 migrates to `online`. Retired executable/GGML-path options are ignored on upgrade;
-choose a catalog model in Settings.
+choose a catalog model in Models.
 
 The native package contains the speech runtimes. Download weights explicitly into a disposable profile for testing.
 
@@ -131,12 +133,12 @@ for Whisper and 60 seconds for Parakeet. Vocabulary echoes and subtitle boilerpl
 are filtered. For known English speech, offline cleanup also removes “um” and “uh”. All languages support
 Dictionary replacements without uploading text.
 
-Settings → Transcription offers Auto, GPU and CPU execution and an idle unload
+Models offers Auto, GPU and CPU execution and an idle unload
 period (five minutes by default; Never keeps the model resident). The base install
 includes CPU inference. For Parakeet and other sherpa models, see
 [optional NVIDIA setup and platform verification](nvidia.md). GPU mode uses
 Vulkan for Cohere Transcribe 2 and Nano and requires CUDA for the other backends.
-Transcribe 2 Auto can use CPU without any GPU setup. Settings reports the
+Transcribe 2 Auto can use CPU without any GPU setup. Models reports the
 loaded device. x86-64 processors without AVX2 are directed to Online before native
 runtimes are imported.
 

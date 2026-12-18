@@ -91,7 +91,10 @@ pub fn handle(p: &Profile, args: &[String]) -> Result<bool> {
             );
             match action {
                 "list" => {
-                    for m in models::catalog() {
+                    for m in models::catalog()
+                        .iter()
+                        .filter(|m| !m.retired() || m.installed(p, false))
+                    {
                         println!(
                             "{}\t{}\t{:.0} MB\t{}",
                             m.id,
@@ -154,7 +157,7 @@ pub fn handle(p: &Profile, args: &[String]) -> Result<bool> {
         "install-nvidia" => {
             ensure!(args.len() == 1, "Unexpected install arguments.");
             models::nvidia::install(p)?;
-            println!("NVIDIA runtime is ready. Choose Auto or GPU under Settings → Transcription.");
+            println!("NVIDIA runtime is ready. Choose Auto or GPU under Models.");
         }
         "benchmark" => benchmark::run(p, &args[1..])?,
         _ => bail!("Unknown command. See --help."),

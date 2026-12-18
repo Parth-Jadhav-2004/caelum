@@ -69,6 +69,7 @@ enum Page {
     Insights,
     History,
     Dictionary,
+    Models,
     Settings,
 }
 impl Page {
@@ -78,6 +79,7 @@ impl Page {
             Self::Insights => "Insights",
             Self::History => "History",
             Self::Dictionary => "Dictionary",
+            Self::Models => "Models",
             Self::Settings => "Settings",
         }
     }
@@ -87,6 +89,7 @@ impl Page {
             Self::Insights => Icon::ChartNoAxesColumn,
             Self::History => Icon::Clock3,
             Self::Dictionary => Icon::BookOpen,
+            Self::Models => Icon::Cpu,
             Self::Settings => Icon::Settings,
         }
     }
@@ -94,7 +97,6 @@ impl Page {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tab {
     General,
-    Speech,
     Dictionary,
     Privacy,
     Appearance,
@@ -105,7 +107,6 @@ impl Tab {
     fn label(self) -> &'static str {
         match self {
             Self::General => "General",
-            Self::Speech => "Transcription",
             Self::Dictionary => "Dictionary",
             Self::Privacy => "Privacy & data",
             Self::Appearance => "Appearance",
@@ -140,6 +141,7 @@ enum Cmd {
     Reload,
     Startup,
     Launcher,
+    CopyTranscript(String),
     View(String),
     Correct(String),
     Delete(Option<String>),
@@ -182,16 +184,15 @@ struct Library {
     partial: BTreeMap<String, u64>,
     queue: VecDeque<String>,
     active: Option<Transfer>,
-    detail: Option<String>,
     menu: Option<model_menu::Menu>,
     selected: Option<String>,
     pending: Option<String>,
+    activate_local: bool,
     loading: Option<String>,
     expanded: bool,
     radios: BTreeMap<String, model_picker::Radio>,
     storage_bytes: u64,
     available: u64,
-    decode: BTreeMap<String, f64>,
     errors: BTreeMap<String, String>,
 }
 struct Workspace {
@@ -203,7 +204,7 @@ struct Workspace {
     detail_focus: FocusHandle,
     history_menu_focus: FocusHandle,
     history_delete_focus: FocusHandle,
-    overlay: [FocusHandle; 8],
+    overlay: [FocusHandle; 10],
     profile: Profile,
     cfg: Config,
     draft: Config,
@@ -247,6 +248,8 @@ struct Workspace {
     activity: activity::Activity,
     query: String,
     limit: u32,
+    copied: Option<String>,
+    copy_reset: Option<Task<()>>,
     opened: Option<String>,
     latest: Option<Entry>,
     result_detail: Option<String>,
@@ -334,6 +337,8 @@ impl Workspace {
             activity: activity::Activity::default(),
             query: String::new(),
             limit: 50,
+            copied: None,
+            copy_reset: None,
             opened: None,
             latest: None,
             result_detail: None,

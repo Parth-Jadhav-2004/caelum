@@ -15,8 +15,8 @@ impl Radio {
     }
 }
 
-fn languages(m: &Model, all: bool) -> String {
-    let mut result = if m.languages.iter().any(|code| code == "*") {
+fn languages(m: &Model) -> String {
+    if m.languages.iter().any(|code| code == "*") {
         "99 languages".into()
     } else {
         let names = m
@@ -24,7 +24,7 @@ fn languages(m: &Model, all: bool) -> String {
             .iter()
             .map(|code| home::language(code))
             .collect::<Vec<_>>();
-        if !all && names.len() > 3 {
+        if names.len() > 3 {
             format!(
                 "{} languages, including {}",
                 names.len(),
@@ -33,11 +33,7 @@ fn languages(m: &Model, all: bool) -> String {
         } else {
             names.join(", ")
         }
-    };
-    if all && m.auto_language {
-        result.push_str(" · Detects the language automatically");
     }
-    result
 }
 
 fn transfer_label(status: &str) -> &str {
@@ -75,7 +71,7 @@ impl Workspace {
             return false;
         };
         let target = enabled[(i + if forward { 1 } else { enabled.len() - 1 }) % enabled.len()];
-        self.library.selected = Some(target.id.clone());
+        self.dispatch(Cmd::Model("choose", target.id.clone()), w, cx);
         let radio = &self.library.radios[&target.id];
         w.focus(&radio.focus, cx);
         scroll::reveal_focus(w, cx);
@@ -83,6 +79,9 @@ impl Workspace {
         true
     }
     pub(super) fn model_available(&self, m: &Model) -> Option<String> {
+        if m.retired() {
+            return Some("Retired. Choose a replacement model.".into());
+        }
         if self.library.installed.get(&m.id) == Some(&true) {
             return None;
         }
@@ -128,9 +127,9 @@ impl Workspace {
         let lang = self.value("language", cx);
         let chosen = self.selected_model(&lang).map(|m| m.id.as_str());
         let storage = bytes(self.library.storage_bytes);
-        root = root.child(note(format!("Models use {storage}"), p).pt(px(16.)));
+
         let recommended = models::recommend(&lang);
-        if recommended.is_none() {
+        if recommended.is_none() && !self.progress.complete {
             root = root.child(text(
                 "No speech model is recommended for this language on this computer.",
                 14.,
@@ -140,40 +139,64 @@ impl Workspace {
         let total = models::memory_mb().0;
         let hidden = models::catalog()
             .iter()
-            .filter(|m| !self.is_visible(m, chosen, total))
+            .filter(|m| !m.retired() && !self.is_visible(m, chosen, total))
             .count();
         let visible = models::catalog()
             .iter()
-            .filter(|m| self.library.expanded || self.is_visible(m, chosen, total))
+            .filter(|m| {
+                if m.retired() {
+                    self.progress.complete
+                        && (self.library.installed.get(&m.id) == Some(&true)
+                            || self.library.needs_check.contains(&m.id)
+                            || self.library.partial.get(&m.id).is_some_and(|n| *n > 0))
+                } else {
+                    self.library.expanded || self.is_visible(m, chosen, total)
+                }
+            })
             .collect::<Vec<_>>();
         let mut group = vstack()
             .id("model-list")
             .role(Role::RadioGroup)
             .aria_label("Speech model")
             .gap(px(12.));
-        let columns = if !self.progress.complete && self.shell.width >= 1280. {
+        let columns = if self.progress.complete {
+            self.model_layout().1
+        } else if self.shell.width >= 1280. {
             2
         } else {
             1
         };
         for chunk in visible.chunks(columns) {
-            let mut row = hstack().items_start().gap(px(12.)).flex_shrink_0();
+            let mut row = hstack().items_stretch().gap(px(12.)).flex_shrink_0();
             for m in chunk {
-                let recommendation = (recommended == Some(m.id.as_str()))
-                    .then(|| home::language(if lang.is_empty() { "en" } else { &lang }));
-                row = row.child(vstack().flex_1().child(self.model_card(
-                    m,
-                    chosen == Some(m.id.as_str()),
-                    recommendation,
-                    cx,
-                )));
+                let recommendation = (!self.progress.complete
+                    && recommended == Some(m.id.as_str()))
+                .then(|| home::language(if lang.is_empty() { "en" } else { &lang }));
+                row = row.child(
+                    self.model_card(
+                        m,
+                        if self.progress.complete {
+                            self.cfg.stt.engine == "local"
+                                && self.cfg.stt.local_model == m.id
+                                && self.library.installed.get(&m.id) == Some(&true)
+                        } else {
+                            chosen == Some(m.id.as_str())
+                        },
+                        recommendation,
+                        cx,
+                    )
+                    .flex_1()
+                    .min_w_0(),
+                );
             }
-            if chunk.len() < columns {
+            for _ in chunk.len()..columns {
                 row = row.child(space());
             }
             group = group.child(row);
         }
-        root = root.child(group);
+        root = root
+            .child(group)
+            .child(note(format!("Models use {storage}"), p));
         if hidden > 0 {
             let label = if self.library.expanded {
                 "Show fewer models".into()
@@ -208,77 +231,6 @@ impl Workspace {
             );
         }
         root
-    }
-    fn model_notes(&self, m: &Model) -> Div {
-        let p = self.p;
-        let full = |s: String| note(s, p).line_height(px(24.));
-        let field = |label: &str, value: String| {
-            let medium = HighlightStyle {
-                font_weight: Some(FontWeight::MEDIUM),
-                ..Default::default()
-            };
-            div()
-                .min_w_0()
-                .text_size(px(12.))
-                .line_height(px(24.))
-                .text_color(p.quiet)
-                .child(
-                    StyledText::new(format!("{label} {value}"))
-                        .with_highlights([(0..label.len(), medium)]),
-                )
-        };
-        let memory = if m.min_ram_available_mb >= 1024 {
-            format!("{} GiB", m.min_ram_available_mb as f64 / 1024.)
-        } else {
-            format!("{} MiB", m.min_ram_available_mb)
-        };
-        let timing = if m.reference_wait_ms.is_some() {
-            "Reference timing uses 7–17 second English clips on an Intel i5-13450HX CPU."
-        } else {
-            "This model has no reference timing yet."
-        };
-        let url = m.licence.url.clone();
-        let directory = m.path(&self.profile).display().to_string();
-        vstack()
-            .pt(px(8.))
-            .gap(px(4.))
-            .child(field("Languages:", languages(m, true)))
-            .child(field(
-                "Timing:",
-                format!("{timing} Your wait varies with hardware and recording length."),
-            ))
-            .when(m.min_ram_available_mb > 0, |d| {
-                d.child(field(
-                    "Memory:",
-                    format!("Needs at least {memory} free to load"),
-                ))
-            })
-            .child(
-                hstack()
-                    .focus_target()
-                    .flex_wrap()
-                    .gap(px(4.))
-                    .child(full("Licence:".into()).font_weight(FontWeight::MEDIUM))
-                    .child(
-                        full(m.licence.attribution.clone())
-                            .id(SharedString::from(format!("licence-{}", m.id)))
-                            .underline()
-                            .tab_index(0)
-                            .role(Role::Link)
-                            .rounded(px(4.))
-                            .link_focus(p)
-                            .aria_label(m.licence.attribution.clone())
-                            .cursor_pointer()
-                            .on_click(move |_, _, cx| cx.open_url(&url)),
-                    ),
-            )
-            .child(
-                hstack()
-                    .flex_wrap()
-                    .gap(px(8.))
-                    .child(full("Stored in:".into()).font_weight(FontWeight::MEDIUM))
-                    .child(full(directory)),
-            )
     }
     pub(super) fn model_progress(&self, m: &Model) -> Option<Div> {
         let p = self.p;
@@ -362,7 +314,7 @@ impl Workspace {
         hstack()
             .gap(px(4.))
             .flex_wrap()
-            .when(!queued, |d| {
+            .when(!queued && !m.retired(), |d| {
                 d.child(if active.is_some() {
                     btn("pause", "Pause")
                 } else {
@@ -407,6 +359,9 @@ impl Workspace {
         if loading && !ready {
             return controls.child(note("Loading…", p).px(px(8.)));
         }
+        if m.retired() && !ready {
+            return controls;
+        }
         if !ready {
             return controls.child(
                 btn(
@@ -424,13 +379,24 @@ impl Workspace {
             let status = if loading {
                 "Loading…"
             } else if self.engine.local.loaded().is_some_and(|s| s.id == *id) {
-                "Ready · in use"
+                "In use"
             } else {
-                "Resting · loads when needed"
+                "Selected"
             };
             controls = controls.child(note(status, p).px(px(8.)));
         } else {
-            controls = controls.child(btn("use", "Use"));
+            controls = controls.child(
+                button(
+                    p,
+                    cx,
+                    format!("delete-model-{id}"),
+                    "Delete",
+                    Tone::NeutralOn(surface),
+                    command("ask-remove"),
+                )
+                .aria_label(format!("Delete {}", m.label))
+                .h(px(32.)),
+            );
         }
         controls.child(self.model_menu(m, cx))
     }
@@ -445,7 +411,8 @@ impl Workspace {
         let id = &m.id;
         let installed = self.library.installed.get(id) == Some(&true);
         let needs_check = self.library.needs_check.contains(id);
-        let in_use = self.cfg.stt.engine == "local" && self.cfg.stt.local_model == *id;
+        let in_use = (self.cfg.stt.engine == "local" || self.cfg.stt.fallback == "local")
+            && self.cfg.stt.local_model == *id;
         let blocked = self.model_available(m);
         let selectable = blocked.is_none() && self.library.loading.is_none();
         let model = id.clone();
@@ -456,6 +423,7 @@ impl Workspace {
             v.dispatch(Cmd::Model("choose", model.clone()), w, cx)
         };
         let mut radio = hstack()
+            .when(selectable, |d| d.cursor_pointer())
             .id(SharedString::from(format!("model-radio-{id}")))
             .role(Role::RadioButton)
             .aria_label(m.label.clone())
@@ -466,9 +434,9 @@ impl Workspace {
             })
             .track_focus(&self.library.radios[id].focus.clone().tab_stop(
                 selectable
-                    && (chosen
-                        || self.library.selected.is_none()
-                            && self.draft.stt.local_model.is_empty()),
+                    && (self.progress.complete
+                        || chosen
+                        || self.selected_model(&self.value("language", cx)).is_none()),
             ))
             .size(px(16.))
             .mt(px(4.))
@@ -483,14 +451,9 @@ impl Workspace {
             radio = radio.child(div().size(px(10.)).rounded_full().bg(p.primary));
         }
         if selectable {
-            radio = radio.cursor_pointer().on_click(cx.listener(choose.clone()));
+            radio = radio.on_click(cx.listener(choose.clone()));
         }
-        let label = text(m.label.clone(), 14., p.ink)
-            .font_weight(FontWeight::MEDIUM)
-            .id(SharedString::from(format!("model-label-{id}")))
-            .when(selectable, |d| {
-                d.cursor_pointer().on_click(cx.listener(choose))
-            });
+        let label = text(m.label.clone(), 14., p.ink).font_weight(FontWeight::MEDIUM);
         let mut title = hstack()
             .items_baseline()
             .flex_wrap()
@@ -499,33 +462,7 @@ impl Workspace {
         if let Some(name) = recommended {
             title = title.child(note(format!("Recommended for {name}"), p));
         }
-        let loaded = self
-            .engine
-            .local
-            .loaded()
-            .filter(|s| s.id == *id && s.decode_ms > 0.);
-        let decode = loaded
-            .map(|s| s.decode_ms)
-            .or_else(|| self.library.decode.get(id).copied());
-        let timing = if let Some(ms) = decode {
-            format!("{:.1} s last time", ms / 1000.)
-        } else if let Some(ms) = m.reference_wait_ms {
-            format!("about {:.1} s on a reference CPU", ms as f64 / 1000.)
-        } else {
-            "Measured after your first dictation".into()
-        };
-        let mut copy = vstack()
-            .gap(px(4.))
-            .child(note(format!("Wait when you stop: {timing}"), p));
-        if let Some(wer) = m.wer.open_asr_latest.or(m.wer.open_asr_v1_1) {
-            copy = copy.child(note(
-                format!(
-                    "About 1 in {:.0} words wrong (English tests)",
-                    (100. / wer).round().max(1.)
-                ),
-                p,
-            ));
-        }
+        let mut copy = vstack().gap(px(4.));
         let status = if let Some(a) = self.library.active.as_ref().filter(|a| a.id == *id) {
             transfer_label(a.progress.status)
         } else if self.library.queue.contains(id) {
@@ -541,18 +478,37 @@ impl Workspace {
         } else {
             "Not installed"
         };
-        copy = copy
-            .child(note(format!("Languages: {}", languages(m, false)), p))
-            .child(note(format!("Download: {}", bytes(m.download_bytes)), p))
-            .child(note(status, p));
+        let size = bytes(if installed {
+            m.disk_bytes
+        } else {
+            m.download_bytes
+        });
+        let language = if m.languages.len() > 3 {
+            format!("{} languages", m.languages.len())
+        } else {
+            languages(m)
+        };
+        copy = copy.child(note(format!("{language} / {size}"), p));
+        if !self.progress.complete || needs_check || installed && !in_use {
+            copy = copy.child(note(status, p));
+        }
         let info = hstack()
             .focus_target()
-            .gap(px(12.))
+            .gap(px(8.))
             .items_start()
             .min_w_0()
-            .flex_1()
-            .child(radio)
-            .child(vstack().flex_1().gap(px(1.)).child(title).child(copy));
+            .when(!m.retired(), |d| d.child(radio))
+            .child(
+                vstack()
+                    .flex_1()
+                    .gap(px(1.))
+                    .child(title)
+                    .child(copy)
+                    .id(SharedString::from(format!("model-info-{id}")))
+                    .when(selectable, |d| {
+                        d.cursor_pointer().on_click(cx.listener(choose))
+                    }),
+            );
         let progress = self.model_progress(m);
         let surface = if chosen { p.panel } else { p.bg };
         let actions = if progress.is_some() {
@@ -560,15 +516,15 @@ impl Workspace {
         } else {
             self.model_actions(m, installed, in_use, !selectable, surface, cx)
         };
-        let first = hstack()
-            .items_start()
-            .flex_wrap()
-            .gap(px(12.))
+        let first = vstack()
+            .gap(px(10.))
+            .justify_between()
+            .when(self.progress.complete, |d| d.min_h(px(106.)))
             .child(info)
             .child(actions);
         let mut card = vstack()
             .rounded(px(10.))
-            .p(px(16.))
+            .p(px(12.))
             .border_1()
             .border_color(if chosen { p.ink } else { p.border })
             .when(chosen, |d| d.bg(p.panel))
@@ -583,43 +539,20 @@ impl Workspace {
         if let Some(error) = self.library.errors.get(id) {
             card = card.child(text(error.clone(), 12., p.danger).mt(px(8.)));
         }
-        let open = self.library.detail.as_ref() == Some(id);
-        let detail = button(
-            p,
-            cx,
-            format!("model-details-{id}"),
-            "Details",
-            Tone::Quiet,
-            Cmd::Model("details", id.clone()),
-        )
-        .aria_expanded(open)
-        .mt(px(12.))
-        .h(px(32.))
-        .px_0()
-        .gap(px(4.))
-        .text_size(px(12.))
-        .font_weight(FontWeight::NORMAL)
-        .text_color(p.quiet)
-        .child(glyph(Icon::ChevronDown, 12., p.quiet));
-        let tools = hstack()
-            .gap(px(16.))
-            .child(detail)
-            .when(can_recheck, |row| {
-                row.child(
-                    button(
-                        p,
-                        cx,
-                        format!("verify-{id}"),
-                        "Check files",
-                        Tone::NeutralOn(surface),
-                        Cmd::Model("verify", id.clone()),
-                    )
-                    .aria_label(format!("Check files for {}", m.label))
-                    .mt(px(12.))
-                    .h(px(32.)),
+        card.when(can_recheck, |row| {
+            row.child(
+                button(
+                    p,
+                    cx,
+                    format!("verify-{id}"),
+                    "Check files",
+                    Tone::NeutralOn(surface),
+                    Cmd::Model("verify", id.clone()),
                 )
-            });
-        card.child(tools)
-            .when(open, |d| d.child(self.model_notes(m)))
+                .aria_label(format!("Check files for {}", m.label))
+                .mt(px(12.))
+                .h(px(32.)),
+            )
+        })
     }
 }

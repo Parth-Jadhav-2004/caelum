@@ -38,7 +38,8 @@ impl Menu {
 
 impl Workspace {
     fn model_in_use(&self, id: &str) -> bool {
-        self.cfg.stt.engine == "local" && self.cfg.stt.local_model == id
+        (self.cfg.stt.engine == "local" || self.cfg.stt.fallback == "local")
+            && self.cfg.stt.local_model == id
     }
 
     pub(super) fn close_model_menu(&mut self, w: &mut Window, cx: &mut Context<Self>) {
