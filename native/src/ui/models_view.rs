@@ -103,13 +103,17 @@ impl Workspace {
         };
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = async_channel::unbounded();
+        self.library.paused.remove(&id);
+        let received = self.library.partial.get(&id).copied().unwrap_or_default();
         self.library.active = Some(Transfer {
             id: id.clone(),
             stop: stop.clone(),
             cancel: false,
+            from: model_picker::fraction(received, model.download_bytes),
+            updated: std::time::Instant::now(),
             progress: models::Download {
                 status: "Starting",
-                received: 0,
+                received,
                 total: model.download_bytes,
             },
         });
@@ -124,6 +128,15 @@ impl Workspace {
                 if weak
                     .update(cx, |view, cx| {
                         if let Some(active) = &mut view.library.active {
+                            let now = std::time::Instant::now();
+                            if event.total != 0 || active.progress.total != 0 {
+                                active.from = if active.progress.total == 0 {
+                                    0.
+                                } else {
+                                    active.width(now)
+                                };
+                                active.updated = now;
+                            }
                             active.progress = event;
                         }
                         if view.page == Page::Models || !view.progress.complete {
@@ -141,12 +154,17 @@ impl Workspace {
                     return;
                 };
                 if active.cancel {
+                    view.library.partial.remove(&model.id);
                     if let Err(e) = model.cancel(&view.profile) {
                         view.error(e.to_string());
                     } else {
                         view.info("Download cancelled.");
                     }
                 } else if result.is_ok() {
+                    view.library
+                        .completed
+                        .insert(model.id.clone(), std::time::Instant::now());
+                    view.library.partial.remove(&model.id);
                     view.library.errors.remove(&model.id);
                     view.library.needs_check.remove(&model.id);
                     view.library.installed.insert(model.id.clone(), true);
@@ -156,6 +174,10 @@ impl Workspace {
                         view.info(format!("{} is downloaded and verified.", model.label));
                     }
                 } else if active.stop.load(Ordering::Acquire) {
+                    view.library.paused.insert(model.id.clone());
+                    view.library
+                        .partial
+                        .insert(model.id.clone(), active.progress.received);
                     view.info("Download paused. You can resume it later.");
                 } else if let Err(error) = result {
                     view.library
@@ -195,7 +217,10 @@ impl Workspace {
                 self.notice = None;
                 w.focus(&self.library.radios[id].focus, cx);
             }
-            "all" => self.library.expanded = !self.library.expanded,
+            "all" => {
+                self.library.card_order.clear();
+                self.library.expanded = !self.library.expanded;
+            }
             "menu" => self.toggle_model_menu(id, w.last_input_was_keyboard(), w, cx),
             "ask-remove" => {
                 self.can_edit()?;
@@ -218,7 +243,9 @@ impl Workspace {
                 );
                 // Save a just-changed speech mode before recording the new selection.
                 self.flush(w, cx)?;
+                self.remember_card_order(cx);
                 self.queue_selection(Some(id))?;
+                self.library.completed.remove(id);
                 self.library.selected = Some(id.into());
                 self.library.errors.remove(id);
                 self.library.queue.push_back(m.id.clone());
@@ -226,8 +253,12 @@ impl Workspace {
                 self.start_next(w, cx);
             }
             "cancel" | "pause" => {
-                if verb == "cancel" && self.library.pending.as_deref() == Some(id) {
-                    self.queue_selection(None)?;
+                if verb == "cancel" {
+                    if self.library.pending.as_deref() == Some(id) {
+                        self.queue_selection(None)?;
+                    }
+                    self.library.paused.remove(id);
+                    self.library.partial.remove(id);
                 }
                 if let Some(active) = &mut self.library.active
                     && active.id == id

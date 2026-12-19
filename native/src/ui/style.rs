@@ -418,6 +418,8 @@ pub(super) fn button(
             | Tone::DisabledOutline(_)
             | Tone::DisabledSecondary(_)
     );
+    let allow_hover =
+        id.as_ref() != "setup-download" && !matches!(cmd, Cmd::Help | Cmd::Tab(_) | Cmd::Model(..));
     let hover = match tone {
         Tone::Primary => p.primary.opacity(0.9),
         Tone::Secondary => p.hover.opacity(0.8),
@@ -454,9 +456,7 @@ pub(super) fn button(
         .whitespace_nowrap()
         .when(enabled, |d| {
             d.cursor_pointer()
-                .when(!matches!(cmd, Cmd::Help | Cmd::Tab(_)), |d| {
-                    d.hover(move |s| s.bg(hover))
-                })
+                .when(allow_hover, |d| d.hover(move |s| s.bg(hover)))
                 .keyboard_focus(p.keyboard_cues, move |s| {
                     let s = if matches!(tone, Tone::QuietOn(_)) {
                         s.bg(focus_bg)
@@ -553,6 +553,7 @@ pub(super) fn icon_button(
 ) -> Stateful<Div> {
     let label = label.to_owned();
     let id: SharedString = id.into();
+    let cancel = matches!(cmd, Cmd::Model("cancel", _));
     hstack()
         .focus_target()
         .id(id)
@@ -565,9 +566,10 @@ pub(super) fn icon_button(
         .aria_label(label.clone())
         .tab_index(0)
         .text_color(p.quiet)
-        .when(!matches!(cmd, Cmd::Tab(Tab::Updates)), |d| {
-            d.hover(move |s| s.bg(p.hover).text_color(p.ink))
-        })
+        .when(
+            !matches!(cmd, Cmd::Tab(Tab::Updates) | Cmd::Model(..)),
+            |d| d.hover(move |s| s.bg(p.hover).text_color(p.ink)),
+        )
         .keyboard_focus(p.keyboard_cues, move |s| s.border_1().border_color(p.ring))
         // A tooltip on the menu trigger can cover the export warning while
         // the pointer stays over the button. Keep its accessible label.
@@ -583,7 +585,11 @@ pub(super) fn icon_button(
             },
         )
         .on_click(cx.listener(move |v, _, w, cx| v.dispatch(cmd.clone(), w, cx)))
-        .child(glyph(icon, 16., p.ink).size_full())
+        .child(if cancel {
+            glyph(icon, 15., p.quiet).size_full()
+        } else {
+            glyph(icon, 16., p.ink).size_full()
+        })
 }
 pub(super) fn toggle(
     p: Palette,

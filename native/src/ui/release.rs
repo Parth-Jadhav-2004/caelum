@@ -104,7 +104,7 @@ impl Workspace {
                 ))
             });
         page.child(self.setting(
-            concat!("Caelum ", env!("CARGO_PKG_VERSION")),
+            &format!("Caelum {}", updates::embedded_version()),
             &detail,
             buttons,
             false,

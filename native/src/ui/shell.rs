@@ -499,7 +499,7 @@ impl Workspace {
                             ])
                         }),
                     )
-                    .child(note(env!("CARGO_PKG_VERSION"), p)),
+                    .child(note(crate::updates::embedded_version(), p)),
             )
         })
     }
@@ -777,7 +777,7 @@ impl Workspace {
             Page::Home => self.home(window, cx),
             Page::History => self.history(window, cx),
             Page::Insights => self.insights(cx),
-            Page::Models => self.models_page(cx),
+            Page::Models => self.models_page(window, cx),
             Page::Settings => unreachable!(),
             Page::Dictionary => self.dictionary(cx),
         };

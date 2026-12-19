@@ -238,7 +238,7 @@ impl Workspace {
         }
         cards
     }
-    fn local_setup(&self, cx: &Context<Self>) -> Div {
+    fn local_setup(&self, window: &Window, cx: &Context<Self>) -> Div {
         let p = self.p;
         vstack()
             .gap(px(12.))
@@ -265,7 +265,7 @@ impl Workspace {
                         cx,
                     )),
             )
-            .child(self.models(cx))
+            .child(self.models(window, cx))
     }
     fn service(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
@@ -464,7 +464,7 @@ impl Workspace {
             cx,
         ))
     }
-    fn footer(&self, pad: f32, cx: &Context<Self>) -> Div {
+    fn footer(&self, window: &Window, pad: f32, cx: &Context<Self>) -> Div {
         let p = self.p;
         let step = self.wizard.step;
         let local = !self.shell.manage_keys && self.draft.stt.engine == "local";
@@ -484,13 +484,8 @@ impl Workspace {
             && step > 2
             && let Some(m) = selected
         {
-            if let Some(progress) = self.model_progress(m) {
-                footer = footer.child(
-                    hstack()
-                        .gap(px(8.))
-                        .child(progress.flex_1())
-                        .child(self.transfer_controls(m, p.bg, cx)),
-                );
+            if self.model_progress(m).is_some() {
+                footer = footer.child(self.model_card(m, true, None, window, cx));
             } else if self.library.loading.as_ref() == Some(&m.id) {
                 footer = footer.child(note("Loading speech model…", p));
             } else if let Some(error) = self.library.errors.get(&m.id) {
@@ -606,7 +601,11 @@ impl Workspace {
                 .child(button(
                     p,
                     cx,
-                    "setup-next",
+                    if step == 2 && local && download {
+                        "setup-download"
+                    } else {
+                        "setup-next"
+                    },
                     next,
                     if enabled {
                         Tone::Primary
@@ -727,7 +726,7 @@ impl Workspace {
         let (title, form) = match step {
             0 => ("Check your microphone", self.setup_microphone(cx)),
             1 => ("Choose how to dictate", self.categories(window, cx)),
-            2 if local => ("Download a local model", self.local_setup(cx)),
+            2 if local => ("Download a local model", self.local_setup(window, cx)),
             2 => (
                 if self.shell.manage_keys {
                     "Manage keys"
@@ -765,7 +764,7 @@ impl Workspace {
         vstack()
             .size_full()
             .child(self.viewport(page, cx))
-            .child(self.footer(pad, cx))
+            .child(self.footer(window, pad, cx))
     }
 }
 

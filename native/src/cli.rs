@@ -52,8 +52,8 @@ pub fn handle(p: &Profile, args: &[String]) -> Result<bool> {
             ensure!(args.len() == 1, "Unexpected control arguments.");
             return Ok(false);
         }
-        "-h" | "--help" => println!("Caelum {}\n{}", env!("CARGO_PKG_VERSION"), HELP),
-        "--version" => println!("Caelum {}", env!("CARGO_PKG_VERSION")),
+        "-h" | "--help" => println!("Caelum {}\n{}", crate::updates::embedded_version(), HELP),
+        "--version" => println!("Caelum {}", crate::updates::embedded_version()),
         "init" => {
             let path = &p.settings;
             let mut file =
@@ -241,7 +241,7 @@ fn doctor(p: &Profile) -> Result<()> {
         serde_json::to_string_pretty(&json!({
             "engine":cfg.stt.engine,"backend":crate::config::resolve_backend(&cfg.app.backend),"capabilities":capabilities,"logical_cpus":models::logical_cores(),
             "memory_mb":total,"available_mb":available,"input_devices":devices.len(),"checks":checks,
-            "desktop":cfg!(feature="desktop"),"version":env!("CARGO_PKG_VERSION")
+            "desktop":cfg!(feature="desktop"),"version":crate::updates::embedded_version()
         }))?
     );
     ensure!(checks.values().all(|ok| *ok), "Some checks need attention.");
