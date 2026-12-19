@@ -267,7 +267,7 @@ pub(crate) fn hex_lower(bytes: &[u8]) -> String {
     out
 }
 
-pub(crate) fn sha256_bytes(bytes: &[u8]) -> String {
+pub fn sha256_bytes(bytes: &[u8]) -> String {
     hex_lower(&Sha256::digest(bytes))
 }
 
