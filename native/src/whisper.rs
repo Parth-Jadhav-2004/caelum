@@ -223,9 +223,28 @@ fn require_active(stop: &AtomicBool) -> Result<()> {
     Ok(())
 }
 
+// Older Systran tokenizers stop at <|notimestamps|>. CTranslate2 still
+// generates timestamp IDs from the package's full vocabulary.txt.
+fn first_timestamp(dir: &Path, tokenizer: &Tokenizer) -> Result<u32> {
+    if let Some(id) = tokenizer.token_to_id("<|0.00|>") {
+        return Ok(id);
+    }
+    let marker = tokenizer
+        .token_to_id("<|notimestamps|>")
+        .context("Missing timestamp marker.")?;
+    let vocabulary = std::fs::read_to_string(dir.join("vocabulary.txt"))?;
+    let mut entries = vocabulary.lines().skip(marker as usize);
+    ensure!(
+        entries.next() == Some("<|notimestamps|>") && entries.next() == Some("<|0.00|>"),
+        "Inconsistent Whisper timestamp vocabulary."
+    );
+    Ok(marker + 1)
+}
+
 pub struct Whisper {
     model: Model,
     tokenizer: Tokenizer,
+    timestamp: u32,
     mel: Mel,
     dir: PathBuf,
     threads: i32,
@@ -281,6 +300,7 @@ impl Whisper {
         }
         Ok(Self {
             model,
+            timestamp: first_timestamp(dir, &tokenizer)?,
             tokenizer,
             mel: Mel::new(bands)?,
             dir: dir.into(),
@@ -419,10 +439,7 @@ impl Whisper {
             lang = token.trim_start_matches("<|").trim_end_matches("|>").into();
             task.extend([token, "<|transcribe|>".into()]);
         }
-        let timestamp = self
-            .tokenizer
-            .token_to_id("<|0.00|>")
-            .context("Missing timestamp vocabulary.")?;
+        let timestamp = self.timestamp;
         let eot = self
             .tokenizer
             .token_to_id("<|endoftext|>")
@@ -492,6 +509,21 @@ impl Whisper {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn legacy_timestamp_requires_matching_decoder_vocabulary() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut tokenizer = Tokenizer::new(tokenizers::models::bpe::BPE::default());
+        tokenizer
+            .add_special_tokens([tokenizers::AddedToken::from("<|notimestamps|>", true)])
+            .unwrap();
+        let path = dir.path().join("vocabulary.txt");
+        std::fs::write(&path, "<|notimestamps|>\n<|0.00|>\n")?;
+        assert_eq!(first_timestamp(dir.path(), &tokenizer)?, 1);
+        std::fs::write(path, "<|notimestamps|>\nwrong\n")?;
+        assert!(first_timestamp(dir.path(), &tokenizer).is_err());
+        Ok(())
+    }
+
     #[test]
     fn pad_after_normalization_and_keep_the_whole_encoder_window() {
         // Reference values computed with the locked faster-whisper extractor.

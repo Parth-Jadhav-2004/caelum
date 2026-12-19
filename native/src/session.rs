@@ -111,6 +111,7 @@ pub enum Action {
     TestShortcut(bool),
     Press,
     PressAt(String),
+    AlternatePress(Option<String>),
     Release,
     Open,
     Settings,
@@ -479,9 +480,14 @@ impl Session {
                     }
                 }
             }
-            Press | PressAt(_) if self.shortcut_test => self.emit(Event::ShortcutOk),
-            Press | PressAt(_) if !self.enabled && self.practice_consent.is_some() => {
-                let toggle = self.cfg.app.recording_mode == "toggle";
+            Press | PressAt(_) | AlternatePress(_) if self.shortcut_test => {
+                self.emit(Event::ShortcutOk)
+            }
+            Press | PressAt(_) | AlternatePress(_)
+                if !self.enabled && self.practice_consent.is_some() =>
+            {
+                let toggle = (self.cfg.app.recording_mode == "toggle")
+                    != matches!(action, AlternatePress(_));
                 if toggle && self.phase == Phase::Listening && self.kind == Kind::Practice {
                     self.release();
                 } else if self.phase == Phase::Idle {
@@ -489,8 +495,9 @@ impl Session {
                     self.held = !toggle && self.phase == Phase::Listening;
                 }
             }
-            Press | PressAt(_) if self.enabled => {
-                let toggle = self.cfg.app.recording_mode == "toggle";
+            Press | PressAt(_) | AlternatePress(_) if self.enabled => {
+                let toggle = (self.cfg.app.recording_mode == "toggle")
+                    != matches!(action, AlternatePress(_));
                 if self.phase == Phase::Listening && self.kind == Kind::Dictation {
                     if toggle {
                         self.release();
@@ -500,10 +507,9 @@ impl Session {
                         self.held = true;
                     }
                 } else if matches!(self.phase, Phase::Idle | Phase::Retry) {
-                    let address = if let PressAt(ref address) = action {
-                        Some(address.as_str())
-                    } else {
-                        None
+                    let address = match &action {
+                        PressAt(address) | AlternatePress(Some(address)) => Some(address.as_str()),
+                        _ => None,
                     };
                     self.begin_at(Kind::Dictation, false, address);
                     self.held = !toggle && self.phase == Phase::Listening;
@@ -1018,6 +1024,25 @@ mod tests {
             final_transcript: "A test.".into(),
             ..Default::default()
         })
+    }
+    #[test]
+    fn secondary_binding_uses_the_opposite_recording_mode() {
+        for primary in ["hold", "toggle"] {
+            let (_root, mut session, _events, _) = harness();
+            session.clear();
+            Arc::make_mut(&mut session.cfg).app.recording_mode = primary.into();
+            let path = session.profile.data.join("silence.wav");
+            std::fs::write(&path, crate::audio::wav(&[0; 16000])).unwrap();
+            session.profile.input_wav = Some(path);
+            session.act(Action::AlternatePress(None));
+            assert_eq!(session.phase, Phase::Listening);
+            session.act(Action::Release);
+            if primary == "hold" {
+                assert_eq!(session.phase, Phase::Listening);
+                session.act(Action::AlternatePress(None));
+            }
+            assert_eq!(session.phase, Phase::Idle);
+        }
     }
     #[test]
     fn a_tray_start_can_finish_with_the_shortcut_in_hold_mode() {

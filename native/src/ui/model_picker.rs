@@ -15,7 +15,7 @@ impl Radio {
     }
 }
 
-fn languages(m: &Model) -> String {
+pub(super) fn languages(m: &Model) -> String {
     if m.languages.iter().any(|code| code == "*") {
         "99 languages".into()
     } else {
@@ -56,14 +56,8 @@ impl Workspace {
         let chosen = self
             .selected_model(&self.value("language", cx))
             .map(|m| m.id.as_str());
-        let total = models::memory_mb().0;
-        let enabled = models::catalog()
-            .iter()
-            .filter(|m| {
-                (self.library.expanded || self.is_visible(m, chosen, total))
-                    && self.model_available(m).is_none()
-            })
-            .collect::<Vec<_>>();
+        let (mut enabled, _) = self.visible_models(chosen);
+        enabled.retain(|m| self.model_available(m).is_none());
         let Some(i) = enabled
             .iter()
             .position(|m| self.library.radios[&m.id].focus.is_focused(w))
@@ -102,18 +96,66 @@ impl Workspace {
         }
         None
     }
-    fn is_visible(&self, m: &Model, selected: Option<&str>, total: u64) -> bool {
-        m.tier != "more" && m.min_mem_total_mb <= total
-            || self.library.installed.get(&m.id) == Some(&true)
-            || self.library.needs_check.contains(&m.id)
-            || selected == Some(m.id.as_str())
-            || self.library.active.as_ref().is_some_and(|a| a.id == m.id)
-            || self.library.queue.contains(&m.id)
-            || self.library.partial.get(&m.id).is_some_and(|n| *n > 0)
+    fn visible_models(&self, selected: Option<&str>) -> (Vec<&'static Model>, usize) {
+        let total = models::memory_mb().0;
+        let installed = |m: &Model| self.library.installed.get(&m.id) == Some(&true);
+        let partial = |m: &Model| self.library.partial.get(&m.id).is_some_and(|n| *n > 0);
+        let check = |m: &Model| self.library.needs_check.contains(&m.id);
+        let active = |m: &Model| self.library.active.as_ref().is_some_and(|a| a.id == m.id);
+        let mut cards = models::catalog()
+            .iter()
+            .filter(|m| {
+                !m.retired() || (self.progress.complete && (installed(m) || check(m) || partial(m)))
+            })
+            .collect::<Vec<_>>();
+        if !self.progress.complete {
+            let show = |m: &&Model| {
+                (m.tier != "more" && m.min_mem_total_mb <= total)
+                    || installed(m)
+                    || check(m)
+                    || selected == Some(m.id.as_str())
+                    || active(m)
+                    || self.library.queue.contains(&m.id)
+                    || partial(m)
+            };
+            let hidden = cards.iter().filter(|m| !show(m)).count();
+            if !self.library.expanded {
+                cards.retain(show);
+            }
+            return (cards, hidden);
+        }
+        cards.sort_by_key(|m| {
+            if m.id == self.cfg.stt.local_model {
+                0
+            } else if active(m) || self.library.errors.contains_key(&m.id) {
+                1
+            } else if selected == Some(m.id.as_str()) || self.library.queue.contains(&m.id) {
+                2
+            } else if installed(m) || check(m) || partial(m) {
+                3
+            } else if m.min_mem_total_mb > total {
+                6
+            } else if matches!(
+                m.id.as_str(),
+                "parakeet-v3" | "whisper-base" | "whisper-small" | "whisper-large-v3"
+            ) {
+                4
+            } else {
+                5
+            }
+        });
+        const LIMIT: usize = 4;
+        let hidden = cards.len().saturating_sub(LIMIT);
+        if !self.library.expanded {
+            cards.truncate(LIMIT);
+        }
+        (cards, hidden)
     }
     pub(super) fn models(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
-        let mut root = vstack().gap(px(16.)).flex_shrink_0();
+        let mut root = vstack()
+            .gap(px(if self.progress.complete { 6. } else { 16. }))
+            .flex_shrink_0();
         if !models::supported() {
             return root.child(
                 text(
@@ -136,38 +178,21 @@ impl Workspace {
                 p.quiet,
             ));
         }
-        let total = models::memory_mb().0;
-        let hidden = models::catalog()
-            .iter()
-            .filter(|m| !m.retired() && !self.is_visible(m, chosen, total))
-            .count();
-        let visible = models::catalog()
-            .iter()
-            .filter(|m| {
-                if m.retired() {
-                    self.progress.complete
-                        && (self.library.installed.get(&m.id) == Some(&true)
-                            || self.library.needs_check.contains(&m.id)
-                            || self.library.partial.get(&m.id).is_some_and(|n| *n > 0))
-                } else {
-                    self.library.expanded || self.is_visible(m, chosen, total)
-                }
-            })
-            .collect::<Vec<_>>();
+        let (visible, hidden) = self.visible_models(chosen);
         let mut group = vstack()
             .id("model-list")
             .role(Role::RadioGroup)
             .aria_label("Speech model")
-            .gap(px(12.));
+            .gap(px(8.));
         let columns = if self.progress.complete {
-            self.model_layout().1
+            self.model_layout()
         } else if self.shell.width >= 1280. {
             2
         } else {
             1
         };
         for chunk in visible.chunks(columns) {
-            let mut row = hstack().items_stretch().gap(px(12.)).flex_shrink_0();
+            let mut row = hstack().items_stretch().gap(px(8.)).flex_shrink_0();
             for m in chunk {
                 let recommendation = (!self.progress.complete
                     && recommended == Some(m.id.as_str()))
@@ -190,18 +215,24 @@ impl Workspace {
                 );
             }
             for _ in chunk.len()..columns {
-                row = row.child(space());
+                row = row.child(
+                    div()
+                        .flex_1()
+                        .px(px(10.))
+                        .border_1()
+                        .border_color(transparent_black()),
+                );
             }
             group = group.child(row);
         }
-        root = root
-            .child(group)
-            .child(note(format!("Models use {storage}"), p));
+        root = root.child(group).when(!self.progress.complete, |d| {
+            d.child(note(format!("Models use {storage}"), p))
+        });
         if hidden > 0 {
             let label = if self.library.expanded {
                 "Show fewer models".into()
             } else {
-                format!("Show all models ({hidden})")
+                format!("Show {hidden} more models")
             };
             root = root.child(
                 hstack().child(
@@ -327,35 +358,15 @@ impl Workspace {
         &self,
         m: &Model,
         ready: bool,
-        in_use: bool,
         blocked: bool,
         surface: Hsla,
         cx: &Context<Self>,
     ) -> Div {
         let p = self.p;
         let id = &m.id;
-        let mut controls = hstack().gap(px(4.)).items_center().relative().flex_wrap();
-        let command = |op| Cmd::Model(op, id.clone());
-        let btn = |op, label| {
-            button(
-                p,
-                cx,
-                format!("{op}-{id}"),
-                label,
-                if blocked {
-                    Tone::DisabledOutline(surface)
-                } else {
-                    Tone::NeutralOn(surface)
-                },
-                command(op),
-            )
-            .h(px(32.))
-            .px(px(12.))
-        };
+        let controls = hstack().gap(px(4.)).items_center().relative().flex_wrap();
         let loading = self.library.loading.as_ref() == Some(id);
-        if !self.progress.complete {
-            return controls;
-        }
+
         if loading && !ready {
             return controls.child(note("Loading…", p).px(px(8.)));
         }
@@ -363,42 +374,22 @@ impl Workspace {
             return controls;
         }
         if !ready {
-            return controls.child(
-                btn(
-                    "download",
-                    if self.library.errors.contains_key(id) {
-                        "Download again"
-                    } else {
-                        "Download"
-                    },
-                )
-                .aria_label(format!(
-                    "Download {} · {}",
-                    m.label,
-                    bytes(m.download_bytes)
-                )),
-            );
-        }
-        if loading || in_use {
-            let status = if loading {
-                "Loading…"
+            let label = format!("Download {} \u{b7} {}", m.label, bytes(m.download_bytes));
+            let key = format!("download-{id}");
+            let cmd = Cmd::Model("download", id.clone());
+            let download = if blocked {
+                button(p, cx, key, "", Tone::DisabledOutline(surface), cmd)
+                    .aria_label(label)
+                    .p_0()
+                    .gap_0()
+                    .child(glyph(Icon::Download, 16., p.quiet))
             } else {
-                "Switch models to delete"
+                icon_button(p, cx, key, &label, Icon::Download, cmd)
+                    .border_1()
+                    .border_color(p.border)
+                    .text_color(p.ink)
             };
-            controls = controls.child(note(status, p).px(px(8.)));
-        } else {
-            controls = controls.child(
-                button(
-                    p,
-                    cx,
-                    format!("delete-model-{id}"),
-                    "Delete",
-                    Tone::NeutralOn(surface),
-                    command("ask-remove"),
-                )
-                .aria_label(format!("Delete {}", m.label))
-                .h(px(32.)),
-            );
+            return controls.child(download.size(px(32.)));
         }
         controls.child(self.model_menu(m, cx))
     }
@@ -440,31 +431,22 @@ impl Workspace {
                         || chosen
                         || self.selected_model(&self.value("language", cx)).is_none()),
             ))
-            .size(px(16.))
-            .mt(px(4.))
-            .flex_shrink_0()
-            .rounded_full()
-            .border_1()
-            .border_color(if chosen { p.primary } else { p.input })
-            .justify_center()
-            .bg(if p.dark { rgb(0x3b3b3b).into() } else { p.bg })
             .keyboard_focus(p.keyboard_cues, move |s| s.border_color(p.ring).border_2());
-        if chosen {
-            radio = radio.child(div().size(px(10.)).rounded_full().bg(p.primary));
-        }
         if selectable {
             radio = radio.on_click(cx.listener(choose.clone()));
         }
         let label = text(m.label.clone(), 14., p.ink).font_weight(FontWeight::MEDIUM);
-        let mut title = hstack()
-            .items_baseline()
-            .flex_wrap()
-            .gap_x(px(8.))
-            .child(label);
+        let mut title = hstack().min_w_0().flex_wrap().gap_x(px(8.)).child(
+            hstack()
+                .min_w_0()
+                .gap(px(6.))
+                .child(model_preview::logo(&m.id, p))
+                .child(label),
+        );
         if let Some(name) = recommended {
             title = title.child(note(format!("Recommended for {name}"), p));
         }
-        let mut copy = vstack().gap(px(4.));
+
         let status = if let Some(a) = self.library.active.as_ref().filter(|a| a.id == *id) {
             transfer_label(a.progress.status)
         } else if self.library.queue.contains(id) {
@@ -480,67 +462,97 @@ impl Workspace {
         } else {
             "Not installed"
         };
-        let size = bytes(if installed {
-            m.disk_bytes
-        } else {
-            m.download_bytes
-        });
-        let language = if m.languages.len() > 3 {
-            format!("{} languages", m.languages.len())
-        } else {
-            languages(m)
-        };
-        copy = copy.child(note(format!("{language} / {size}"), p));
         let state = if installed && self.progress.complete && chosen {
             "Installed · Active"
         } else if installed && self.progress.complete && in_use {
             "Installed · Fallback"
         } else if installed && self.progress.complete && self.cfg.stt.local_model == *id {
-            "Installed · Saved for Offline"
+            "Installed · Saved for Local"
         } else {
             status
         };
-        copy = copy.child(note(state, p));
-        let info = hstack()
-            .focus_target()
-            .gap(px(8.))
-            .items_start()
-            .min_w_0()
-            .when(!m.retired(), |d| d.child(radio))
-            .child(
-                vstack()
-                    .flex_1()
-                    .gap(px(1.))
-                    .child(title)
-                    .child(copy)
-                    .id(SharedString::from(format!("model-info-{id}")))
-                    .when(selectable, |d| {
-                        d.cursor_pointer().on_click(cx.listener(choose))
-                    }),
-            );
         let progress = self.model_progress(m);
         let surface = if chosen { p.panel } else { p.bg };
-        let actions = if progress.is_some() {
-            self.transfer_controls(m, surface, cx)
+        let first = if self.progress.complete {
+            let detail = if in_use && installed {
+                format!("{state}. Switch models to delete.")
+            } else {
+                state.to_owned()
+            };
+            let mut row = hstack()
+                .focus_target()
+                .gap(px(6.))
+                .min_h(px(32.))
+                .child(
+                    radio
+                        .flex_1()
+                        .min_w_0()
+                        .rounded(px(5.))
+                        .min_h(px(32.))
+                        .child(title),
+                )
+                .child(self.preview_button(id, &m.label, Some(m), &detail, cx));
+            if progress.is_none() {
+                row = row.child(self.model_actions(m, installed, !selectable, surface, cx));
+            }
+            vstack().child(row)
         } else {
-            self.model_actions(m, installed, in_use, !selectable, surface, cx)
+            radio = radio
+                .size(px(16.))
+                .mt(px(4.))
+                .flex_shrink_0()
+                .rounded_full()
+                .border_1()
+                .border_color(if chosen { p.primary } else { p.input })
+                .justify_center()
+                .bg(if p.dark { rgb(0x3b3b3b).into() } else { p.bg });
+            if chosen {
+                radio = radio.child(div().size(px(10.)).rounded_full().bg(p.primary));
+            }
+            let size = bytes(if installed {
+                m.disk_bytes
+            } else {
+                m.download_bytes
+            });
+            let language = if m.languages.len() > 3 {
+                format!("{} languages", m.languages.len())
+            } else {
+                languages(m)
+            };
+            let info = hstack()
+                .focus_target()
+                .gap(px(8.))
+                .items_start()
+                .min_w_0()
+                .child(radio)
+                .child(
+                    vstack()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(4.))
+                        .child(title)
+                        .child(note(format!("{language} / {size}"), p))
+                        .child(note(state, p))
+                        .id(SharedString::from(format!("model-info-{id}")))
+                        .when(selectable, |d| {
+                            d.cursor_pointer().on_click(cx.listener(choose))
+                        }),
+                );
+            vstack().child(info)
         };
-        let first = vstack()
-            .gap(px(10.))
-            .justify_between()
-            .when(self.progress.complete, |d| d.min_h(px(106.)))
-            .child(info)
-            .child(actions);
         let mut card = vstack()
             .rounded(px(10.))
-            .p(px(12.))
+            .px(px(10.))
+            .py(px(if self.progress.complete { 7. } else { 12. }))
             .border_1()
             .border_color(if chosen { p.ink } else { p.border })
             .when(chosen, |d| d.bg(p.panel))
             .child(first);
         let can_recheck = needs_check && progress.is_none();
         if let Some(progress) = progress {
-            card = card.child(progress.mt(px(16.)));
+            card = card
+                .child(self.transfer_controls(m, surface, cx).mt(px(6.)))
+                .child(progress.mt(px(6.)));
         }
         if let Some(reason) = blocked {
             card = card.child(note(reason, p).mt(px(8.)));
