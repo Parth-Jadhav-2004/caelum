@@ -266,11 +266,31 @@ fn recommend_for_resources(
     Some("parakeet-v3")
 }
 
+pub(crate) fn hex_lower(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+pub fn sha256_bytes(bytes: &[u8]) -> String {
+    hex_lower(&Sha256::digest(bytes))
+}
+
 pub fn sha256(path: &Path) -> Result<String> {
     let mut hash = Sha256::new();
     let mut reader = BufReader::with_capacity(256 * 1024, File::open(path)?);
-    std::io::copy(&mut reader, &mut hash)?;
-    Ok(format!("{:x}", hash.finalize()))
+    let mut buf = vec![0u8; 128 * 1024];
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buf[..n]);
+    }
+    Ok(hex_lower(&hash.finalize()))
 }
 // Parse from a bounded buffer. A JSON reader on a bare File issues a
 // separate operating-system read for each byte of every model receipt.
@@ -885,12 +905,7 @@ mod tests {
             done: 0,
             last: Instant::now(),
         };
-        transfer.fetch(
-            url,
-            path,
-            body.len() as u64,
-            &format!("{:x}", Sha256::digest(body)),
-        )
+        transfer.fetch(url, path, body.len() as u64, &sha256_bytes(body))
     }
 
     #[test]
@@ -998,7 +1013,7 @@ mod tests {
             role: "model".into(),
             path: "test.bin".into(),
             bytes: 3,
-            sha256: format!("{:x}", Sha256::digest(b"abc")),
+            sha256: sha256_bytes(b"abc"),
         }];
         let dir = model.path(&p);
         private_dir(&dir)?;

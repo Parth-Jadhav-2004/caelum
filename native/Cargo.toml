@@ -31,7 +31,7 @@ cuda = ["whisper", "ct2rs-sys/cuda", "ct2rs-sys/cudnn", "ct2rs-sys/cuda-dynamic-
 [dependencies]
 anyhow = "1"
 async-channel = "2"
-base64 = "0.22"
+base64 = "0.23"
 bzip2 = "0.6"
 chrono = { version = "0.4", features = ["serde"] }
 cpal = "0.16"
@@ -59,14 +59,14 @@ semver = "1"
 serde = { version = "1", features = ["derive"] }
 # Preserve word timestamps at the overlap threshold when reading provider JSON.
 serde_json = { version = "1", features = ["float_roundtrip"] }
-sha2 = "0.10"
+sha2 = "0.11"
 unicase = "2"
 unicode-segmentation = "1"
 sherpa-onnx = { version = "=2.0.4", default-features = false, features = ["shared"], optional = true }
 tar = "0.4"
 tempfile = "3"
 # Equal-length spoken rules are applied in the user's insertion order.
-toml = { version = "0.9", features = ["preserve_order"] }
+toml = { version = "1.2", features = ["preserve_order"] }
 uuid = { version = "1", features = ["v4"] }
 zeroize = "1"
 zip = { version = "9", optional = true, default-features = false, features = ["deflate-flate2-zlib-rs"] }
@@ -84,7 +84,7 @@ zbus = { version = "5", optional = true }
 x11rb = { version = "0.14", features = ["shape"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security_Credentials",
     "Win32_Security_Cryptography", "Win32_System_DataExchange", "Win32_System_LibraryLoader",
     "Win32_System_Memory", "Win32_System_Ole", "Win32_System_RemoteDesktop",
