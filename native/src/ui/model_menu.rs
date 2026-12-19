@@ -149,8 +149,7 @@ impl Workspace {
                     .rounded(px(6.))
                     .cursor_pointer()
                     .track_focus(&self.overlay[index])
-                    .when(menu.index == Some(index), |d| d.bg(p.hover))
-                    .on_mouse_move(cx.listener(move |v, _, w, cx| v.focus_model_item(index, w, cx)))
+                    .keyboard_focus(p.keyboard_cues, move |s| s.border_1().border_color(p.ring))
                     .on_click(cx.listener(move |v, _, w, cx| {
                         v.dispatch(Cmd::Model(op, key.clone()), w, cx)
                     }))

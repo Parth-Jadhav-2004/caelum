@@ -246,8 +246,26 @@ fn validate(asset: &Asset, target: &str) -> Result<()> {
     );
     Ok(())
 }
+fn build_version(base: &str, rc: Option<&str>) -> String {
+    match rc {
+        None | Some("") => base.to_owned(),
+        Some(number) => format!("{base}-rc.{number}"),
+    }
+}
+
+pub(crate) fn embedded_version() -> String {
+    build_version(env!("CARGO_PKG_VERSION"), option_env!("CAELUM_RC_NUMBER"))
+}
+
 fn current() -> Result<Version> {
-    version(option_env!("CAELUM_RELEASE_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")))
+    version(&embedded_version())
+}
+
+fn is_upgrade(old: &Version, new: &Version, build: Option<&str>, offered: &str) -> bool {
+    // Promotion changes the signed version but keeps the candidate's exact bytes.
+    let same_build = build.is_some_and(|id| !id.is_empty() && id == offered)
+        && (old.major, old.minor, old.patch) == (new.major, new.minor, new.patch);
+    new > old && !same_build
 }
 fn resolve(
     raw: Vec<u8>,
@@ -270,13 +288,7 @@ fn resolve(
     );
     let old = current()?;
     let new = version(&manifest.version)?;
-    if new <= old
-        || BUILD.is_some_and(|b| {
-            !b.is_empty()
-                && b == manifest.build
-                && (old.major, old.minor, old.patch) == (new.major, new.minor, new.patch)
-        })
-    {
+    if !is_upgrade(&old, &new, BUILD, &manifest.build) {
         return Ok(None);
     }
     let Some(asset) = manifest.assets.remove(target) else {
@@ -655,6 +667,61 @@ mod tests {
                 .into_bytes();
         (trust, pem, raw, sig, bundle)
     }
+    #[test]
+    fn updater_uses_the_workflow_candidate_number() {
+        let installed = current().unwrap();
+        let rc = option_env!("CAELUM_RC_NUMBER").filter(|s| !s.is_empty());
+        assert_eq!(installed.pre.as_str().strip_prefix("rc."), rc);
+        assert_eq!(installed.to_string(), embedded_version());
+    }
+
+    #[test]
+    fn nightly_advances_within_the_package_version() {
+        let old = version(&build_version("0.5.9", Some("7"))).unwrap();
+        assert_eq!(old.to_string(), "0.5.9-rc.7");
+        for (tag, expected) in [
+            ("0.5.9-rc.6", false),
+            ("0.5.9-rc.7", false),
+            ("0.5.9-rc.8", true),
+            ("0.5.9-rc.10", true),
+            ("0.5.9", true),
+        ] {
+            assert_eq!(
+                is_upgrade(&old, &version(tag).unwrap(), Some("1.1"), "2.1"),
+                expected,
+                "{tag}"
+            );
+        }
+    }
+
+    #[test]
+    fn stable_promotion_skips_only_a_known_matching_build_in_the_same_series() {
+        let old = version("0.5.9-rc.8").unwrap();
+        let stable = version("0.5.9").unwrap();
+        assert!(!is_upgrade(&old, &stable, Some("2.1"), "2.1"));
+        assert!(is_upgrade(&old, &stable, None, ""));
+        assert!(is_upgrade(&old, &stable, Some(""), ""));
+        assert!(is_upgrade(
+            &old,
+            &version("0.6.0").unwrap(),
+            Some("2.1"),
+            "2.1"
+        ));
+    }
+
+    #[test]
+    fn missing_or_empty_candidate_number_keeps_stable_ordering() {
+        for rc in [None, Some("")] {
+            let old = version(&build_version("0.5.9", rc)).unwrap();
+            assert_eq!(old.to_string(), "0.5.9");
+            assert!(!is_upgrade(&old, &version("0.5.9-rc.8").unwrap(), None, ""));
+            assert!(is_upgrade(&old, &version("0.5.10-rc.1").unwrap(), None, ""));
+        }
+        for rc in ["0", "01", "bad"] {
+            assert!(version(&build_version("0.5.9", Some(rc))).is_err());
+        }
+    }
+
     #[test]
     fn stable_signatures_require_valid_trust_clock_and_exact_bytes() {
         assert!(keys(90000, TRUST).is_ok());

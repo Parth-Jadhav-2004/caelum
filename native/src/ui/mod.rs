@@ -182,14 +182,19 @@ struct Transfer {
     stop: Arc<AtomicBool>,
     cancel: bool,
     progress: models::Download,
+    from: f32,
+    updated: std::time::Instant,
 }
 #[derive(Default)]
 struct Library {
     installed: BTreeMap<String, bool>,
     needs_check: BTreeSet<String>,
     partial: BTreeMap<String, u64>,
+    paused: BTreeSet<String>,
     queue: VecDeque<String>,
     active: Option<Transfer>,
+    completed: BTreeMap<String, std::time::Instant>,
+    card_order: Vec<String>,
     menu: Option<model_menu::Menu>,
     previews: HashMap<String, model_menu::Trigger>,
     preview: Option<String>,

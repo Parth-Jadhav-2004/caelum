@@ -1,6 +1,7 @@
 use super::models_view::bytes;
 use super::*;
 use crate::models::Model;
+use std::time::Instant;
 
 pub(super) struct Radio {
     pub(super) focus: FocusHandle,
@@ -43,7 +44,50 @@ fn transfer_label(status: &str) -> &str {
     }
 }
 
+pub(super) fn fraction(n: u64, total: u64) -> f32 {
+    (n as f32 / total.max(1) as f32).min(1.)
+}
+
+impl Transfer {
+    pub(super) fn width(&self, now: Instant) -> f32 {
+        let t = (now.duration_since(self.updated).as_secs_f32() / 0.12).min(1.);
+        self.from + (fraction(self.progress.received, self.progress.total) - self.from) * t
+    }
+}
+
+fn progress_text(progress: &models::Download) -> String {
+    let models::Download {
+        status,
+        received,
+        total,
+    } = *progress;
+    if total == 0 || !matches!(status, "Downloading" | "Starting" | "Paused") {
+        return transfer_label(status).into();
+    }
+    let percent = (fraction(received, total) * 100.).round();
+    if status == "Paused" {
+        return format!("Paused · {percent:.0}%");
+    }
+    format!(
+        "{percent:.0}% · {} / {} MB",
+        received.div_ceil(1_000_000),
+        total.div_ceil(1_000_000)
+    )
+}
+
 impl Workspace {
+    pub(super) fn remember_card_order(&mut self, cx: &Context<Self>) {
+        if self.progress.complete && self.library.card_order.is_empty() {
+            let selected = self.selected_model(&self.value("language", cx));
+            self.library.card_order = self
+                .visible_models(selected.map(|m| m.id.as_str()))
+                .0
+                .into_iter()
+                .map(|m| m.id.clone())
+                .collect();
+        }
+    }
+
     pub(super) fn move_model_focus(
         &mut self,
         forward: bool,
@@ -105,7 +149,9 @@ impl Workspace {
         let mut cards = models::catalog()
             .iter()
             .filter(|m| {
-                !m.retired() || (self.progress.complete && (installed(m) || check(m) || partial(m)))
+                !m.retired()
+                    || self.library.failed_partial(m)
+                    || (self.progress.complete && (installed(m) || check(m) || partial(m)))
             })
             .collect::<Vec<_>>();
         if !self.progress.complete {
@@ -144,6 +190,16 @@ impl Workspace {
                 5
             }
         });
+        // Preserve the visible slots until the user changes the list size.
+        if !self.library.card_order.is_empty() {
+            cards.sort_by_key(|m| {
+                self.library
+                    .card_order
+                    .iter()
+                    .position(|id| *id == m.id)
+                    .unwrap_or(usize::MAX)
+            });
+        }
         const LIMIT: usize = 4;
         let hidden = cards.len().saturating_sub(LIMIT);
         if !self.library.expanded {
@@ -151,7 +207,7 @@ impl Workspace {
         }
         (cards, hidden)
     }
-    pub(super) fn models(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn models(&self, window: &Window, cx: &Context<Self>) -> Div {
         let p = self.p;
         let mut root = vstack()
             .gap(px(if self.progress.complete { 6. } else { 16. }))
@@ -196,7 +252,7 @@ impl Workspace {
             1
         };
         for chunk in visible.chunks(columns) {
-            let mut row = hstack().items_stretch().gap(px(8.)).flex_shrink_0();
+            let mut row = hstack().items_start().gap(px(8.)).flex_shrink_0();
             for m in chunk {
                 let recommendation = (!self.progress.complete
                     && recommended == Some(m.id.as_str()))
@@ -212,6 +268,7 @@ impl Workspace {
                             chosen == Some(m.id.as_str())
                         },
                         recommendation,
+                        window,
                         cx,
                     )
                     .flex_1()
@@ -253,110 +310,127 @@ impl Workspace {
                 ),
             );
         }
-        if let Some(m) = self.library.pending.as_deref().and_then(models::find)
-            && self.library.installed.get(&m.id) != Some(&true)
-        {
-            root = root.child(
-                note(
-                    format!("Caelum will switch to {} when it’s downloaded.", m.label),
-                    p,
-                )
-                .id("pending-model")
-                .role(Role::Status),
-            );
-        }
         root
     }
-    pub(super) fn model_progress(&self, m: &Model) -> Option<Div> {
-        let p = self.p;
-        let a = self.library.active.as_ref().filter(|a| a.id == m.id);
-        let partial = self.library.partial.get(&m.id).copied().unwrap_or(0);
-        if a.is_none() && partial == 0 && !self.library.queue.contains(&m.id) {
+}
+
+impl Library {
+    pub(super) fn failed_partial(&self, m: &Model) -> bool {
+        self.errors.contains_key(&m.id)
+            && self.installed.get(&m.id) != Some(&true)
+            && self.partial.get(&m.id).is_some_and(|bytes| *bytes > 0)
+    }
+
+    pub(super) fn model_progress(&self, m: &Model) -> Option<models::Download> {
+        if self.errors.contains_key(&m.id) || self.installed.get(&m.id) == Some(&true) {
             return None;
         }
-        let (status, n, total) = a.map_or_else(
-            || {
-                (
-                    if self.library.queue.contains(&m.id) {
-                        "Queued"
-                    } else {
-                        "Paused"
-                    },
-                    partial,
-                    m.download_bytes,
-                )
-            },
-            |a| (a.progress.status, a.progress.received, a.progress.total),
-        );
-        let total = if total == 0 { m.download_bytes } else { total };
-        let fraction = (n as f32 / total.max(1) as f32).min(1.);
-        let percent = (fraction * 100.).round();
-        let detail = format!(
-            "{} · {percent:.0}% · {} / {}",
-            transfer_label(status),
-            bytes(n),
-            bytes(total),
-        );
-        // The byte count describes the download. File checks and installation
-        // have no separate numeric progress measurement.
-        let checking = matches!(status, "Verifying" | "Installing" | "Unpacking");
-        let bar = div()
-            .id(SharedString::from(format!("progress-{}", m.id)))
-            .role(Role::ProgressIndicator)
-            .aria_label(format!("{} download", m.label))
-            .aria_value(detail.clone())
-            .when(!checking, |d| {
-                d.aria_min_numeric_value(0.)
-                    .aria_max_numeric_value(100.)
-                    .aria_numeric_value(f64::from(percent))
-            })
-            .h(px(8.))
-            .bg(if checking {
-                p.hover
-            } else {
-                p.primary.opacity(0.2)
-            })
-            .rounded_full()
-            .child(
-                div()
-                    .h_full()
-                    .rounded_full()
-                    .bg(if checking { p.quiet } else { p.primary })
-                    .w(relative(if checking { 1. / 3. } else { fraction })),
-            );
-        Some(vstack().gap(px(8.)).child(bar).child(note(detail, p)))
+        if let Some(a) = self.active.as_ref().filter(|a| a.id == m.id) {
+            return (!a.cancel).then(|| a.progress.clone());
+        }
+        let received = self.partial.get(&m.id).copied().unwrap_or_default();
+        let queued = self.queue.contains(&m.id);
+        (queued || received > 0 || self.paused.contains(&m.id)).then_some(models::Download {
+            status: if queued { "Queued" } else { "Paused" },
+            received,
+            total: m.download_bytes,
+        })
     }
-    pub(super) fn transfer_controls(&self, m: &Model, surface: Hsla, cx: &Context<Self>) -> Div {
+}
+
+impl Workspace {
+    fn model_fill(
+        &self,
+        m: &Model,
+        progress: Option<&models::Download>,
+        window: &Window,
+    ) -> Option<Div> {
+        let now = Instant::now();
+        let mut left = 0.;
+        let mut opacity = 1.;
+        let width = if let Some(progress) = progress {
+            if let Some(a) = self.library.active.as_ref().filter(|a| a.id == m.id) {
+                if progress.total == 0 {
+                    window.request_animation_frame();
+                    left = (now.duration_since(a.updated).as_secs_f32() / 1.4).fract() * 1.3 - 0.3;
+                    0.3
+                } else {
+                    if now.duration_since(a.updated) < Duration::from_millis(120) {
+                        window.request_animation_frame();
+                    }
+                    a.width(now)
+                }
+            } else {
+                opacity = 0.6;
+                fraction(progress.received, progress.total)
+            }
+        } else {
+            let done = self.library.completed.get(&m.id)?;
+            if self.library.installed.get(&m.id) != Some(&true)
+                || self.library.errors.contains_key(&m.id)
+            {
+                return None;
+            }
+            opacity = 1. - now.duration_since(*done).as_secs_f32() / 0.4;
+            if opacity <= 0. {
+                return None;
+            }
+            window.request_animation_frame();
+            1.
+        };
+        if width <= 0. {
+            return None;
+        }
         let p = self.p;
-        let active = self.library.active.as_ref().filter(|a| a.id == m.id);
-        let queued = self.library.queue.contains(&m.id);
-        let btn = |verb, label| {
-            button(
-                p,
+        let (fill, edge) = if self.cfg.app.high_contrast {
+            (p.ink.opacity(0.25), p.ink)
+        } else {
+            (p.primary.opacity(0.09), p.primary.opacity(0.45))
+        };
+        // A plain, non-interactive div paints behind the controls without a hitbox.
+        Some(
+            div()
+                .absolute()
+                .left(relative(left))
+                .top_0()
+                .bottom_0()
+                .w(relative(width))
+                .bg(fill)
+                .border_r_1()
+                .border_color(edge)
+                .opacity(opacity),
+        )
+    }
+
+    fn transfer_controls(&self, m: &Model, cx: &Context<Self>) -> Div {
+        let btn = |verb, label, icon, size| {
+            icon_button(
+                self.p,
                 cx,
                 format!("{verb}-{}", m.id),
-                label,
-                if verb == "cancel" {
-                    Tone::Quiet
-                } else {
-                    Tone::NeutralOn(surface)
-                },
+                &format!("{label} {}", m.label),
+                icon,
                 Cmd::Model(verb, m.id.clone()),
             )
-            .px(px(12.))
-            .h(px(32.))
+            .size(px(size))
         };
         hstack()
-            .gap(px(4.))
-            .flex_wrap()
-            .when(!queued && !m.retired(), |d| {
-                d.child(if active.is_some() {
-                    btn("pause", "Pause")
-                } else {
-                    btn("download", "Resume")
-                })
-            })
-            .child(btn("cancel", "Cancel"))
+            .flex_shrink_0()
+            .when(
+                !self.library.queue.contains(&m.id)
+                    && !m.retired()
+                    && !self.library.failed_partial(m),
+                |d| {
+                    d.child(
+                        if self.library.active.as_ref().is_some_and(|a| a.id == m.id) {
+                            btn("pause", "Pause", Icon::Pause, 32.)
+                        } else {
+                            btn("download", "Resume", Icon::Play, 32.)
+                        },
+                    )
+                },
+            )
+            .child(btn("cancel", "Cancel", Icon::X, 28.))
     }
     fn model_actions(
         &self,
@@ -368,7 +442,11 @@ impl Workspace {
     ) -> Div {
         let p = self.p;
         let id = &m.id;
-        let controls = hstack().gap(px(4.)).items_center().relative().flex_wrap();
+        let controls = hstack()
+            .gap(px(4.))
+            .items_center()
+            .relative()
+            .flex_shrink_0();
         let loading = self.library.loading.as_ref() == Some(id);
 
         if loading && !ready {
@@ -397,11 +475,12 @@ impl Workspace {
         }
         controls.child(self.model_menu(m, cx))
     }
-    fn model_card(
+    pub(super) fn model_card(
         &self,
         m: &Model,
         chosen: bool,
         recommended: Option<&str>,
+        window: &Window,
         cx: &Context<Self>,
     ) -> Div {
         let p = self.p;
@@ -439,35 +518,62 @@ impl Workspace {
         if selectable {
             radio = radio.on_click(cx.listener(choose));
         }
-        let label = text(m.label.clone(), 14., p.ink).font_weight(FontWeight::MEDIUM);
+        let progress = self.library.model_progress(m);
+        let failed_partial = self.library.failed_partial(m);
+        let error = self.library.errors.get(id);
+        let detail = if let Some(error) = error {
+            error.clone()
+        } else if let Some(progress) = &progress {
+            progress_text(progress)
+        } else {
+            blocked.clone().unwrap_or_else(|| bytes(m.download_bytes))
+        };
+        let mut status = text(
+            detail.clone(),
+            12.,
+            if error.is_some() { p.danger } else { p.quiet },
+        )
+        .truncate()
+        .id(SharedString::from(format!("progress-{id}")));
+        if let Some(progress) = &progress {
+            status = status
+                .flex_shrink_0()
+                .role(Role::ProgressIndicator)
+                .aria_label(format!("{} download", m.label))
+                .aria_value(detail);
+            if progress.total > 0
+                && matches!(progress.status, "Downloading" | "Paused" | "Starting")
+            {
+                status = status
+                    .aria_min_numeric_value(0.)
+                    .aria_max_numeric_value(100.)
+                    .aria_numeric_value(f64::from(
+                        fraction(progress.received, progress.total) * 100.,
+                    ));
+            }
+        }
         let mut title = hstack()
             .min_w_0()
-            .flex_wrap()
-            .gap_x(px(8.))
+            .gap(px(6.))
+            .child(model_preview::logo(id, p))
             .child(
-                hstack()
-                    .min_w_0()
-                    .gap(px(6.))
-                    .child(model_preview::logo(&m.id, p))
-                    .child(label),
+                text(m.label.clone(), 14., p.ink)
+                    .font_weight(FontWeight::MEDIUM)
+                    .truncate(),
             )
-            .child(note(bytes(m.download_bytes), p));
-        if let Some(name) = recommended {
-            title = title.child(note(format!("Recommended for {name}"), p));
+            .child(status);
+        if progress.is_none()
+            && error.is_none()
+            && let Some(name) = recommended
+        {
+            title = title.child(note(format!("Recommended for {name}"), p).truncate());
         }
-
-        let status = if let Some(a) = self.library.active.as_ref().filter(|a| a.id == *id) {
-            transfer_label(a.progress.status)
-        } else if self.library.queue.contains(id) {
-            "Queued"
-        } else if self.library.partial.get(id).is_some_and(|n| *n > 0) {
-            "Paused"
+        let status = if let Some(progress) = &progress {
+            transfer_label(progress.status)
         } else if installed {
             "Installed"
         } else if needs_check {
             "Files need checking"
-        } else if self.library.errors.contains_key(id) {
-            "Download failed"
         } else {
             "Not installed"
         };
@@ -480,69 +586,127 @@ impl Workspace {
         } else {
             status
         };
-        let progress = self.model_progress(m);
         let surface = if chosen { p.panel } else { p.bg };
-        let first = {
-            let detail = if in_use && installed {
-                format!("{state}. Switch models to delete.")
-            } else {
-                state.to_owned()
-            };
-            let mut row = hstack()
-                .focus_target()
-                .gap(px(6.))
-                .min_h(px(32.))
-                .child(
-                    radio
-                        .flex_1()
-                        .min_w_0()
-                        .rounded(px(5.))
-                        .min_h(px(32.))
-                        .child(title),
-                )
-                .child(self.preview_button(id, &m.label, Some(m), &detail, cx));
-            if !self.progress.complete && (chosen || installed) {
-                row = row.child(note(if installed { "Installed" } else { "Selected" }, p));
+        let preview = if let Some(error) = error {
+            error.clone()
+        } else if in_use && installed {
+            format!("{state}. Switch models to delete.")
+        } else if !installed && self.library.pending.as_ref() == Some(id) {
+            format!(
+                "{state}. Caelum will switch to {} when it’s downloaded.",
+                m.label
+            )
+        } else {
+            state.to_owned()
+        };
+        let mut row = hstack()
+            .relative()
+            .size_full()
+            .focus_target()
+            .gap(px(4.))
+            .px(px(10.))
+            .child(
+                radio
+                    .flex_1()
+                    .min_w_0()
+                    .rounded(px(5.))
+                    .h(px(32.))
+                    .child(title),
+            )
+            .child(self.preview_button(id, &m.label, Some(m), &preview, cx));
+        if progress.is_none() {
+            if needs_check {
+                row = row.child(
+                    button(
+                        p,
+                        cx,
+                        format!("verify-{id}"),
+                        "Check files",
+                        Tone::NeutralOn(surface),
+                        Cmd::Model("verify", id.clone()),
+                    )
+                    .aria_label(format!("Check files for {}", m.label))
+                    .px(px(6.))
+                    .h(px(32.)),
+                );
             }
-            if self.progress.complete && progress.is_none() {
+            if self.progress.complete || (failed_partial && self.wizard.step > 2) {
                 row = row.child(self.model_actions(m, installed, !selectable, surface, cx));
             }
-            vstack().child(row)
-        };
-        let mut card = vstack()
+        }
+        if progress.is_some() || failed_partial {
+            row = row.child(self.transfer_controls(m, cx));
+        }
+        div()
+            .relative()
+            .h(px(48.))
+            .flex_shrink_0()
+            .overflow_hidden()
             .rounded(px(10.))
-            .px(px(10.))
-            .py(px(7.))
             .border_1()
             .border_color(if chosen { p.ink } else { p.border })
-            .when(chosen, |d| d.bg(p.panel))
-            .child(first);
-        let can_recheck = needs_check && progress.is_none();
-        if let Some(progress) = progress {
-            card = card
-                .child(self.transfer_controls(m, surface, cx).mt(px(6.)))
-                .child(progress.mt(px(6.)));
+            .bg(surface)
+            .children(self.model_fill(m, progress.as_ref(), window))
+            .child(row)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arc, AtomicBool, Duration, Instant, Transfer, models, progress_text};
+
+    #[test]
+    fn failed_partial_allows_discard_without_reporting_progress() {
+        let mut library = super::Library::default();
+        for id in ["parakeet-v3", "whisper-turbo"] {
+            let m = models::find(id).unwrap();
+            library.errors.insert(id.into(), "Disk full".into());
+            library.partial.insert(id.into(), 0);
+            assert!(!library.failed_partial(m));
+            assert!(library.model_progress(m).is_none());
+            library.partial.insert(id.into(), 123);
+            assert!(library.failed_partial(m));
+            assert!(library.model_progress(m).is_none());
+            assert_eq!(library.errors[id], "Disk full");
+            library.errors.remove(id);
+            assert!(!library.failed_partial(m));
+            assert_eq!(library.model_progress(m).unwrap().status, "Paused");
         }
-        if let Some(reason) = blocked {
-            card = card.child(note(reason, p).mt(px(8.)));
-        }
-        if let Some(error) = self.library.errors.get(id) {
-            card = card.child(text(error.clone(), 12., p.danger).mt(px(8.)));
-        }
-        card.when(can_recheck, |row| {
-            row.child(
-                button(
-                    p,
-                    cx,
-                    format!("verify-{id}"),
-                    "Check files",
-                    Tone::NeutralOn(surface),
-                    Cmd::Model("verify", id.clone()),
-                )
-                .aria_label(format!("Check files for {}", m.label))
-                .mt(px(12.))
-                .h(px(32.)),
-            )
-        })
+    }
+
+    #[test]
+    fn inline_transfer_status_uses_one_unit_and_handles_unknown_totals() {
+        let mut progress = models::Download {
+            status: "Downloading",
+            received: 157_000_000,
+            total: 671_000_000,
+        };
+        assert_eq!(progress_text(&progress), "23% · 157 / 671 MB");
+        progress.status = "Paused";
+        assert_eq!(progress_text(&progress), "Paused · 23%");
+        progress.status = "Downloading";
+        progress.total = 0;
+        assert_eq!(progress_text(&progress), "Downloading");
+    }
+
+    #[test]
+    fn fill_advances_linearly_and_clamps_at_the_card_edge() {
+        let updated = Instant::now();
+        let transfer = Transfer {
+            id: "test".into(),
+            stop: Arc::new(AtomicBool::new(false)),
+            cancel: false,
+            from: 0.5,
+            updated,
+            progress: models::Download {
+                status: "Downloading",
+                received: 101,
+                total: 100,
+            },
+        };
+        assert_eq!(transfer.width(updated), 0.5);
+        assert_eq!(transfer.width(updated + Duration::from_millis(60)), 0.75);
+        assert_eq!(transfer.width(updated + Duration::from_millis(120)), 1.);
+        assert_eq!(transfer.width(updated + Duration::from_secs(1)), 1.);
     }
 }

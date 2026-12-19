@@ -236,7 +236,7 @@ pub(super) fn run(p: &Profile, args: &[String]) -> Result<()> {
             "threads": threads,
             "device": device,
         },
-        "versions": { "caelum": env!("CARGO_PKG_VERSION") },
+        "versions": { "caelum": crate::updates::embedded_version() },
         "default_strategy": "single",
         "measurement": measurement,
         "runs": rows,

@@ -167,7 +167,7 @@ impl Workspace {
                 true,
             ))
     }
-    pub(super) fn models_page(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn models_page(&self, window: &Window, cx: &Context<Self>) -> Div {
         let p = self.p;
         let s = &self.draft.stt;
         let online = s.engine == "online";
@@ -261,7 +261,7 @@ impl Workspace {
                     .child(title("Local", p))
                     .child(self.preview_button("local-info", "Local", None, "", cx)),
             )
-            .child(self.models(cx));
+            .child(self.models(window, cx));
         if s.engine == "local" {
             let device = self
                 .engine

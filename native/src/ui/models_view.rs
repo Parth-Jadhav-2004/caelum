@@ -8,6 +8,14 @@ pub(super) fn bytes(n: u64) -> String {
     }
 }
 impl Library {
+    fn discard_download(&mut self, profile: &Profile, m: &models::Model) -> Result<()> {
+        m.cancel(profile)?;
+        self.partial.remove(&m.id);
+        self.paused.remove(&m.id);
+        self.errors.remove(&m.id);
+        Ok(())
+    }
+
     fn save_download_choice(
         &mut self,
         profile: &Profile,
@@ -103,13 +111,17 @@ impl Workspace {
         };
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = async_channel::unbounded();
+        self.library.paused.remove(&id);
+        let received = self.library.partial.get(&id).copied().unwrap_or_default();
         self.library.active = Some(Transfer {
             id: id.clone(),
             stop: stop.clone(),
             cancel: false,
+            from: model_picker::fraction(received, model.download_bytes),
+            updated: std::time::Instant::now(),
             progress: models::Download {
                 status: "Starting",
-                received: 0,
+                received,
                 total: model.download_bytes,
             },
         });
@@ -124,6 +136,15 @@ impl Workspace {
                 if weak
                     .update(cx, |view, cx| {
                         if let Some(active) = &mut view.library.active {
+                            let now = std::time::Instant::now();
+                            if event.total != 0 || active.progress.total != 0 {
+                                active.from = if active.progress.total == 0 {
+                                    0.
+                                } else {
+                                    active.width(now)
+                                };
+                                active.updated = now;
+                            }
                             active.progress = event;
                         }
                         if view.page == Page::Models || !view.progress.complete {
@@ -141,12 +162,17 @@ impl Workspace {
                     return;
                 };
                 if active.cancel {
+                    view.library.partial.remove(&model.id);
                     if let Err(e) = model.cancel(&view.profile) {
                         view.error(e.to_string());
                     } else {
                         view.info("Download cancelled.");
                     }
                 } else if result.is_ok() {
+                    view.library
+                        .completed
+                        .insert(model.id.clone(), std::time::Instant::now());
+                    view.library.partial.remove(&model.id);
                     view.library.errors.remove(&model.id);
                     view.library.needs_check.remove(&model.id);
                     view.library.installed.insert(model.id.clone(), true);
@@ -156,6 +182,10 @@ impl Workspace {
                         view.info(format!("{} is downloaded and verified.", model.label));
                     }
                 } else if active.stop.load(Ordering::Acquire) {
+                    view.library.paused.insert(model.id.clone());
+                    view.library
+                        .partial
+                        .insert(model.id.clone(), active.progress.received);
                     view.info("Download paused. You can resume it later.");
                 } else if let Err(error) = result {
                     view.library
@@ -195,7 +225,10 @@ impl Workspace {
                 self.notice = None;
                 w.focus(&self.library.radios[id].focus, cx);
             }
-            "all" => self.library.expanded = !self.library.expanded,
+            "all" => {
+                self.library.card_order.clear();
+                self.library.expanded = !self.library.expanded;
+            }
             "menu" => self.toggle_model_menu(id, w.last_input_was_keyboard(), w, cx),
             "ask-remove" => {
                 self.can_edit()?;
@@ -218,7 +251,9 @@ impl Workspace {
                 );
                 // Save a just-changed speech mode before recording the new selection.
                 self.flush(w, cx)?;
+                self.remember_card_order(cx);
                 self.queue_selection(Some(id))?;
+                self.library.completed.remove(id);
                 self.library.selected = Some(id.into());
                 self.library.errors.remove(id);
                 self.library.queue.push_back(m.id.clone());
@@ -237,8 +272,14 @@ impl Workspace {
                 } else if let Some(i) = self.library.queue.iter().position(|v| v == id) {
                     self.library.queue.remove(i);
                 } else if verb == "cancel" {
-                    m.cancel(&self.profile)?;
+                    self.library.discard_download(&self.profile, m)?;
+                    self.info("Download cancelled.");
                     self.refresh_models(w, cx);
+                    return Ok(());
+                }
+                if verb == "cancel" {
+                    self.library.paused.remove(id);
+                    self.library.partial.remove(id);
                 }
             }
 
@@ -422,6 +463,30 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{Config, Library, Profile, Result, models};
+
+    #[test]
+    fn discard_failed_download_clears_state_only_after_removing_files() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let profile = Profile::open(Some(dir.path().to_owned()))?;
+        let m = models::find("parakeet-v3").unwrap();
+        let staging = profile.data.join("models/.download").join(&m.id);
+        std::fs::create_dir_all(&staging)?;
+        std::fs::write(staging.join("archive.tar.bz2.part"), b"partial")?;
+        let mut library = Library::default();
+        library.partial.insert(m.id.clone(), m.partial(&profile));
+        library.errors.insert(m.id.clone(), "Interrupted".into());
+        let lock = std::fs::File::create(profile.data.join("models/.lock"))?;
+        fs2::FileExt::lock_exclusive(&lock)?;
+        assert!(library.discard_download(&profile, m).is_err());
+        assert!(library.failed_partial(m));
+        drop(lock);
+        library.discard_download(&profile, m)?;
+        assert!(!staging.exists());
+        assert!(!library.errors.contains_key(&m.id));
+        assert!(!library.partial.contains_key(&m.id));
+        assert!(library.model_progress(m).is_none());
+        Ok(())
+    }
 
     #[test]
     fn online_download_survives_restart_without_switching_before_validation() -> Result<()> {
