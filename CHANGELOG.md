@@ -4,6 +4,8 @@ Release notes, newest first.
 
 ## Unreleased
 
+- Right-click the Windows tray icon to open the menu and choose Quit Caelum, even when the icon shows a warning.
+
 ## 0.5.9
 
 - The Caelum website now shows dictation in three example apps and includes setup guides for Windows and Linux.
