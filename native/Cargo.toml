@@ -59,7 +59,7 @@ semver = "1"
 serde = { version = "1", features = ["derive"] }
 # Preserve word timestamps at the overlap threshold when reading provider JSON.
 serde_json = { version = "1", features = ["float_roundtrip"] }
-sha2 = "0.10"
+sha2 = "0.11"
 unicase = "2"
 unicode-segmentation = "1"
 sherpa-onnx = { version = "=2.0.4", default-features = false, features = ["shared"], optional = true }

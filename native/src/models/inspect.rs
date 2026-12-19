@@ -169,7 +169,7 @@ fn measure(mut stream: impl Read, limit: u64, mut out: impl Write) -> Result<(u6
         hash.update(&buf[..n]);
         out.write_all(&buf[..n])?;
     }
-    Ok((count, format!("{:x}", hash.finalize())))
+    Ok((count, crate::models::hex_lower(&hash.finalize())))
 }
 
 #[cfg(test)]
