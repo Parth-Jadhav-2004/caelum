@@ -158,7 +158,7 @@ impl Workspace {
             );
         }
         let (engine, settings) = (self.engine.clone(), next.clone());
-        self.busy = Some("Checking your provider…");
+        self.busy = Some(PROVIDER_CHECK);
         background(
             w,
             cx,
@@ -191,7 +191,12 @@ impl Workspace {
         self.shell.drawer = false;
         self.shell.manage_keys = false;
         w.focus(&self.heading_focus, cx);
-        self.reset_scroll();
+        let returning = self.page == Page::Settings && self.shell.previous == Some(page);
+        if page == Page::Settings {
+            self.shell.settings_scroll = ScrollHandle::new();
+        } else if !returning {
+            self.reset_scroll();
+        }
         self.library.menu = None;
         self.library.preview = None;
         if page == Page::Settings && self.page != page {
@@ -201,10 +206,12 @@ impl Workspace {
         self.page = page;
         self.shell.detail_return = None;
         self.expanded = None;
-        self.opened = None;
+        if !returning && page != Page::Settings {
+            self.opened = None;
+        }
         self.notice = None;
         self.end_test();
-        if matches!(page, Page::Home | Page::History | Page::Insights) {
+        if !returning && matches!(page, Page::Home | Page::History | Page::Insights) {
             self.limit = 50;
             self.query.clear();
             self.put("query", "", w, cx);
@@ -440,7 +447,7 @@ impl Workspace {
                 if self.page != Page::Settings || self.shell.drawer {
                     self.go(Page::Settings, w, cx);
                 }
-                self.reset_scroll();
+                self.shell.settings_scroll = ScrollHandle::new();
                 self.end_edit();
                 self.shell.menu = None;
                 self.library.menu = None;
@@ -449,7 +456,7 @@ impl Workspace {
                 self.notice = None;
                 self.end_test();
             }
-            Cmd::Help => cx.open_url("https://github.com/Parth-Jadhav-2004/caelum#readme"),
+            Cmd::Help => cx.open_url("https://github.com/Parth-Jadhav-2004/caelum#help"),
             Cmd::Palette => {
                 self.close_model_menu(w, cx);
                 self.shell.palette = !self.shell.palette;

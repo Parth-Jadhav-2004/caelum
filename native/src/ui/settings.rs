@@ -36,6 +36,14 @@ fn online_description(
     description
 }
 
+fn connection_label(busy: Option<&str>) -> &'static str {
+    if busy == Some(PROVIDER_CHECK) {
+        "Checking…"
+    } else {
+        "Test connection"
+    }
+}
+
 impl Workspace {
     pub(super) fn tabs(&self, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.p;
@@ -327,17 +335,12 @@ impl Workspace {
             .child(note(explanation, p).py(px(16.)))
         } else {
             let provider = if groq { "groq" } else { "custom" };
-            let checking = self.busy.is_some();
             let check = InlineButton::icon(
                 p,
                 cx,
                 "test-online",
-                if checking {
-                    "Checking…"
-                } else {
-                    "Test connection"
-                },
-                if checking {
+                connection_label(self.busy),
+                if self.busy.is_some() {
                     Tone::DisabledOutline(p.bg)
                 } else {
                     Tone::Neutral
@@ -448,9 +451,15 @@ impl Workspace {
                 false,
             ))
             .child(self.setting(
-                "Keep recordings for",
+                "Keep transcripts for",
                 "",
-                self.dropdown("retention", "Keep recordings for", &retention, &choices, cx),
+                self.dropdown(
+                    "retention",
+                    "Keep transcripts for",
+                    &retention,
+                    &choices,
+                    cx,
+                ),
                 false,
             ))
             .child(self.setting("Saved dictations", "", self.history_tools(cx), true))
@@ -796,6 +805,19 @@ impl Workspace {
 mod tests {
     use super::{online_choices, online_description};
     use crate::credentials::Storage;
+
+    #[test]
+    fn file_checks_do_not_label_the_connection_as_checking() {
+        assert_eq!(super::connection_label(None), "Test connection");
+        assert_eq!(
+            super::connection_label(Some(super::MODEL_CHECK)),
+            "Test connection"
+        );
+        assert_eq!(
+            super::connection_label(Some(super::PROVIDER_CHECK)),
+            "Checking…"
+        );
+    }
 
     #[test]
     fn key_warning_preserves_online_model_status() {

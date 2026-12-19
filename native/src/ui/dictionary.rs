@@ -30,6 +30,7 @@ impl Workspace {
         let p = self.p;
         let s = &self.draft.stt;
         let c = &self.draft.cleanup;
+        let field = |id, label| self.labeled(id, label).flex_1().min_w(px(144.));
         let mut body = vstack()
             .gap(px(16.))
             .child(text(hint(&s.engine, &s.local_model), 14., p.quiet))
@@ -42,7 +43,8 @@ impl Workspace {
             .child(
                 hstack()
                     .gap(px(12.))
-                    .child(self.input("word", "New word").flex_1())
+                    .items_end()
+                    .child(field("word", "New word"))
                     .child(button(
                         p,
                         cx,
@@ -79,14 +81,22 @@ impl Workspace {
             );
         }
         let scope = c.online_replacements;
-        body=body.child(list).child(title("Replacements",p).pt(px(16.)))
-            .child(note("Corrections run on this computer after transcription and cleanup. Leave the replacement empty to remove a phrase.",p))
-            .child(self.setting("Use replacements for online dictation",if scope{"All saved replacements apply to online and local results."}
-                else{"Your replacements currently apply only to local results. Turning this on also applies every saved rule to future online results."},
-                toggle(p,cx,"Use replacements for online dictation",scope,Cmd::Toggle("online-rules")),false))
-            .child(hstack().flex_wrap().gap(px(12.)).child(self.input("heard","Spoken phrase").flex_1().min_w(px(128.)))
-                .child(self.input("replacement","Replacement text").flex_1().min_w(px(128.)))
-                .child(button(p,cx,"add-rule","Add replacement",if self.value("heard",cx).trim().is_empty(){Tone::DisabledPrimary}else{Tone::Primary},Cmd::AddRule)));
+        let label = "Also apply replacements to Cloud dictation";
+        let scope_note = if scope {
+            "Future Cloud transcripts will use all saved rules."
+        } else {
+            "Saved rules will be skipped for Cloud transcripts."
+        };
+        let disabled = self.value("heard", cx).trim().is_empty();
+        body = body
+            .child(list)
+            .child(title("Replacements", p).pt(px(16.)))
+            .child(note("Local dictation always uses saved rules. Caelum applies them on this computer after cleanup. Leave the replacement empty to remove a phrase.", p))
+            .child(self.setting(label, scope_note, toggle(p, cx, label, scope, Cmd::Toggle("online-rules")), false))
+            .child(hstack().items_end().flex_wrap().gap(px(12.))
+                .child(field("heard", "Spoken phrase"))
+                .child(field("replacement", "Replacement text"))
+                .child(button(p, cx, "add-rule", "Add replacement", if disabled { Tone::DisabledPrimary } else { Tone::Primary }, Cmd::AddRule)));
         let mut rules = vstack();
         for (i, (from, to)) in c.replacements.iter().enumerate() {
             rules = rules.child(

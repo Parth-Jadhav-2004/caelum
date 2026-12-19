@@ -29,6 +29,8 @@ use std::{
     },
     time::Duration,
 };
+const MODEL_CHECK: &str = "Checking files for this model…";
+const PROVIDER_CHECK: &str = "Checking your provider…";
 mod recovery;
 mod release;
 #[cfg(target_os = "linux")]
