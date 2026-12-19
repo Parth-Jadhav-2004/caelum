@@ -40,6 +40,7 @@ const PHASES: [Phase; 9] = [
     Phase::WaitingForFocus,
 ];
 const MENU: u32 = WM_APP + 40;
+const TRAY_CLICK: u32 = WM_APP + 44;
 const CONTROL: u32 = WM_APP + 41;
 const TRANSITION: u32 = WM_APP + 42;
 const VERBS: [&str; 14] = [
@@ -236,6 +237,18 @@ unsafe extern "system" fn focus_event(
 unsafe extern "system" fn procedure(window: HWND, code: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match code {
+            // Shell callbacks can arrive directly in the window procedure.
+            // Return to Explorer before starting the modal popup on the pump.
+            MENU => {
+                let event = l as u16 as u32;
+                if matches!(
+                    event,
+                    WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_RBUTTONUP | WM_CONTEXTMENU
+                ) {
+                    PostMessageW(window, TRAY_CLICK, w, event as isize);
+                }
+                0
+            }
             QUERY if w == 1 => LAST_DISPATCH.load(Ordering::Acquire) as isize,
             QUERY => GetWindowLongPtrW(window, GWLP_USERDATA) + 1,
             WM_WTSSESSION_CHANGE
@@ -563,7 +576,7 @@ fn pump(
                     escape = cancel;
                     last = now;
                 }
-                MENU => match msg.lParam as u32 {
+                TRAY_CLICK => match msg.lParam as u32 {
                     WM_LBUTTONUP | WM_LBUTTONDBLCLK => control.send(Action::Open),
                     WM_RBUTTONUP | WM_CONTEXTMENU => menu(window, state, &current.hotkey, &control),
                     _ => {}
@@ -1003,6 +1016,49 @@ fn pill_bounds(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tray_callback_forwards_right_click_to_the_menu_pump() {
+        use super::*;
+        // Use a private window without registering a notification icon or hooks.
+        unsafe {
+            let name = wide("Caelum.TrayCallbackTest");
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(procedure),
+                hInstance: GetModuleHandleW(null()),
+                lpszClassName: name.as_ptr(),
+                ..Default::default()
+            };
+            assert_ne!(RegisterClassW(&class), 0);
+            let window = CreateWindowExW(
+                0,
+                name.as_ptr(),
+                null(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                null_mut(),
+                class.hInstance,
+                null(),
+            );
+            assert!(!window.is_null());
+            for event in [WM_RBUTTONUP, WM_CONTEXTMENU, WM_LBUTTONUP] {
+                SendMessageW(window, MENU, 1, event as isize);
+                let mut msg = MSG::default();
+                assert_ne!(
+                    PeekMessageW(&mut msg, window, TRAY_CLICK, TRAY_CLICK, PM_REMOVE),
+                    0,
+                    "tray event {event:#x} never reached the pump"
+                );
+                assert_eq!(msg.lParam, event as isize);
+            }
+            DestroyWindow(window);
+            UnregisterClassW(name.as_ptr(), class.hInstance);
+        }
+    }
+
     #[test]
     fn desktop_centers_with_frame_and_fits_scaled_work_area() {
         let area = super::RECT {
