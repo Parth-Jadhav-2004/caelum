@@ -515,7 +515,7 @@ fn field(top: usize, generation: u64, initial: bool) -> Option<Vec<i32>> {
             if let Some(id) = editable(&el) {
                 return Some(id);
             }
-            let class = el.CurrentClassName().ok()?.to_string();
+            let class = String::from_utf16_lossy(&el.CurrentClassName().ok()?);
             let browser = class == "ContentsWebView" || class.starts_with("Chrome_WidgetWin_");
             if browser && let Some(id) = renderer(&client, top) {
                 return Some(id);
