@@ -80,7 +80,7 @@ libc = "0.2"
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "global_shortcuts"], optional = true }
 ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"], optional = true }
 smol = "2"
-zbus = { version = "5", optional = true }
+zbus = { version = "6", optional = true }
 x11rb = { version = "0.14", features = ["randr", "shape"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
