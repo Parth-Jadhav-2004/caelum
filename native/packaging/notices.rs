@@ -1,5 +1,4 @@
 use super::*;
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Collect notices for the target's resolved dependencies. A single catalog
@@ -118,7 +117,7 @@ pub fn collect(
                     continue;
                 }
                 let bytes = fs::read(entry.path())?;
-                let id = format!("{:x}", Sha256::digest(&bytes));
+                let id = caelum_native::models::sha256_bytes(&bytes);
                 ids.insert(id.clone());
                 texts.entry(id).or_insert(bytes);
             }
@@ -128,7 +127,7 @@ pub fn collect(
             && let Some(filename) = supplement["file"].as_str()
         {
             let bytes = fs::read(Path::new("packaging/cargo").join(filename))?;
-            let id = format!("{:x}", Sha256::digest(&bytes));
+            let id = caelum_native::models::sha256_bytes(&bytes);
             ids.insert(id.clone());
             texts.entry(id).or_insert(bytes);
         }

@@ -68,7 +68,6 @@ pub fn prepare_graphics() -> Result<()> {
 }
 
 fn socket(p: &Profile) -> PathBuf {
-    use sha2::{Digest, Sha256};
     use std::os::unix::ffi::OsStrExt;
     if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)
         && dir.is_absolute()
@@ -76,7 +75,7 @@ fn socket(p: &Profile) -> PathBuf {
             m.is_dir() && m.mode() & 0o077 == 0 && m.uid() == unsafe { libc::geteuid() }
         })
     {
-        let id = format!("{:x}", Sha256::digest(p.data.as_os_str().as_bytes()));
+        let id = crate::models::sha256_bytes(p.data.as_os_str().as_bytes());
         return dir.join(format!("caelum-{}.sock", &id[..24]));
     }
     p.data.join("control.sock")
