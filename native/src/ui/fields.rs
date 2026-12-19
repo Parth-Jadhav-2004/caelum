@@ -49,27 +49,6 @@ impl RenderOnce for Editable {
     }
 }
 
-fn focus_ring(d: Div, p: Palette) -> Div {
-    // The 2px outline starts outside the existing 3px band. The
-    // positioned child starts at the inside edge of the 1px field border.
-    d.relative()
-        .border_color(p.ring)
-        .shadow(vec![
-            BoxShadow::new(px(0.), px(0.), p.ring.opacity(0.5)).spread_radius(px(3.)),
-        ])
-        .child(
-            div()
-                .absolute()
-                .top(px(-6.))
-                .bottom(px(-6.))
-                .left(px(-6.))
-                .right(px(-6.))
-                .rounded(px(13.))
-                .border_2()
-                .border_color(p.ring),
-        )
-}
-
 fn values(cfg: &Config) -> Vec<(&'static str, &'static str, String)> {
     let Config {
         app: a,
@@ -131,29 +110,18 @@ fn values(cfg: &Config) -> Vec<(&'static str, &'static str, String)> {
     ]
 }
 impl Workspace {
-    fn field_focus(&mut self, id: &'static str, event: &InputEvent, cx: &mut Context<Self>) {
-        match event {
-            InputEvent::Focus => self.shell.focused_field = Some(id),
-            InputEvent::Blur if self.shell.focused_field == Some(id) => {
-                self.shell.focused_field = None
-            }
-            _ => return,
-        }
-        cx.notify();
-    }
     pub(super) fn make_fields(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         for id in ["correction", "spelling", "practice"] {
             let field = cx.new(|cx| {
                 TextareaState::new(w, cx)
-                    .rows(if id == "practice" { 4 } else { 2 })
+                    .rows(2)
                     .placeholder(if id == "practice" {
                         "Your words will appear here"
                     } else {
                         ""
                     })
             });
-            cx.subscribe(&field, move |view, _, event: &InputEvent, cx| {
-                view.field_focus(id, event, cx);
+            cx.subscribe(&field, |_, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
                 }
@@ -186,7 +154,6 @@ impl Workspace {
                 &field,
                 w,
                 move |view, field, event: &InputEvent, window, cx| {
-                    view.field_focus(id, event, cx);
                     if !matches!(event, InputEvent::Change) {
                         return;
                     }
@@ -268,10 +235,6 @@ impl Workspace {
                     .bg(p.bg)
                     .border_1()
                     .border_color(p.border)
-                    .when(
-                        p.keyboard_cues && self.shell.focused_field == Some(id),
-                        |d| focus_ring(d, p),
-                    )
                     .px(px(8.))
                     .py(px(8.))
                     .child(field),
@@ -295,10 +258,6 @@ impl Workspace {
             .border_1()
             .border_color(p.input)
             .when(p.dark && id != "command", |d| d.bg(p.field_fill()))
-            .when(
-                p.keyboard_cues && self.shell.focused_field == Some(id) && id != "command",
-                |d| focus_ring(d.bg(if p.dark { p.field_fill() } else { p.bg }), p),
-            )
             .when(id == "command", |d| d.border_0().rounded_none())
             .when(matches!(id, "query" | "command"), |d| {
                 d.child(glyph(Icon::Search, 16., p.quiet))

@@ -1,5 +1,4 @@
-//! The setup file keeps the historical check numbers. The screen sequence
-//! includes an extra welcome page and omits service credentials in local mode.
+//! Resume from verified checks, including profiles from provider-first setup.
 use super::*;
 use zeroize::Zeroizing;
 
@@ -32,17 +31,14 @@ pub(super) struct Wizard {
 }
 impl Wizard {
     pub fn resume(progress: &Progress) -> Self {
-        let step = if progress.complete {
+        let step = if progress.complete || !progress.checks.contains("microphone") {
             0
-        } else if progress.checks.contains("practice") {
-            5
+        } else if progress.checks.contains("practice") && progress.checks.contains("provider") {
+            4
+        } else if progress.stage >= 2 {
+            2
         } else {
-            match progress.stage {
-                1 => 2,
-                2 => 3,
-                3 => 4,
-                _ => 0,
-            }
+            1
         };
         Self {
             step,
@@ -60,7 +56,7 @@ impl Workspace {
     pub(super) fn arm_practice(&self, w: &Window) {
         let local = self.cfg.stt.engine == "local";
         let available = !self.progress.complete
-            && self.wizard.step == 4
+            && self.wizard.step == 3
             && w.is_window_active()
             && !self.hidden
             && self.shortcut.is_ok()
@@ -89,22 +85,20 @@ impl Workspace {
         self.wizard.sheet = false;
         self.wizard.step = step;
         self.reset_scroll();
-        self.progress.stage = step.saturating_sub(1).min(3);
+        if step == 0 {
+            self.progress.checks.remove("microphone");
+            self.shell.mic_passed = false;
+            self.refresh_devices(w, cx);
+        }
+        if step < 4 {
+            self.progress.checks.remove("practice");
+        }
+        self.progress.stage = step.min(3);
         self.profile.save_progress(&self.progress, &self.cfg)?;
         w.focus(&self.focus, cx);
-        if step == 2 {
-            self.refresh_devices(w, cx);
-            self.shell.mic_passed = false;
-            self.control.send(CaptureAction::TestMicrophone);
-        }
         if step == 3 {
-            self.testing = true;
-            self.control.send(CaptureAction::TestShortcut(true));
-        }
-        if step == 4 {
             self.wizard.skip = false;
             self.put("practice", "", w, cx);
-            self.progress.checks.remove("practice");
             if self.local_ready() {
                 self.checked("provider");
             }
@@ -165,7 +159,7 @@ impl Workspace {
         } else {
             self.queue_selection(None)?;
         }
-        self.setup_step(2, w, cx)
+        self.setup_step(3, w, cx)
     }
     fn close_keys(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.wizard = Wizard::default();
@@ -235,7 +229,7 @@ impl Workspace {
                         v.close_keys(w, cx);
                     } else {
                         v.checked("provider");
-                        v.setup_step(2, w, cx)?;
+                        v.setup_step(3, w, cx)?;
                     }
                     Ok(())
                 });
@@ -254,7 +248,7 @@ impl Workspace {
     ) -> Result<()> {
         use self::Action::*;
         let step = self.wizard.step;
-        let local = self.draft.stt.engine == "local";
+        let local = !self.shell.manage_keys && self.draft.stt.engine == "local";
         match action {
             CancelCheck => {
                 if let Some(stop) = &self.wizard.checking {
@@ -305,52 +299,39 @@ impl Workspace {
             Training => self.wizard.training = !self.wizard.training,
             Back if self.shell.manage_keys => self.close_keys(w, cx),
             Back => {
-                if step == 1 {
+                if step == 2 && !local {
                     self.hide_keys(w, cx);
                 }
-                self.setup_step(
-                    if step == 2 && local {
-                        0
-                    } else {
-                        step.saturating_sub(1)
-                    },
-                    w,
-                    cx,
-                )?;
+                if step <= 2 && self.dirty {
+                    self.restore(w, cx);
+                }
+                self.setup_step(step.saturating_sub(1), w, cx)?;
             }
             Edit(target) => self.setup_step(target, w, cx)?,
             Defer => self.start_local_setup(true, w, cx)?,
             Skip => {
                 ensure!(local, "Cloud setup requires a practice check.");
                 self.wizard.skip = true;
-                self.setup_step(5, w, cx)?;
+                self.setup_step(4, w, cx)?;
             }
             Next => {
                 self.can_edit()?;
                 match step {
-                    0 if local => self.start_local_setup(false, w, cx)?,
                     0 => {
-                        self.save_setup_changes(w, cx)?;
-                        self.setup_step(1, w, cx)?;
-                    }
-                    1 => self.check_keys(w, cx)?,
-                    2 => {
                         ensure!(
                             self.shell.mic_passed && self.progress.checks.contains("microphone"),
                             "Check the microphone first."
                         );
-                        self.setup_step(3, w, cx)?;
+                        self.setup_step(1, w, cx)?;
                     }
-                    3 => {
+                    1 => {
                         self.save_setup_changes(w, cx)?;
-                        if self.shortcut.is_err() && self.native_shortcut() {
-                            bail!("Choose an available shortcut.")
-                        }
-                        self.checked("shortcut");
-                        self.setup_step(4, w, cx)?;
+                        self.setup_step(2, w, cx)?;
                     }
-                    4 if self.progress.checks.contains("practice") => self.setup_step(5, w, cx)?,
-                    4 => {
+                    2 if local => self.start_local_setup(false, w, cx)?,
+                    2 => self.check_keys(w, cx)?,
+                    3 if self.progress.checks.contains("practice") => self.setup_step(4, w, cx)?,
+                    3 => {
                         ensure!(
                             self.progress.checks.contains("provider")
                                 && (local && self.local_ready() || !local && self.provider_checked),
@@ -361,7 +342,7 @@ impl Workspace {
                             allow_upload: !local && self.provider_checked,
                         });
                     }
-                    5 => {
+                    4 => {
                         if let Some(login) = self.wizard.login
                             && login != self.autostart
                         {
@@ -390,5 +371,26 @@ impl Workspace {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Config, Progress, Wizard};
+
+    #[test]
+    fn resume_requires_microphone_before_category_and_rechecks_provider_before_practice() {
+        let mut p = Progress::default();
+        p.stage = 3;
+        p.checked("provider");
+        assert_eq!(Wizard::resume(&p).step, 0);
+        p.checked("microphone");
+        p.stage = 1;
+        assert_eq!(Wizard::resume(&p).step, 1);
+        p.stage = 3;
+        assert_eq!(Wizard::resume(&p).step, 2);
+        p.checked("practice");
+        assert_eq!(Wizard::resume(&p).step, 4);
+        assert!(p.finish(&Config::default(), false).is_ok());
     }
 }

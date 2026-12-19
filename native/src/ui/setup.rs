@@ -1,25 +1,34 @@
-use super::models_view::bytes;
 use super::setup_flow::Action;
 use super::*;
 
-const STEPS: [&str; 6] = [
-    "Welcome & models",
-    "Speech service",
-    "Microphone",
-    "Shortcut",
-    "Practice",
-    "Ready",
-];
-const TITLES: [&str; 6] = [
-    "Welcome to Caelum",
-    "Connect your speech service",
-    "Check your microphone",
-    "Choose your shortcut",
-    "Try it",
-    "You’re all set",
-];
-const ONLINE: &[u8] = &[0, 1, 2, 3, 4, 5];
-const LOCAL: &[u8] = &[0, 2, 3, 4, 5];
+// Dotted contours scale with the width of each engine card.
+fn landscape(local: bool, ink: Hsla) -> Canvas<()> {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, w, _| {
+            for column in 0..64 {
+                let x = column as f32 / 63.;
+                let ridge = if local {
+                    (0.48 - (x - 0.26).abs() * 1.25).max(0.74 - (x - 0.72).abs() * 1.7)
+                } else {
+                    0.41 + 0.26 * (x * 8. + 0.5).sin() + 0.14 * x
+                };
+                for row in 0..16 {
+                    let depth = row as f32 / 16.;
+                    let y = 0.96 - ridge * (1. - depth) - 0.12 * (1. - depth);
+                    let at = bounds.origin + point(bounds.size.width * x, bounds.size.height * y);
+                    w.paint_quad(gpui::fill(
+                        Bounds::new(at, size(px(1.6), px(1.6))),
+                        ink.opacity(0.8 * (1. - depth)),
+                    ));
+                }
+            }
+        },
+    )
+    .w_full()
+    .h(px(82.))
+    .flex_shrink_0()
+}
 
 // GPUI 0.3 has font features but no letter-spacing style. Shape each word
 // once so the setup heading keeps Inter's kerning and wraps at word boundaries.
@@ -77,71 +86,6 @@ fn heading(title: &'static str, p: Palette, window: &Window) -> Stateful<Div> {
 }
 
 impl Workspace {
-    fn rail(&self, order: &[u8], pad: f32) -> Div {
-        let p = self.p;
-        let step = self.wizard.step;
-        let mobile = self.shell.width < 768.;
-        if mobile {
-            return vstack()
-                .flex_shrink_0()
-                .px(px(24.))
-                .py(px(20.))
-                .h(px(74.))
-                .bg(p.rail)
-                .border_b_1()
-                .border_color(p.border)
-                .child(hstack().child(brand(p, false)));
-        }
-        let mut rail = vstack()
-            .w(px((self.shell.width * 0.26).max(240.)))
-            .h_full()
-            .flex_shrink_0()
-            .bg(p.rail)
-            .border_r_1()
-            .border_color(p.border)
-            .p(px(pad))
-            .child(hstack().h(px(33.)).flex_shrink_0().child(brand(p, false)));
-        if !self.shell.manage_keys {
-            let mut steps = vstack().gap(px(24.)).mt(px(48.));
-            for (i, &target) in order.iter().enumerate() {
-                let current = target == step;
-                let badge = hstack()
-                    .size(px(28.))
-                    .rounded_full()
-                    .justify_center()
-                    .flex_shrink_0()
-                    .when(current, |d| d.bg(p.ink))
-                    .when(!current, |d| d.border_1().border_color(p.border))
-                    .when(target < step, |d| d.child(glyph(Icon::Check, 14., p.quiet)))
-                    .when(target >= step, |d| {
-                        d.child(text(
-                            (i + 1).to_string(),
-                            12.,
-                            if current { p.bg } else { p.quiet },
-                        ))
-                    });
-                steps = steps.child(
-                    hstack().gap(px(12.)).child(badge).child(
-                        text(
-                            STEPS[target as usize],
-                            14.,
-                            if current { p.ink } else { p.quiet },
-                        )
-                        .when(current, |d| d.font_weight(FontWeight::MEDIUM)),
-                    ),
-                );
-            }
-            rail = rail.child(steps);
-        }
-        rail.child(space()).child(note(
-            if self.shell.manage_keys {
-                "Manage the keys for your speech and cleanup services."
-            } else {
-                "A few small steps. Less typing from here on."
-            },
-            p,
-        ))
-    }
     fn check_box(
         &self,
         id: &'static str,
@@ -186,61 +130,95 @@ impl Workspace {
             .child(text(label, 14., p.ink).flex_1())
             .keyboard_focus(p.keyboard_cues, move |s| s.border_1().border_color(p.ring))
     }
-    fn welcome(&self, cx: &Context<Self>) -> Div {
+    fn categories(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
-        let local = self.draft.stt.engine == "local";
-        let description = if local {
-            "Download a model once. No API key needed."
-        } else {
-            "Cloud requires an API key. Your provider receives speech and vocabulary. Cloud cleanup also sends the transcript to your cleanup provider."
-        };
-        let row = if self.shell.width < 640. {
+        let mut cards = if self.shell.width < 540. {
             vstack()
         } else {
-            hstack().items_start()
-        };
-        let field = |name, control| {
-            vstack()
-                .gap(px(8.))
-                .when(self.shell.width >= 640., |d| d.flex_1())
-                .child(title(name, p))
-                .child(control)
-        };
-        let mode = self.dropdown(
-            "engine",
-            "Transcribe with",
-            &self.draft.stt.engine,
-            &[("online", "Cloud"), ("local", "Local")],
-            cx,
-        );
-        let mut row = row.gap(px(16.)).child(field("Transcribe with", mode));
-        if local {
-            row = row.child(field(
-                "Dictation language",
-                self.dropdown(
-                    "language",
-                    "Dictation language",
-                    &self.value("language", cx),
-                    &[
-                        ("", "Auto"),
-                        ("en", "English"),
-                        ("hi", "Hindi"),
-                        ("es", "Spanish"),
-                        ("fr", "French"),
-                        ("de", "German"),
-                        ("ja", "Japanese"),
-                    ],
-                    cx,
-                ),
-            ));
-        } else if self.shell.width >= 640. {
-            row = row.child(space());
+            hstack().items_stretch()
         }
-        vstack().gap(px(24.)).child(hstack().flex_wrap().justify_between().gap(px(12.))
-            .child(text("Use your dictation shortcut in the field where you want to write.",14.,p.quiet)).child(note(description,p)))
-            .child(row).when(local,|d|d.child(vstack().gap(px(8.)).child(title("Choose a speech model",p))
-                .child(note("Model files stay on this computer. Leave online fallback off to keep speech local. Resume interrupted downloads here or choose a compatible model.",p)))
-                .child(self.models(cx)))
+        .gap(px(14.));
+        for (id, label, detail) in [
+            (
+                "online",
+                "Cloud",
+                "Use an API key. Your provider receives speech and vocabulary. Optional cleanup sends the transcript to your cleanup provider.",
+            ),
+            (
+                "local",
+                "Local",
+                "Download a model once and dictate offline. Audio stays on this computer with Cloud fallback off.",
+            ),
+        ] {
+            let selected = self.draft.stt.engine == id;
+            cards = cards.child(
+                vstack()
+                    .focus_target()
+                    .when(self.shell.width >= 540., |d| d.flex_1())
+                    .id(id)
+                    .role(Role::RadioButton)
+                    .tab_index(0)
+                    .aria_label(format!("{label}. {detail}"))
+                    .aria_toggled(if selected {
+                        Toggled::True
+                    } else {
+                        Toggled::False
+                    })
+                    .cursor_pointer()
+                    .rounded(px(16.))
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(if selected { p.ink } else { p.border })
+                    .bg(p.panel)
+                    .keyboard_focus(p.keyboard_cues, move |d| d.border_2().border_color(p.ring))
+                    .on_click(cx.listener(move |v, _, w, cx| {
+                        v.dispatch(Cmd::Choose("engine", id.into()), w, cx)
+                    }))
+                    .child(landscape(id == "local", p.ink))
+                    .child(
+                        vstack()
+                            .p(px(16.))
+                            .gap(px(8.))
+                            .child(
+                                hstack()
+                                    .justify_between()
+                                    .child(strong(label, 20., p.ink))
+                                    .when(selected, |d| d.child(glyph(Icon::Check, 18., p.ink))),
+                            )
+                            .child(text(detail, 14., p.quiet)),
+                    ),
+            );
+        }
+        cards
+    }
+    fn local_setup(&self, cx: &Context<Self>) -> Div {
+        let p = self.p;
+        vstack()
+            .gap(px(12.))
+            .child(
+                hstack()
+                    .flex_wrap()
+                    .gap(px(8.))
+                    .child(title("Dictation language", p))
+                    .child(self.preview_button("local-info", "Local", None, "", cx))
+                    .child(space())
+                    .child(self.dropdown(
+                        "language",
+                        "Dictation language",
+                        &self.value("language", cx),
+                        &[
+                            ("", "Auto"),
+                            ("en", "English"),
+                            ("hi", "Hindi"),
+                            ("es", "Spanish"),
+                            ("fr", "French"),
+                            ("de", "German"),
+                            ("ja", "Japanese"),
+                        ],
+                        cx,
+                    )),
+            )
+            .child(self.models(cx))
     }
     fn service(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
@@ -320,7 +298,7 @@ impl Workspace {
             p,
             cx,
             "service-form",
-            "Use another service",
+            "Custom provider",
             Tone::Quiet,
             Cmd::Wizard(Action::Provider),
         )))
@@ -328,135 +306,37 @@ impl Workspace {
     fn setup_microphone(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
         let open = self.expanded == Some("setup-mic");
-        let retry = !self.phase.busy() && !self.shell.mic_passed;
-        vstack()
-            .gap(px(24.))
-            .child(text("Say a few words. If the meter stays still, allow microphone access in system settings, reconnect your mic and choose Change mic.", 14., p.ink))
+        vstack().gap(px(18.))
+            .child(text("Select Test microphone and say a few words.",14.,p.ink))
             .child(self.mic_meter())
-            .child(
-                vstack()
-                    .gap(px(16.))
-                    .child(self.disclosure("setup-mic", "Change mic", cx))
-                    .when(open, |d| d.child(self.microphone_select(cx).w(px(288.)))),
-            )
-            .when(retry, |d| {
-                d.child(hstack().child(button(
-                    p,
-                    cx,
-                    "retry-mic",
-                    "Try microphone again",
-                    Tone::Quiet,
-                    Cmd::TestMic,
-                )))
-            })
-    }
-    fn setup_shortcut(&self, cx: &Context<Self>) -> Div {
-        let p = self.p;
-        let toggle = self.draft.app.recording_mode == "toggle";
-        let mut options = hstack()
-            .id("setup-recording-mode")
-            .role(Role::Group)
-            .aria_label("Recording mode")
-            .p(px(4.))
-            .gap(px(4.))
-            .rounded(px(10.))
-            .bg(p.hover);
-        for (mode, label) in [("hold", "Hold"), ("toggle", "Toggle")] {
-            let active = self.draft.app.recording_mode == mode;
-            options = options.child(InlineButton::plain(
-                button(
-                    p,
-                    cx,
-                    format!("mode-{mode}"),
-                    label,
-                    Tone::Quiet,
-                    Cmd::Choose("mode", mode.into()),
-                )
-                .aria_toggled(if active {
-                    Toggled::True
-                } else {
-                    Toggled::False
-                })
-                .when(active, |d| d.bg(p.panel)),
-                label,
-            ));
-        }
-        let mut form = vstack()
-            .gap(px(24.))
-            .child(hstack().child(self.shortcut_button(true, cx)))
-            .child(note("Press to change", p))
-            .child(hstack().child(options))
-            .child(text(
-                if toggle {
-                    "Press to talk. Press again to finish recording."
-                } else {
-                    "Hold to talk. Let go to finish recording."
-                },
-                14.,
-                p.ink,
-            ));
-        if let Err(message) = &self.shortcut {
-            form = form
-                .child(text(message.clone(), 14., p.ink))
-                .child(self.disclosure("shortcut-help", "Shortcut not working?", cx));
-            if self.expanded == Some("shortcut-help") {
-                form =
-                    form.child(text("Add this command to a system shortcut.", 14., p.ink))
-                        .child(hstack().gap(px(12.)).child(
-                            text("caelum control toggle", 14., p.ink).font_family("monospace"),
-                        ));
-            }
-        }
-        form
+            .child(hstack().gap(px(12.)).child(glyph(Icon::Mic,16.,p.quiet))
+                .child(text(self.microphone_label("System default"),14.,p.ink).flex_1().truncate())
+                .child(self.disclosure("setup-mic","Change mic",cx)))
+            .when(open,|d|d.child(self.microphone_select(cx)))
+            .when(!self.shell.mic_passed && !self.phase.busy(),|d| d.child(note("If the meter stays still, allow microphone access in system settings or try another microphone.",p)))
     }
     fn setup_practice(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
-        let mut form = vstack().gap(px(24.)).child(note(
-            "Practice here first. If your first dictation does not appear, check Home and try a plain text editor with the caret focused.",
-            p,
-        ));
-        if self.cfg.stt.engine == "local" {
-            form = form.child(note("Your practice recording stays on this computer.", p));
-        } else if !self.provider_checked {
-            form = form.child(button(
-                p,
-                cx,
-                "review-provider",
-                "Review speech service",
-                Tone::NeutralOn(p.bg),
-                Cmd::Wizard(Action::Edit(1)),
-            ));
-        }
-        let manual = self.shortcut.is_err();
-        let instruction = if manual {
-            "Choose Record practice and say:"
-        } else {
-            "Choose Record practice, or use your shortcut"
-        };
-        let mut line =
-            hstack()
-                .flex_wrap()
-                .gap(px(4.))
-                .min_h(px(21.))
-                .child(text(instruction, 14., p.ink));
-        if !manual {
-            line = line
-                .child(
-                    text(controls::format_hotkey(&self.cfg.app.hotkey), 12., p.ink)
-                        .font_family(if cfg!(windows) {
-                            "Consolas"
-                        } else {
-                            "monospace"
-                        })
-                        .px(px(4.))
-                        .h(px(20.))
-                        .border_1()
-                        .border_color(p.border)
-                        .rounded(px(4.))
-                        .line_height(px(18.)),
-                )
-                .child(text("and say:", 14., p.ink));
-        }
+        let form = vstack().gap(px(14.));
+        let line = hstack()
+            .flex_wrap()
+            .gap(px(8.))
+            .child(text("Select Record practice", 14., p.ink))
+            .when(self.shortcut.is_ok(), |d| {
+                d.child(text(
+                    if self.cfg.app.recording_mode == "toggle" {
+                        "or press"
+                    } else {
+                        "or hold"
+                    },
+                    14.,
+                    p.ink,
+                ))
+            })
+            .when(self.shortcut.is_err(), |d| {
+                d.child(text("or change shortcut", 14., p.quiet))
+            })
+            .child(self.shortcut_button(false, cx));
         let area = Textarea::new(&self.areas["practice"])
             .aria_label("Practice text")
             .appearance(false)
@@ -464,7 +344,7 @@ impl Workspace {
             .p_0()
             .text_size(px(14.))
             .line_height(px(20.))
-            .h(px(94.));
+            .h(px(46.));
         form.child(line)
             .child(text(
                 "“A little less typing, a little more room to think.”",
@@ -473,13 +353,11 @@ impl Workspace {
             ))
             .child(
                 vstack()
-                    .h(px(128.))
-                    .p(px(16.))
-                    .rounded(px(10.))
+                    .h(px(64.))
+                    .px(px(12.))
+                    .py(px(9.))
+                    .rounded(px(8.))
                     .bg(p.panel)
-                    .border_1()
-                    .border_color(p.input)
-                    .in_focus(move |s| s.border_color(p.ring))
                     .child(area),
             )
             .child(self.mic_meter().mt(px(5.)))
@@ -502,8 +380,8 @@ impl Workspace {
         };
         let mut summary = vstack().px(px(16.)).rounded(px(10.)).bg(p.panel);
         for (name, value, step) in [
-            ("Service", service.to_owned(), u8::from(!local)),
-            ("Microphone", mic, 2),
+            ("Service", service.to_owned(), 1),
+            ("Microphone", mic, 0),
             ("Shortcut", shortcut, 3),
         ] {
             summary = summary.child(
@@ -512,7 +390,12 @@ impl Workspace {
                     .min_h(px(48.))
                     .when(step != 3, |d| d.border_b_1().border_color(p.border))
                     .child(text(name, 14., p.ink))
-                    .child(text(value, 12., p.ink).flex_1().text_right().truncate())
+                    .when(step == 3 && self.shortcut.is_ok(), |d| {
+                        d.child(space()).child(keycaps(&value, p, false))
+                    })
+                    .when(step != 3 || self.shortcut.is_err(), |d| {
+                        d.child(text(value, 12., p.ink).flex_1().text_right().truncate())
+                    })
                     .child(
                         button(
                             p,
@@ -537,7 +420,7 @@ impl Workspace {
     fn footer(&self, pad: f32, cx: &Context<Self>) -> Div {
         let p = self.p;
         let step = self.wizard.step;
-        let local = self.draft.stt.engine == "local";
+        let local = !self.shell.manage_keys && self.draft.stt.engine == "local";
         let manage = self.shell.manage_keys;
         let busy = self.busy.is_some() || self.phase.busy();
         let practice = self.progress.checks.contains("practice");
@@ -550,40 +433,36 @@ impl Workspace {
             .border_color(p.border)
             .px(px(pad))
             .py(px(20.));
-        if local && let Some(m) = selected {
-            if step == 0 && download {
-                footer = footer.child(note(
-                    format!("Download {} · {}", m.label, bytes(m.download_bytes)),
-                    p,
-                ));
-            } else if step > 0 {
-                if let Some(progress) = self.model_progress(m) {
-                    footer = footer.child(
-                        hstack()
-                            .gap(px(8.))
-                            .child(progress.flex_1())
-                            .child(self.transfer_controls(m, p.bg, cx)),
-                    );
-                } else if self.library.loading.as_ref() == Some(&m.id) {
-                    footer = footer.child(note("Loading speech model…", p));
-                } else if let Some(error) = self.library.errors.get(&m.id) {
-                    footer = footer.child(
-                        hstack()
-                            .gap(px(8.))
-                            .child(note(error.clone(), p).flex_1())
-                            .child(button(
-                                p,
-                                cx,
-                                "retry-model",
-                                "Try again",
-                                Tone::NeutralOn(p.bg),
-                                Cmd::Model(if download { "download" } else { "use" }, m.id.clone()),
-                            )),
-                    );
-                }
+        if local
+            && step > 2
+            && let Some(m) = selected
+        {
+            if let Some(progress) = self.model_progress(m) {
+                footer = footer.child(
+                    hstack()
+                        .gap(px(8.))
+                        .child(progress.flex_1())
+                        .child(self.transfer_controls(m, p.bg, cx)),
+                );
+            } else if self.library.loading.as_ref() == Some(&m.id) {
+                footer = footer.child(note("Loading speech model…", p));
+            } else if let Some(error) = self.library.errors.get(&m.id) {
+                footer = footer.child(
+                    hstack()
+                        .gap(px(8.))
+                        .child(note(error.clone(), p).flex_1())
+                        .child(button(
+                            p,
+                            cx,
+                            "retry-model",
+                            "Try again",
+                            Tone::NeutralOn(p.bg),
+                            Cmd::Model(if download { "download" } else { "use" }, m.id.clone()),
+                        )),
+                );
             }
         }
-        if local && step == 4 && !practice {
+        if local && step == 3 && !practice {
             footer = footer.child(hstack().child(button(
                 p,
                 cx,
@@ -593,7 +472,7 @@ impl Workspace {
                 Cmd::Wizard(Action::Skip),
             )));
         }
-        if step > 1 {
+        if step >= 3 {
             for (name, storage) in &self.wizard.saved {
                 let message = format!("{name}: {}", storage.saved_notice());
                 let role = if *storage == credentials::Storage::File {
@@ -609,22 +488,19 @@ impl Workspace {
                 );
             }
         }
-        let (back, action) = if busy && step > 0 {
+        let (back, action) = if busy {
             ("Cancel", Action::CancelCheck)
         } else if manage {
             ("Close", Action::Back)
         } else if step > 0 {
             ("Back", Action::Back)
-        } else if local {
-            ("Continue without a model", Action::Defer)
         } else {
             ("", Action::Back)
         };
         let enabled = !busy
             && match step {
-                0 if local => selected.is_some_and(|m| self.model_available(m).is_none()),
-                2 => self.shell.mic_passed,
-                4 => {
+                2 if local => selected.is_some_and(|m| self.model_available(m).is_none()),
+                3 => {
                     if local {
                         self.local_ready()
                     } else {
@@ -634,7 +510,7 @@ impl Workspace {
                 _ => true,
             };
         let next = if busy {
-            if step == 1 {
+            if step == 2 {
                 "Checking…"
             } else {
                 "Listening…"
@@ -643,13 +519,11 @@ impl Workspace {
             "Save keys"
         } else {
             match step {
-                0 if !local => "Get started",
-                0 if download => "Download and continue",
-                5 => "Done",
-                4 if !practice => "Record practice",
-                3 if !self.native_shortcut() && self.shortcut.is_err() => {
-                    "Use Record / Finish recording"
-                }
+                0 if !self.shell.mic_passed => "Test microphone",
+                2 if local && download => "Download and continue",
+                2 if !local => "Check connection",
+                4 => "Done",
+                3 if !practice => "Record practice",
                 _ => "Continue",
             }
         };
@@ -669,6 +543,19 @@ impl Workspace {
                     ))
                 })
                 .child(space())
+                .when(
+                    step == 2 && local && (download || selected.is_none()) && !busy,
+                    |d| {
+                        d.child(button(
+                            p,
+                            cx,
+                            "defer-model",
+                            "Later",
+                            Tone::Quiet,
+                            Cmd::Wizard(Action::Defer),
+                        ))
+                    },
+                )
                 .child(button(
                     p,
                     cx,
@@ -679,7 +566,11 @@ impl Workspace {
                     } else {
                         Tone::DisabledPrimary
                     },
-                    Cmd::Wizard(Action::Next),
+                    if step == 0 && !self.shell.mic_passed {
+                        Cmd::TestMic
+                    } else {
+                        Cmd::Wizard(Action::Next)
+                    },
                 )),
         )
     }
@@ -784,62 +675,27 @@ impl Workspace {
     pub(super) fn setup(&self, window: &Window, cx: &Context<Self>) -> Div {
         let p = self.p;
         let step = self.wizard.step;
-        let order = if self.draft.stt.engine == "local" {
-            LOCAL
-        } else {
-            ONLINE
-        };
-        let index = order.iter().position(|i| *i == step).unwrap_or_default() + 1;
-        let mobile = self.shell.width < 768.;
-        let pad = if mobile {
-            24.
-        } else if self.shell.width < 1024. {
-            32.
-        } else {
-            48.
-        };
-        let manage = self.shell.manage_keys;
-        let mut header = vstack()
-            .flex_shrink_0()
-            .gap(px(16.))
-            .px(px(pad))
-            .pt(px(pad));
-        if manage {
-            header = header.child(note("Speech service", p));
-        } else {
-            let label = format!("Step {index} of {} · {}", order.len(), STEPS[step as usize]);
-            header = header.child(note(label, p)).child(
-                div()
-                    .id("setup-progress")
-                    .role(Role::ProgressIndicator)
-                    .aria_label(format!("Setup step {index} of {}", order.len()))
-                    .aria_min_numeric_value(0.)
-                    .aria_max_numeric_value(order.len() as f64)
-                    .aria_numeric_value(index as f64)
-                    .h(px(4.))
-                    .bg(solid(p.bg, p.primary, 0.2))
-                    .rounded_full()
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .h_full()
-                            .w(relative(index as f32 / order.len() as f32))
-                            .bg(p.primary),
-                    ),
-            );
-        }
-        let title = if manage {
-            "Manage keys"
-        } else {
-            TITLES[step as usize]
-        };
-        let form = match step {
-            0 => self.welcome(cx),
-            1 => self.service(cx),
-            2 => self.setup_microphone(cx),
-            3 => self.setup_shortcut(cx),
-            4 => self.setup_practice(cx),
-            _ => self.setup_ready(cx),
+        let pad: f32 = 24.;
+        let local = self.draft.stt.engine == "local" && !self.shell.manage_keys;
+        let (title, form) = match step {
+            0 => ("Check your microphone", self.setup_microphone(cx)),
+            1 => ("Choose how to dictate", self.categories(cx)),
+            2 if local => ("Download a local model", self.local_setup(cx)),
+            2 => (
+                if self.shell.manage_keys {
+                    "Manage keys"
+                } else if self
+                    .value("stt-url", cx)
+                    .starts_with("https://api.groq.com/")
+                {
+                    "Connect to Groq"
+                } else {
+                    "Connect your provider"
+                },
+                self.service(cx),
+            ),
+            3 => ("Try dictation", self.setup_practice(cx)),
+            _ => ("You're all set", self.setup_ready(cx)),
         };
         let page = vstack()
             .w_full()
@@ -848,6 +704,7 @@ impl Workspace {
             .pt(px(pad))
             .pb(px(pad.min(32.)))
             .gap(px(24.))
+            .when(step == 0, |d| d.child(brand(p, false)))
             .child(heading(title, p, window))
             .child(form.flex_shrink_0())
             .when_some(self.notice.as_ref(), |d, (s, _)| {
@@ -858,18 +715,9 @@ impl Workspace {
                         .aria_label(s.clone()),
                 )
             });
-        let main = vstack()
-            .min_h_0()
-            .flex_1()
-            .when(!mobile, |d| d.h_full())
-            .child(header)
+        vstack()
+            .size_full()
             .child(self.viewport(page, cx))
-            .child(self.footer(pad, cx));
-        let layout = if mobile {
-            vstack()
-        } else {
-            hstack().items_start()
-        };
-        layout.size_full().child(self.rail(order, pad)).child(main)
+            .child(self.footer(pad, cx))
     }
 }

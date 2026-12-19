@@ -330,12 +330,12 @@ impl Workspace {
         large: bool,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let label = if let Some(held) = self
+        let capture = self
             .shell
             .shortcut
             .as_ref()
-            .filter(|_| self.shell.alternate == alternate)
-        {
+            .filter(|_| self.shell.alternate == alternate);
+        let label = if let Some(held) = capture {
             if held.is_empty() {
                 "Press keys… Esc cancels".into()
             } else {
@@ -348,6 +348,11 @@ impl Workspace {
         } else {
             format_hotkey(&self.draft.app.alternate_hotkey)
         };
+        let keys = (self.page == Page::Settings || !self.progress.complete)
+            && capture.map_or(
+                !alternate || !self.draft.app.alternate_hotkey.is_empty(),
+                |held| !held.is_empty(),
+            );
         button(
             self.p,
             cx,
@@ -356,14 +361,21 @@ impl Workspace {
             } else {
                 "shortcut-capture"
             },
-            label,
-            Tone::NeutralOn(self.p.bg),
+            if keys { "" } else { label.as_str() }.to_owned(),
+            if keys {
+                Tone::Quiet
+            } else {
+                Tone::NeutralOn(self.p.bg)
+            },
             if alternate {
                 Cmd::ListenAlternate
             } else {
                 Cmd::ListenShortcut
             },
         )
+        .when(keys, |d| {
+            d.px_0().gap_0().child(keycaps(&label, self.p, false))
+        })
         .aria_label(
             if alternate != (self.draft.app.recording_mode == "toggle") {
                 "Toggle recording"

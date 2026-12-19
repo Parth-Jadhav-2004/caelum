@@ -173,7 +173,11 @@ impl Workspace {
         let recommended = models::recommend(&lang);
         if recommended.is_none() && !self.progress.complete {
             root = root.child(text(
-                "No speech model is recommended for this language on this computer.",
+                if models::memory_mb().1 < 2048 && matches!(lang.as_str(), "" | "en") {
+                    "Available memory is low. Close other apps to free memory for a local model."
+                } else {
+                    "No default model for this language. Check language support before downloading."
+                },
                 14.,
                 p.quiet,
             ));
@@ -433,16 +437,21 @@ impl Workspace {
             ))
             .keyboard_focus(p.keyboard_cues, move |s| s.border_color(p.ring).border_2());
         if selectable {
-            radio = radio.on_click(cx.listener(choose.clone()));
+            radio = radio.on_click(cx.listener(choose));
         }
         let label = text(m.label.clone(), 14., p.ink).font_weight(FontWeight::MEDIUM);
-        let mut title = hstack().min_w_0().flex_wrap().gap_x(px(8.)).child(
-            hstack()
-                .min_w_0()
-                .gap(px(6.))
-                .child(model_preview::logo(&m.id, p))
-                .child(label),
-        );
+        let mut title = hstack()
+            .min_w_0()
+            .flex_wrap()
+            .gap_x(px(8.))
+            .child(
+                hstack()
+                    .min_w_0()
+                    .gap(px(6.))
+                    .child(model_preview::logo(&m.id, p))
+                    .child(label),
+            )
+            .child(note(bytes(m.download_bytes), p));
         if let Some(name) = recommended {
             title = title.child(note(format!("Recommended for {name}"), p));
         }
@@ -473,7 +482,7 @@ impl Workspace {
         };
         let progress = self.model_progress(m);
         let surface = if chosen { p.panel } else { p.bg };
-        let first = if self.progress.complete {
+        let first = {
             let detail = if in_use && installed {
                 format!("{state}. Switch models to delete.")
             } else {
@@ -492,58 +501,18 @@ impl Workspace {
                         .child(title),
                 )
                 .child(self.preview_button(id, &m.label, Some(m), &detail, cx));
-            if progress.is_none() {
+            if !self.progress.complete && (chosen || installed) {
+                row = row.child(note(if installed { "Installed" } else { "Selected" }, p));
+            }
+            if self.progress.complete && progress.is_none() {
                 row = row.child(self.model_actions(m, installed, !selectable, surface, cx));
             }
             vstack().child(row)
-        } else {
-            radio = radio
-                .size(px(16.))
-                .mt(px(4.))
-                .flex_shrink_0()
-                .rounded_full()
-                .border_1()
-                .border_color(if chosen { p.primary } else { p.input })
-                .justify_center()
-                .bg(if p.dark { rgb(0x3b3b3b).into() } else { p.bg });
-            if chosen {
-                radio = radio.child(div().size(px(10.)).rounded_full().bg(p.primary));
-            }
-            let size = bytes(if installed {
-                m.disk_bytes
-            } else {
-                m.download_bytes
-            });
-            let language = if m.languages.len() > 3 {
-                format!("{} languages", m.languages.len())
-            } else {
-                languages(m)
-            };
-            let info = hstack()
-                .focus_target()
-                .gap(px(8.))
-                .items_start()
-                .min_w_0()
-                .child(radio)
-                .child(
-                    vstack()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(4.))
-                        .child(title)
-                        .child(note(format!("{language} / {size}"), p))
-                        .child(note(state, p))
-                        .id(SharedString::from(format!("model-info-{id}")))
-                        .when(selectable, |d| {
-                            d.cursor_pointer().on_click(cx.listener(choose))
-                        }),
-                );
-            vstack().child(info)
         };
         let mut card = vstack()
             .rounded(px(10.))
             .px(px(10.))
-            .py(px(if self.progress.complete { 7. } else { 12. }))
+            .py(px(7.))
             .border_1()
             .border_color(if chosen { p.ink } else { p.border })
             .when(chosen, |d| d.bg(p.panel))

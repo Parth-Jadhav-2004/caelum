@@ -239,6 +239,15 @@ pub fn recommend(language: &str) -> Option<&'static str> {
         return None;
     }
     let (total, available) = memory_mb();
+    recommend_for_resources(language, total, available, logical_cores())
+}
+
+fn recommend_for_resources(
+    language: &str,
+    total: u64,
+    available: u64,
+    cores: usize,
+) -> Option<&'static str> {
     let matches = |id| find(id).unwrap().languages.iter().any(|l| l == language);
     if !language.is_empty() && !matches("parakeet-v3") {
         return Some(if matches("cohere-transcribe") && total >= 8192 {
@@ -247,13 +256,12 @@ pub fn recommend(language: &str) -> Option<&'static str> {
             "whisper-large-v3"
         });
     }
-    if total < 6144 || available < 2500 || logical_cores() < 4 {
-        if language == "en" || language.is_empty() {
-            return None;
-        }
-        if available < 2048 {
-            return None;
-        }
+    if available < 2048 {
+        return None;
+    }
+    if (language.is_empty() || language == "en") && (total < 6144 || available < 2500 || cores < 4)
+    {
+        return Some("whisper-base");
     }
     Some("parakeet-v3")
 }
@@ -1085,5 +1093,20 @@ mod tests {
             }
         }
         assert!(recommend("hi-IN").is_none());
+    }
+
+    #[test]
+    fn lightweight_english_recommendation_when_memory_is_tight() {
+        for lang in ["", "en"] {
+            assert_eq!(
+                super::recommend_for_resources(lang, 16000, 2418, 16),
+                Some("whisper-base")
+            );
+            assert_eq!(
+                super::recommend_for_resources(lang, 16000, 2500, 16),
+                Some("parakeet-v3")
+            );
+            assert_eq!(super::recommend_for_resources(lang, 16000, 1800, 16), None);
+        }
     }
 }

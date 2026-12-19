@@ -372,6 +372,19 @@ impl Workspace {
         next.finish(&self.cfg, skip)?;
         self.profile.save_progress(&next, &self.cfg)?;
         self.progress = next;
+        let mut desktop = size(px(960.), px(720.));
+        if let Some(display) = w.display(cx) {
+            // Resizing keeps the current top-left corner on Windows.
+            let area = display.visible_bounds();
+            let origin = w.bounds().origin;
+            desktop.width = desktop
+                .width
+                .min((area.right() - origin.x.max(area.left())).max(px(480.)));
+            desktop.height = desktop
+                .height
+                .min((area.bottom() - origin.y.max(area.top())).max(px(480.)));
+        }
+        w.resize(desktop);
         self.sync_pill(cx);
         self.put("practice", "", w, cx);
         self.control.send(CaptureAction::ArmPractice(None));
@@ -469,7 +482,7 @@ impl Workspace {
                 self.notice = None;
                 self.reset_scroll();
                 self.wizard = setup_flow::Wizard {
-                    step: 1,
+                    step: 2,
                     ..Default::default()
                 };
                 self.provider_checked = false;

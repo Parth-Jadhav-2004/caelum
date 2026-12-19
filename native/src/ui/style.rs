@@ -261,7 +261,7 @@ pub(super) fn brand(p: Palette, sidebar: bool) -> Div {
 pub(super) fn keycaps(shortcut: &str, p: Palette, large: bool) -> Stateful<Div> {
     let mut keys = hstack()
         .when(large, |d| d.focus_target())
-        .id("keycaps")
+        .id(SharedString::from(format!("keys-{shortcut}")))
         .flex_wrap()
         .gap(px(if large { 5. } else { 4. }))
         .aria_label(shortcut.to_owned());
@@ -288,18 +288,18 @@ pub(super) fn keycaps(shortcut: &str, p: Palette, large: bool) -> Stateful<Div> 
         keys = keys.child(
             hstack()
                 .justify_center()
-                .min_w(px(if large { 40. } else { 20. }))
-                .h(px(if large { 40. } else { 22. }))
+                .min_w(px(if large { 40. } else { 30. }))
+                .h(px(if large { 40. } else { 28. }))
                 .font_family(if cfg!(windows) {
                     "Consolas"
                 } else {
                     "monospace"
                 })
-                .px(px(if large { 8. } else { 4. }))
-                .bg(p.bg)
+                .px(px(if large { 8. } else { 7. }))
+                .bg(if large { p.bg } else { p.panel })
                 .border_1()
-                .border_b(px(if large { 3. } else { 1. }))
-                .border_color(if large { p.input } else { p.border })
+                .border_b(px(if large { 3. } else { 2. }))
+                .border_color(p.input)
                 .rounded(px(if large { 8. } else { 4. }))
                 .child(
                     text(label.to_owned(), if large { 20. } else { 12. }, p.ink)
@@ -466,7 +466,9 @@ pub(super) fn button(
         .whitespace_nowrap()
         .when(enabled, |d| {
             d.cursor_pointer()
-                .when(!matches!(cmd, Cmd::Help), |d| d.hover(move |s| s.bg(hover)))
+                .when(!matches!(cmd, Cmd::Help | Cmd::Tab(_)), |d| {
+                    d.hover(move |s| s.bg(hover))
+                })
                 .keyboard_focus(p.keyboard_cues, move |s| {
                     let s = if matches!(tone, Tone::QuietOn(_)) {
                         s.bg(focus_bg)

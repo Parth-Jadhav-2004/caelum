@@ -801,7 +801,15 @@ pub fn run(profile: Profile, background: bool) {
             gpui_component::init(cx);
             #[cfg(not(target_os = "linux"))]
             let _ = cx.text_system().add_fonts(vec![Cow::Borrowed(INTER)]);
-            let initial = size(px(960.), px(720.));
+            let onboarding = profile
+                .load()
+                .and_then(|cfg| profile.progress(&cfg))
+                .is_ok_and(|p| !p.complete);
+            let initial = if onboarding {
+                size(px(660.), px(500.))
+            } else {
+                size(px(960.), px(720.))
+            };
             let bounds = cx.primary_display().map_or_else(
                 || Bounds::centered(None, initial, cx),
                 |display| {

@@ -56,7 +56,6 @@ pub(super) struct Shell {
     pub palette: bool,
     pub index: usize,
     pub correction: Option<String>,
-    pub focused_field: Option<&'static str>,
     pub return_focus: Option<FocusHandle>,
     pub manage_keys: bool,
     pub calendar_focus: Option<NaiveDate>,
