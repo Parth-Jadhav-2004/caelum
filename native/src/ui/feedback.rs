@@ -343,7 +343,7 @@ fn update_copy(version: &str, queued: bool) -> (&'static str, String) {
     if queued {
         (
             "Update ready to install",
-            format!("Reopen the installer to finish updating to Caelum {version}."),
+            format!("Caelum {version} is downloaded and ready to install."),
         )
     } else {
         (
@@ -445,7 +445,7 @@ mod tests {
             update_copy("1.2.3", true),
             (
                 "Update ready to install",
-                "Reopen the installer to finish updating to Caelum 1.2.3.".into()
+                "Caelum 1.2.3 is downloaded and ready to install.".into()
             )
         );
     }

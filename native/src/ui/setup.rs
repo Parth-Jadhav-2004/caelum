@@ -1,11 +1,44 @@
 use super::setup_flow::Action;
 use super::*;
+use std::time::Instant;
+
+#[derive(Default)]
+pub(super) struct CardHover {
+    transition: Option<(Instant, f32, bool)>,
+}
+
+impl CardHover {
+    fn phase(&self, now: Instant) -> f32 {
+        let Some((start, from, entering)) = self.transition else {
+            return 0.;
+        };
+        let elapsed = now.duration_since(start).as_secs_f32() / 0.85;
+        (from + if entering { elapsed } else { -elapsed }).clamp(0., 1.)
+    }
+
+    fn set(&mut self, entering: bool, now: Instant) {
+        // Reverse from the current position even on a quick pass across both cards.
+        self.transition = Some((now, self.phase(now), entering));
+    }
+
+    fn progress(&self, window: &Window) -> f32 {
+        let t = self.phase(Instant::now());
+        if self
+            .transition
+            .is_some_and(|(_, _, entering)| t != f32::from(entering))
+        {
+            window.request_animation_frame();
+        }
+        t * t * (3. - 2. * t)
+    }
+}
 
 // Dotted contours scale with the width of each engine card.
-fn landscape(local: bool, ink: Hsla) -> Canvas<()> {
+fn landscape(local: bool, ink: Hsla, hover: f32) -> Canvas<()> {
     canvas(
         |_, _, _| (),
         move |bounds, _, w, _| {
+            let scale = 1. + 0.04 * hover;
             for column in 0..64 {
                 let x = column as f32 / 63.;
                 let ridge = if local {
@@ -16,7 +49,11 @@ fn landscape(local: bool, ink: Hsla) -> Canvas<()> {
                 for row in 0..16 {
                     let depth = row as f32 / 16.;
                     let y = 0.96 - ridge * (1. - depth) - 0.12 * (1. - depth);
-                    let at = bounds.origin + point(bounds.size.width * x, bounds.size.height * y);
+                    let at = bounds.center()
+                        + point(
+                            bounds.size.width * ((x - 0.5) * scale),
+                            bounds.size.height * ((y - 0.5) * scale) - px(5. * hover),
+                        );
                     w.paint_quad(gpui::fill(
                         Bounds::new(at, size(px(1.6), px(1.6))),
                         ink.opacity(0.8 * (1. - depth)),
@@ -130,7 +167,7 @@ impl Workspace {
             .child(text(label, 14., p.ink).flex_1())
             .keyboard_focus(p.keyboard_cues, move |s| s.border_1().border_color(p.ring))
     }
-    fn categories(&self, cx: &Context<Self>) -> Div {
+    fn categories(&self, window: &Window, cx: &Context<Self>) -> Div {
         let p = self.p;
         let mut cards = if self.shell.width < 540. {
             vstack()
@@ -151,6 +188,8 @@ impl Workspace {
             ),
         ] {
             let selected = self.draft.stt.engine == id;
+            let index = usize::from(id == "local");
+            let hover = self.wizard.card_hover[index].progress(window);
             cards = cards.child(
                 vstack()
                     .focus_target()
@@ -168,13 +207,21 @@ impl Workspace {
                     .rounded(px(16.))
                     .overflow_hidden()
                     .border_1()
-                    .border_color(if selected { p.ink } else { p.border })
+                    .border_color(if selected {
+                        p.ink
+                    } else {
+                        p.border.blend(p.ink.opacity(0.28 * hover))
+                    })
+                    .on_hover(cx.listener(move |v, over: &bool, _, cx| {
+                        v.wizard.card_hover[index].set(*over, Instant::now());
+                        cx.notify();
+                    }))
                     .bg(p.panel)
                     .keyboard_focus(p.keyboard_cues, move |d| d.border_2().border_color(p.ring))
                     .on_click(cx.listener(move |v, _, w, cx| {
                         v.dispatch(Cmd::Choose("engine", id.into()), w, cx)
                     }))
-                    .child(landscape(id == "local", p.ink))
+                    .child(landscape(id == "local", p.ink, hover))
                     .child(
                         vstack()
                             .p(px(16.))
@@ -679,7 +726,7 @@ impl Workspace {
         let local = self.draft.stt.engine == "local" && !self.shell.manage_keys;
         let (title, form) = match step {
             0 => ("Check your microphone", self.setup_microphone(cx)),
-            1 => ("Choose how to dictate", self.categories(cx)),
+            1 => ("Choose how to dictate", self.categories(window, cx)),
             2 if local => ("Download a local model", self.local_setup(cx)),
             2 => (
                 if self.shell.manage_keys {
@@ -719,5 +766,22 @@ impl Workspace {
             .size_full()
             .child(self.viewport(page, cx))
             .child(self.footer(pad, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CardHover, Duration, Instant};
+
+    #[test]
+    fn card_hover_reverses_without_jumping_and_stops_at_rest() {
+        let mut hover = CardHover::default();
+        let start = Instant::now();
+        hover.set(true, start);
+        let middle = start + Duration::from_millis(425);
+        assert_eq!(hover.phase(middle), 0.5);
+        hover.set(false, middle);
+        assert_eq!(hover.phase(middle), 0.5);
+        assert_eq!(hover.phase(start + Duration::from_secs(1)), 0.);
     }
 }

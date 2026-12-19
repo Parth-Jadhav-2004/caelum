@@ -372,19 +372,7 @@ impl Workspace {
         next.finish(&self.cfg, skip)?;
         self.profile.save_progress(&next, &self.cfg)?;
         self.progress = next;
-        let mut desktop = size(px(960.), px(720.));
-        if let Some(display) = w.display(cx) {
-            // Resizing keeps the current top-left corner on Windows.
-            let area = display.visible_bounds();
-            let origin = w.bounds().origin;
-            desktop.width = desktop
-                .width
-                .min((area.right() - origin.x.max(area.left())).max(px(480.)));
-            desktop.height = desktop
-                .height
-                .min((area.bottom() - origin.y.max(area.top())).max(px(480.)));
-        }
-        w.resize(desktop);
+        resize_desktop(w, cx);
         self.sync_pill(cx);
         self.put("practice", "", w, cx);
         self.control.send(CaptureAction::ArmPractice(None));
@@ -824,4 +812,26 @@ impl Workspace {
             });
         }).detach();
     }
+}
+
+fn resize_desktop(w: &mut Window, cx: &mut App) {
+    #[cfg(windows)]
+    if platform::center_desktop(w) {
+        // SetWindowPos sends WM_SIZE synchronously while this handler owns the
+        // window. GPUI's resize callback can't borrow it again to sync the viewport.
+        w.bounds_changed(cx);
+        return;
+    }
+    let mut desktop = size(px(960.), px(720.));
+    if let Some(display) = w.display(cx) {
+        let area = display.visible_bounds();
+        let origin = w.bounds().origin;
+        desktop.width = desktop
+            .width
+            .min((area.right() - origin.x.max(area.left())).max(px(480.)));
+        desktop.height = desktop
+            .height
+            .min((area.bottom() - origin.y.max(area.top())).max(px(480.)));
+    }
+    w.resize(desktop);
 }

@@ -5,6 +5,7 @@ use super::*;
 #[derive(Clone)]
 pub(super) enum Action {
     Check,
+    Download,
     Prompt,
     Install(String),
     Discard,
@@ -209,12 +210,14 @@ impl Workspace {
             self.ask(title, body, Cmd::Update(Action::Install(version)), w, cx);
             return Ok(());
         }
-        let checking = matches!(&action, Action::Check);
+        let checking = matches!(&action, Action::Check | Action::Download);
+        let downloading = matches!(&action, Action::Download);
         let profile = self.profile.clone();
         let channel = self.cfg.desktop.update_channel.clone();
         let control = self.control.clone();
         self.busy = Some(match &action {
             Action::Check => "Checking for updates…",
+            Action::Download => "Checking and downloading update…",
             Action::Install(_) => "Verifying installer…",
             Action::Discard => "Discarding installer…",
             Action::Prompt => unreachable!(),
@@ -226,8 +229,15 @@ impl Workspace {
             w,
             cx,
             move || match action {
-                Action::Check => {
+                Action::Check | Action::Download => {
                     let (update, pending) = discover(&profile, &channel, true)?;
+                    if downloading
+                        && !pending
+                        && let Some(available) = &update
+                    {
+                        let queued = updates::stage(&profile, &channel, available)?;
+                        return Ok(ResultState::Checked(Box::new(Some(queued)), true));
+                    }
                     Ok(ResultState::Checked(Box::new(update), pending))
                 }
                 Action::Discard => {

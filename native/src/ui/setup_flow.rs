@@ -19,6 +19,7 @@ pub(super) enum Action {
 }
 #[derive(Default)]
 pub(super) struct Wizard {
+    pub card_hover: [setup::CardHover; 2],
     pub step: u8,
     pub login: Option<bool>,
     pub skip: bool,
@@ -84,6 +85,7 @@ impl Workspace {
         self.notice = None;
         self.wizard.sheet = false;
         self.wizard.step = step;
+        self.wizard.card_hover = Default::default();
         self.reset_scroll();
         if step == 0 {
             self.progress.checks.remove("microphone");
