@@ -7,6 +7,18 @@ fn metric(label: &str, value: String, p: Palette) -> Div {
         .child(note(label.to_string(), p))
         .child(text(value, 22., p.ink).font_weight(FontWeight::MEDIUM))
 }
+fn day_colors(p: Palette, words: i64, selected: bool) -> (Hsla, Hsla) {
+    if selected {
+        return (p.primary, p.reverse);
+    }
+    match words {
+        1000.. => (p.primary.opacity(0.7), p.reverse),
+        500.. => (p.primary.opacity(0.35), p.ink),
+        100.. => (p.primary.opacity(0.2), p.ink),
+        1.. => (p.primary.opacity(0.1), p.ink),
+        _ => (p.hover.opacity(0.4), p.ink),
+    }
+}
 impl Workspace {
     pub(super) fn insights(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
@@ -152,23 +164,8 @@ impl Workspace {
                     continue;
                 }
                 let n = summary.activity.get(&date).copied().unwrap_or(0);
-                let color = if n >= 1000 {
-                    p.primary.opacity(0.7)
-                } else if n >= 500 {
-                    p.primary.opacity(0.4)
-                } else if n >= 100 {
-                    p.primary.opacity(0.2)
-                } else if n > 0 {
-                    p.primary.opacity(0.1)
-                } else {
-                    p.hover.opacity(0.4)
-                };
                 let selected = self.day == Some(date);
-                let hover = match (p.dark, selected) {
-                    (true, true) => solid(p.bg, p.input, 0.5),
-                    (true, false) => solid(p.bg, p.hover, 127. / 255.),
-                    _ => p.hover,
-                };
+                let (color, ink) = day_colors(p, n, selected);
                 let cell = hstack()
                     .when(date == focus, |d| d.focus_target())
                     .id(SharedString::from(date.to_string()))
@@ -184,11 +181,7 @@ impl Workspace {
                     } else {
                         Toggled::False
                     })
-                    .when(selected, |d| {
-                        d.border_1()
-                            .border_color(if p.dark { p.input } else { p.border })
-                            .when(p.dark, |d| d.bg(p.field_fill()))
-                    })
+                    .when(selected, |d| d.border_2().border_color(p.accent))
                     .when(date > today, |d| {
                         d.a11y_synthetic_children(|tree| tree.parent_node().set_disabled())
                     })
@@ -196,14 +189,9 @@ impl Workspace {
                     .when(date > today && n > 0, |d| d.opacity(0.5))
                     .when(date <= today, |d| {
                         d.cursor_pointer()
-                            .hover(move |s| s.bg(hover))
+                            .hover(move |s| s.border_2().border_color(p.accent))
                             .keyboard_focus(p.keyboard_cues, move |s| {
-                                let fill = if selected && p.dark {
-                                    p.field_fill()
-                                } else {
-                                    solid(p.bg, color, color.a)
-                                };
-                                s.bg(fill).border_color(p.ring).shadow(vec![
+                                s.border_2().border_color(p.ring).shadow(vec![
                                     BoxShadow::new(px(0.), px(0.), p.ring.opacity(0.5))
                                         .spread_radius(px(3.)),
                                 ])
@@ -251,12 +239,10 @@ impl Workspace {
                         text(
                             date.day().to_string(),
                             12.,
-                            if n >= 1000 {
-                                p.reverse
-                            } else if date > today && n == 0 {
+                            if date > today && n == 0 {
                                 p.ink.opacity(0.5)
                             } else {
-                                p.ink
+                                ink
                             },
                         )
                         .font_weight(FontWeight::MEDIUM),
@@ -265,24 +251,75 @@ impl Workspace {
             }
             grid = grid.child(cells);
         }
+        let summary_text = if let Some(day) = self.day {
+            let count = summary.activity.get(&day).copied().unwrap_or_default();
+            format!(
+                "{} · {} {}",
+                day.format("%B %-d, %Y"),
+                number(count),
+                if count == 1 { "word" } else { "words" }
+            )
+        } else {
+            "Select a day to see its word count.".to_owned()
+        };
+        calendar = calendar.child(
+            text(
+                summary_text.clone(),
+                14.,
+                if self.day.is_some() { p.ink } else { p.quiet },
+            )
+            .font_weight(FontWeight::MEDIUM)
+            .id("daily-count")
+            .role(Role::Status)
+            .aria_label(summary_text),
+        );
         calendar = calendar.child(grid);
-        if let Some(day) = self.day {
-            return calendar.child(note(
-                format!("{day}: {} words", summary.activity.get(&day).unwrap_or(&0)),
-                p,
-            ));
-        }
         calendar.child(
             hstack()
                 .gap(px(8.))
                 .child(note("Less", p))
                 .child(
                     hstack().gap(px(4.)).children(
-                        [0.1, 0.2, 0.4, 0.7]
+                        [0.1, 0.2, 0.35, 0.7]
                             .map(|a| div().rounded(px(5.)).size(px(12.)).bg(p.primary.opacity(a))),
                     ),
                 )
                 .child(note("More", p)),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Config, Hsla, Palette, WindowAppearance, day_colors, solid};
+    fn luminance(color: Hsla) -> f32 {
+        let c = color.to_rgb();
+        let linear = |v: f32| {
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+    }
+    #[test]
+    fn day_numbers_contrast_with_every_activity_level_and_selection() {
+        for theme in ["light", "dark"] {
+            let mut cfg = Config::default();
+            cfg.desktop.theme = theme.into();
+            let p = Palette::from(&cfg, WindowAppearance::Light);
+            for n in [0, 1, 100, 500, 1000] {
+                for selected in [false, true] {
+                    let (fill, ink) = day_colors(p, n, selected);
+                    let a = luminance(solid(p.bg, fill, fill.a));
+                    let b = luminance(ink);
+                    assert!(
+                        (a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5,
+                        "{theme} {n} {selected}"
+                    );
+                }
+            }
+        }
     }
 }

@@ -36,11 +36,15 @@ Open Caelum from your app launcher, choose a speech mode, and follow setup to te
 
 Caelum holds recordings in memory and saves final transcripts to an unencrypted local history database by default. Turn off **Save dictation history** in **Settings → Privacy & data** to stop saving new entries. The upcoming native desktop inserts directly without using the clipboard. Only **Copy transcript** in History writes saved text to the clipboard. Stable v0.5.8 can use the clipboard for insertion. Unencrypted exports can survive history deletion. [Privacy and retention](docs/privacy.md)
 
+## Help
+
+See [Troubleshooting](docs/troubleshooting.md) for microphone, shortcut and dictation issues, or revisit [First dictation](#first-dictation) for setup.
+
 ## Contributing
 
 Try the [Rust and GPUI preview](docs/gpui-port.md) and review the [verification results](docs/gpui-validation.md) for package sizes, speech comparisons and desktop coverage.
 
-[Contribution guide](CONTRIBUTING.md) · [Troubleshooting](docs/troubleshooting.md) · [Release notes](CHANGELOG.md) · [Private security reporting](SECURITY.md)
+[Contribution guide](CONTRIBUTING.md) · [Release notes](CHANGELOG.md) · [Private security reporting](SECURITY.md)
 
 ## License
 

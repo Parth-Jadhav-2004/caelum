@@ -267,7 +267,7 @@ impl Workspace {
                 self.busy = Some(if remove {
                     "Removing model…"
                 } else {
-                    "Checking all model files…"
+                    MODEL_CHECK
                 });
                 background(
                     w,
@@ -289,6 +289,8 @@ impl Workspace {
                                         v.library.selected = None;
                                     }
                                     v.info("Model removed.");
+                                } else {
+                                    v.info(format!("Verified files for {}.", m.label));
                                 }
                             }
                             Ok(false) => {

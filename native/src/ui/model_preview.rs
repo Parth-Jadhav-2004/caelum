@@ -169,12 +169,11 @@ impl Workspace {
             .child(button);
         if opened {
             let rect = trigger.bounds.get();
-            let metric = |label: &'static str, value: Option<f32>| {
-                let row = hstack()
+            let metric = |label: &'static str, n: f32| {
+                hstack()
                     .gap(px(8.))
-                    .child(text(label, 12., p.ink).w(px(64.)));
-                if let Some(n) = value {
-                    row.child(
+                    .child(text(label, 12., p.ink).w(px(64.)))
+                    .child(
                         div()
                             .flex_1()
                             .h(px(4.))
@@ -182,9 +181,6 @@ impl Workspace {
                             .bg(p.border)
                             .child(div().w(relative(n)).h_full().rounded_full().bg(p.primary)),
                     )
-                } else {
-                    row.child(note("Not measured", p))
-                }
             };
             let popup = vstack()
                 .w(px(282.))
@@ -208,8 +204,10 @@ impl Workspace {
                 .child(note(description, p))
                 .when(!heading, |d| {
                     d.child(note(coverage, p))
-                        .child(metric("Speed", scores.map(|s| s.0)))
-                        .child(metric("Accuracy", scores.map(|s| s.1)))
+                        .when_some(scores, |d, (speed, accuracy)| {
+                            d.child(metric("Speed", speed))
+                                .child(metric("Accuracy", accuracy))
+                        })
                         .child(
                             hstack()
                                 .gap(px(8.))

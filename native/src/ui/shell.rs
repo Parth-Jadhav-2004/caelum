@@ -35,6 +35,16 @@ impl Workspace {
     }
 }
 
+impl Page {
+    fn underlying(self, previous: Option<Page>) -> Page {
+        match (self, previous) {
+            (Page::Settings, None | Some(Page::Settings)) => Page::Home,
+            (Page::Settings, Some(page)) => page,
+            _ => self,
+        }
+    }
+}
+
 const PAGES: [Page; 6] = [
     Page::Home,
     Page::History,
@@ -47,6 +57,7 @@ const PAGES: [Page; 6] = [
 #[derive(Default)]
 pub(super) struct Shell {
     pub scroll: ScrollHandle,
+    pub settings_scroll: ScrollHandle,
     pub sheet_scroll: ScrollHandle,
     pub drag: Option<(Axis, Pixels, f32)>,
     pub content_right: std::rc::Rc<std::cell::Cell<Pixels>>,
@@ -417,7 +428,7 @@ impl Workspace {
                 Page::Models => 0x2884cb,
                 Page::Settings => 0x747986,
             };
-            let selected = page == self.page;
+            let selected = page == self.screen_page();
             let item = hstack()
                 .id(SharedString::from(format!("nav-{page:?}")))
                 .role(Role::Button)
@@ -646,73 +657,85 @@ impl Workspace {
         compact_settings(self.shell.width, true)
     }
 
-    fn main_area(&self, mobile: bool, window: &Window, cx: &Context<Self>) -> Div {
+    pub(super) fn screen_page(&self) -> Page {
+        self.page.underlying(self.shell.previous)
+    }
+
+    fn settings_dialog(&self, cx: &Context<Self>) -> Div {
+        let p = self.p;
+        let content = self
+            .settings(cx)
+            .px(px(14.))
+            .py(px(10.))
+            .rounded(px(14.))
+            .bg(p.bg)
+            .border_1()
+            .border_color(p.border);
+        let body = if self.compact_settings() {
+            vstack().gap(px(12.)).child(self.tabs(cx)).child(content)
+        } else {
+            hstack()
+                .items_start()
+                .gap(px(16.))
+                .child(self.tabs(cx))
+                .child(content.flex_1().min_w_0())
+        };
+        let page = self
+            .settings_alerts(vstack().w_full().p(px(16.)).gap(px(12.)), cx)
+            .child(body);
+        let dialog = vstack()
+            .id("settings-dialog")
+            .role(Role::Dialog)
+            .aria_label("Settings")
+            .track_focus(&self.settings_focus)
+            .w_full()
+            .h_full()
+            .max_w(px(960.))
+            .max_h(px(680.))
+            .occlude()
+            .rounded(px(18.))
+            .shadow_lg()
+            .bg(p.rail)
+            .overflow_hidden()
+            .child(
+                hstack()
+                    .px(px(20.))
+                    .pt(px(14.))
+                    .child(heading("Settings", p).track_focus(&self.heading_focus))
+                    .child(space())
+                    .child(icon_button(
+                        p,
+                        cx,
+                        "close-settings",
+                        "Close settings",
+                        Icon::X,
+                        Cmd::Cancel,
+                    )),
+            )
+            .child(
+                vstack()
+                    .flex_1()
+                    .min_h_0()
+                    .id("settings-scroll")
+                    .overflow_y_scroll()
+                    .focus_viewport(&self.shell.settings_scroll)
+                    .child(page.flex_shrink_0()),
+            );
+        vstack()
+            .absolute()
+            .inset_0()
+            .child(backdrop("settings-backdrop").child(dialog))
+    }
+
+    fn main_area(
+        &self,
+        screen_page: Page,
+        mobile: bool,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
         let p = self.p;
         let mut main = vstack().h_full().flex_1().min_w_0();
-        if self.page == Page::Settings {
-            let content = self
-                .settings(cx)
-                .px(px(14.))
-                .py(px(10.))
-                .rounded(px(14.))
-                .bg(p.bg)
-                .border_1()
-                .border_color(p.border);
-            let body = if self.compact_settings() {
-                vstack().gap(px(12.)).child(self.tabs(cx)).child(content)
-            } else {
-                hstack()
-                    .items_start()
-                    .gap(px(16.))
-                    .child(self.tabs(cx))
-                    .child(content.flex_1().min_w_0())
-            };
-            let page = self
-                .settings_alerts(vstack().w_full().p(px(16.)).gap(px(12.)), cx)
-                .child(body);
-            let dialog = vstack()
-                .id("settings-dialog")
-                .role(Role::Dialog)
-                .aria_label("Settings")
-                .track_focus(&self.settings_focus)
-                .w_full()
-                .h_full()
-                .max_w(px(816.))
-                .max_h(px(520.))
-                .occlude()
-                .rounded(px(18.))
-                .shadow_lg()
-                .bg(p.rail)
-                .overflow_hidden()
-                .child(
-                    hstack()
-                        .px(px(20.))
-                        .pt(px(14.))
-                        .child(heading("Settings", p).track_focus(&self.heading_focus))
-                        .child(space())
-                        .child(icon_button(
-                            p,
-                            cx,
-                            "close-settings",
-                            "Close settings",
-                            Icon::X,
-                            Cmd::Cancel,
-                        )),
-                )
-                .child(
-                    vstack()
-                        .flex_1()
-                        .min_h_0()
-                        .id("settings-scroll")
-                        .overflow_y_scroll()
-                        .focus_viewport(&self.shell.scroll)
-                        .child(page.flex_shrink_0()),
-                );
-            return vstack()
-                .absolute()
-                .inset_0()
-                .child(backdrop("settings-backdrop").child(dialog));
-        }
         let small = self.shell.width < 640.;
         if mobile {
             main = main.child(
@@ -726,25 +749,31 @@ impl Workspace {
         let mut page = vstack()
             .w_full()
             .flex_shrink_0()
-            .max_w(px(if self.page == Page::Models {
+            .max_w(px(if screen_page == Page::Models {
                 1440.
             } else {
                 1024.
             }))
             .px(px(if small { 16. } else { 32. }))
             .py(px(22.))
-            .gap(px(if matches!(self.page, Page::Insights | Page::Models) {
-                14.
-            } else {
-                24.
-            }));
-        if self.page != Page::Home {
-            page = page.child(heading(self.page.label(), p).track_focus(&self.heading_focus));
+            .gap(px(
+                if matches!(screen_page, Page::Insights | Page::Models) {
+                    14.
+                } else {
+                    24.
+                },
+            ));
+        if screen_page != Page::Home {
+            page = page.child(
+                heading(screen_page.label(), p).when(self.page != Page::Settings, |d| {
+                    d.track_focus(&self.heading_focus)
+                }),
+            );
         }
-        if matches!(self.page, Page::Settings | Page::Models) {
+        if screen_page == Page::Models {
             page = self.settings_alerts(page, cx);
         }
-        let screen = match self.page {
+        let screen = match screen_page {
             Page::Home => self.home(window, cx),
             Page::History => self.history(window, cx),
             Page::Insights => self.insights(cx),
@@ -823,30 +852,11 @@ impl Render for Workspace {
             if !mobile {
                 root = root.child(self.sidebar(false, false, cx));
             }
+            let screen = self.screen_page();
+            root = root.child(self.main_area(screen, mobile, window, cx));
             if self.page == Page::Settings {
-                let previous = self.shell.previous.unwrap_or(Page::Home);
-                let behind = match previous {
-                    Page::History => self.history(window, cx),
-                    Page::Models => self.models_page(cx),
-                    Page::Dictionary => self.dictionary(cx),
-                    Page::Insights => self.insights(cx),
-                    _ => self.home(window, cx),
-                };
-                root = root.child(
-                    vstack()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .overflow_hidden()
-                        .p(px(32.))
-                        .gap(px(24.))
-                        .when(previous != Page::Home, |d| {
-                            d.child(strong(previous.label(), 20., p.ink))
-                        })
-                        .child(behind.flex_shrink_0()),
-                );
+                root = root.child(self.settings_dialog(cx));
             }
-            root = root.child(self.main_area(mobile, window, cx));
             if self.page != Page::Settings && self.skip_focus.is_focused(window) && !modal {
                 root = root.child(
                     div()
@@ -922,6 +932,16 @@ impl Render for Workspace {
 #[cfg(test)]
 mod tests {
     use super::{compact_settings, model_grid, pane_width};
+
+    #[test]
+    fn settings_overlay_keeps_the_same_content_page() {
+        use super::{PAGES, Page};
+        for page in PAGES.into_iter().filter(|p| *p != Page::Settings) {
+            assert_eq!(Page::Settings.underlying(Some(page)), page);
+            assert_eq!(page.underlying(Some(Page::Home)), page);
+        }
+        assert_eq!(Page::Settings.underlying(None), Page::Home);
+    }
 
     #[test]
     fn model_cards_fit_the_default_and_minimum_window() {

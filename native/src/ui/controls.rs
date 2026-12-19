@@ -10,12 +10,16 @@ pub(super) struct Menu {
 }
 
 pub(super) fn format_hotkey(value: &str) -> String {
-    if !cfg!(windows) {
-        return value.to_owned();
+    let mut keys: Vec<_> = value.split('+').map(str::trim).collect();
+    // Earlier captures saved the platform modifier first.
+    if keys.starts_with(&["SUPER", "CTRL"]) {
+        keys.swap(0, 1);
     }
-    value
-        .split('+')
-        .map(|v| match v.trim() {
+    if !cfg!(windows) {
+        return keys.join(" + ");
+    }
+    keys.into_iter()
+        .map(|v| match v {
             "CTRL" => "Ctrl",
             "SUPER" => "Win",
             "SHIFT" => "Shift",
@@ -28,8 +32,8 @@ pub(super) fn format_hotkey(value: &str) -> String {
 }
 fn modifiers(m: &Modifiers) -> Vec<String> {
     [
-        (m.platform, "SUPER"),
         (m.control, "CTRL"),
+        (m.platform, "SUPER"),
         (m.alt, "ALT"),
         (m.shift, "SHIFT"),
     ]
@@ -584,6 +588,27 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{Modifiers, modifiers, shortcut_keys};
+    #[test]
+    fn control_precedes_platform_for_new_and_saved_shortcuts() {
+        let held = Modifiers {
+            control: true,
+            platform: true,
+            ..Default::default()
+        };
+        assert_eq!(modifiers(&held), ["CTRL", "SUPER"]);
+        assert_eq!(
+            super::format_hotkey("SUPER + CTRL"),
+            super::format_hotkey("CTRL + SUPER")
+        );
+        assert_eq!(
+            super::format_hotkey("CTRL + SPACE"),
+            if cfg!(windows) {
+                "Ctrl + Space"
+            } else {
+                "CTRL + SPACE"
+            }
+        );
+    }
     #[test]
     fn shortcut_capture_requires_a_modifier_and_normalizes_key_names() {
         let held = Modifiers {

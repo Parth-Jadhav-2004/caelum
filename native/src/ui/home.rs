@@ -6,8 +6,7 @@ const ROW_HEIGHT: f32 = 88.;
 const ROW_GAP: f32 = 12.;
 const DAY_GAP: f32 = 32.;
 
-// The row itself is not a tab stop. Track its controls so
-// keyboard focus reveals the same strip as hovering anywhere on the row.
+// The details button is the keyboard equivalent of clicking the row body.
 #[derive(IntoElement)]
 struct TranscriptRow {
     key: SharedString,
@@ -40,8 +39,8 @@ impl RenderOnce for TranscriptRow {
         let handles = handles.clone();
         let actions = hstack()
             .flex_shrink_0()
-            .opacity(if visible { 1. } else { 0. })
-            .group_hover("entry", |s| s.opacity(1.))
+            .id("row-actions")
+            .on_click(|_, _, cx| cx.stop_propagation())
             .children(
                 self.buttons
                     .into_iter()
@@ -312,7 +311,9 @@ impl Workspace {
             .flex_shrink_0();
         let heading = hstack()
             .id("main-title")
-            .track_focus(&self.heading_focus)
+            .when(self.page != Page::Settings, |d| {
+                d.track_focus(&self.heading_focus)
+            })
             .role(Role::Heading)
             .gap_x(px(5.))
             .gap_y_0()
@@ -327,20 +328,21 @@ impl Workspace {
                     .child(self.shortcut_button(true, cx)),
             );
         } else if native {
+            let shortcut = controls::format_hotkey(&self.cfg.app.hotkey);
             let verb = if self.cfg.app.recording_mode == "toggle" {
                 "Press"
             } else {
                 "Hold"
             };
             let title = heading
-                .aria_label(format!("{verb} {} to dictate", self.cfg.app.hotkey))
+                .aria_label(format!("{verb} {shortcut} to dictate"))
                 .child(div().relative().top(px(-2.)).child(verb))
                 .child(
-                    keycaps(&self.cfg.app.hotkey, p, true).when(!self.phase.busy(), |keys| {
+                    keycaps(&shortcut, p, true).when(!self.phase.busy(), |keys| {
                         keys.role(Role::Button)
                             .aria_label(format!(
                                 "Change recording shortcut, currently {}",
-                                self.cfg.app.hotkey
+                                shortcut
                             ))
                             .tab_index(0)
                             .cursor_pointer()
@@ -694,7 +696,12 @@ impl Workspace {
             )
             .child(note(status, p))
     }
-    fn history_row(&self, entry: &Entry, history_top: Option<Pixels>, cx: &Context<Self>) -> Div {
+    fn history_row(
+        &self,
+        entry: &Entry,
+        history_top: Option<Pixels>,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         let p = self.p;
         let id = &entry.id;
         let open = self.opened.as_ref() == Some(id);
@@ -732,7 +739,11 @@ impl Workspace {
                         p,
                         cx,
                         format!("view-{id}"),
-                        "Show dictation details",
+                        if open {
+                            "Hide dictation details"
+                        } else {
+                            "Show dictation details"
+                        },
                         if open {
                             Icon::ChevronDown
                         } else {
@@ -742,7 +753,7 @@ impl Workspace {
                     )
                     .aria_expanded(open),
                 ),
-                self.page.can_copy_transcript().then(|| {
+                self.screen_page().can_copy_transcript().then(|| {
                     icon_button(
                         p,
                         cx,
@@ -762,8 +773,12 @@ impl Workspace {
                 )),
             ],
         };
+        let target = id.clone();
         vstack()
-            .group("entry")
+            .id(SharedString::from(format!("entry-{id}")))
+            .cursor_pointer()
+            .hover(move |s| s.bg(p.hover))
+            .on_click(cx.listener(move |v, _, w, cx| v.dispatch(Cmd::View(target.clone()), w, cx)))
             .min_h(px(ROW_HEIGHT))
             .w_full()
             .px(px(16.))

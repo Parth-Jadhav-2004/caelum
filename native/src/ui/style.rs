@@ -265,19 +265,7 @@ pub(super) fn keycaps(shortcut: &str, p: Palette, large: bool) -> Stateful<Div> 
         .flex_wrap()
         .gap(px(if large { 5. } else { 4. }))
         .aria_label(shortcut.to_owned());
-    for (index, part) in shortcut.split('+').map(str::trim).enumerate() {
-        let label = if cfg!(windows) {
-            match part {
-                "SUPER" => "Win",
-                "CTRL" => "Ctrl",
-                "SHIFT" => "Shift",
-                "ALT" => "Alt",
-                "SPACE" => "Space",
-                name => name,
-            }
-        } else {
-            part
-        };
+    for (index, label) in shortcut.split('+').map(str::trim).enumerate() {
         if index != 0 {
             keys = keys.child(
                 text("+", if large { 20. } else { 12. }, p.quiet)
