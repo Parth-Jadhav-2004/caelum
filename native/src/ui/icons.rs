@@ -5,6 +5,7 @@ use super::*;
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Symbol {
     Mark,
+    Brand(&'static [u8]),
     Lucide(Icon),
 }
 
@@ -35,27 +36,43 @@ impl Raster {
     }
 
     fn render(self, renderer: &SvgRenderer) -> Option<Arc<RenderImage>> {
-        let (bytes, units) = match self.icon {
+        let (bytes, artwork) = match self.icon {
             Symbol::Lucide(icon) => (Assets.load(&icon.path()).ok()??, 24.),
+            Symbol::Brand(data) => (Cow::Borrowed(data), 24.),
             Symbol::Mark => (
                 Cow::Borrowed(include_bytes!("../../../website/mark.svg").as_slice()),
                 40.,
             ),
         };
         let source = std::str::from_utf8(&bytes).ok()?;
-        let stroke = source.split_once("stroke=\"")?.1.split_once('"')?.0;
+        let stroke = match self.icon {
+            Symbol::Brand(_) => "currentColor",
+            _ => source.split_once("stroke=\"")?.1.split_once('"')?.0,
+        };
         let rgba = self.color.to_rgb();
         let [r, g, b, a] = [rgba.r, rgba.g, rgba.b, rgba.a].map(|n| (n * 255.).round() as u8);
         // The atlas snaps image bounds to device pixels. Preserve the icon's
         // position within that pixel in the SVG view box, including at 125%.
+        let inset = if matches!(self.icon, Symbol::Brand(_)) {
+            1.
+        } else {
+            0.
+        };
+        let units = artwork + 2. * inset;
         let shift = self
             .offset
             .map(|n| -f32::from(n) * units / (4. * self.side.0 as f32));
+        // Developer marks can reach the edges of their 24-unit artwork.
+        // Leave a unit on each side for fractional pixel offsets.
         let svg = source
             .replace(stroke, &format!("#{r:02x}{g:02x}{b:02x}{a:02x}"))
             .replacen(
-                "viewBox=\"0 0 ",
-                &format!("viewBox=\"{} {} ", shift.x, shift.y),
+                &format!("viewBox=\"0 0 {artwork} {artwork}\""),
+                &format!(
+                    "viewBox=\"{} {} {units} {units}\"",
+                    shift.x - inset,
+                    shift.y - inset
+                ),
                 1,
             );
         let tree = renderer.parse_svg(svg.as_bytes()).ok()?;
@@ -100,6 +117,22 @@ mod tests {
         let renderer = SvgRenderer::new(Arc::new(Assets));
         for (icon, side) in [
             (Symbol::Mark, 40),
+            (
+                Symbol::Brand(include_bytes!("../../assets/brands/openai.svg")),
+                40,
+            ),
+            (
+                Symbol::Brand(include_bytes!("../../assets/brands/cohere.svg")),
+                40,
+            ),
+            (
+                Symbol::Brand(include_bytes!("../../assets/brands/nvidia.svg")),
+                40,
+            ),
+            (
+                Symbol::Brand(include_bytes!("../../assets/brands/huggingface.svg")),
+                40,
+            ),
             (Symbol::Lucide(Icon::House), 24),
             (Symbol::Lucide(Icon::OctagonX), 24),
             (Symbol::Lucide(Icon::Info), 24),
@@ -114,7 +147,12 @@ mod tests {
                 let image = raster.render(&renderer).unwrap();
                 let (pixels, extra) = image.as_bytes(0).unwrap().as_chunks::<4>();
                 assert!(extra.is_empty());
-                assert!(pixels.contains(&[0xac, 0x68, 0x24, 255]));
+                if matches!(icon,Symbol::Brand(bytes) if !String::from_utf8_lossy(bytes).contains("currentColor"))
+                {
+                    assert!(pixels.iter().any(|p| p[3] == 255 && p[0] != p[2]));
+                } else {
+                    assert!(pixels.contains(&[0xac, 0x68, 0x24, 255]));
+                }
                 let mut sum = 0.;
                 let mut weight = 0.;
                 for (i, pixel) in pixels.iter().enumerate() {

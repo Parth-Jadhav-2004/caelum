@@ -9,3 +9,7 @@ Linux embeds the unmodified Noto Sans Regular and its [OFL notice](NotoSans-OFL-
 The base runtime archives in [runtimes.json](runtimes.json) are build inputs. [nvidia.json](nvidia.json) describes optional, separately installed CUDA archives. [nvidia-files.json](nvidia-files.json) pins the base name, uncompressed byte count and SHA-256 of each library extracted from those exact archives. When updating, inspect each archive on both targets, verify its publisher hash, and regenerate the file inventory from the regular files selected by [the installer](../src/models/nvidia.rs). Update the component version when the archive set changes and repeat CPU and GPU checks.
 
 The manifest records only binaries linked or loaded by the native app. No wheel, interpreter, model weight or installer cache belongs in the application directory.
+
+## Model developer marks
+
+The monochrome OpenAI and full-color NVIDIA, Cohere and Hugging Face SVGs in [brands](brands/) are from [Lobe Icons](https://github.com/lobehub/lobe-icons/tree/c71762f85b4eb965f369de91a1063cd5cebbd623/packages/static-svg/icons) under the [MIT license](brands/LICENSE). The marks identify model developers. Their owners retain their trademarks.

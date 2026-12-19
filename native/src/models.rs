@@ -780,8 +780,10 @@ mod tests {
         let p = open()?;
         let path = p.data.join("models/pending-use.json");
         assert_eq!(pending_selection(&p)?, None);
-        save_pending_selection(&p, Some("parakeet-v3"))?;
-        assert_eq!(pending_selection(&open()?)?.as_deref(), Some("parakeet-v3"));
+        for id in ["whisper-base", "whisper-small", "parakeet-v3"] {
+            save_pending_selection(&p, Some(id))?;
+            assert_eq!(pending_selection(&open()?)?.as_deref(), Some(id));
+        }
         assert!(save_pending_selection(&p, Some("../unknown")).is_err());
         assert_eq!(pending_selection(&open()?)?.as_deref(), Some("parakeet-v3"));
         assert!(!p.data.join("models/.download").exists());
@@ -1042,6 +1044,8 @@ mod tests {
                 "parakeet-v2",
                 "canary-180m",
                 "distil-large-v3.5",
+                "whisper-base",
+                "whisper-small",
                 "whisper-large-v3",
                 "moonshine-base",
             ]

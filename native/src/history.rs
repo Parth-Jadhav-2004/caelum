@@ -381,7 +381,11 @@ mod tests {
         let h = History::open(&p).unwrap();
         assert_eq!(h.search("", 1).unwrap()[0].engine, "online");
         let dest = dir.path().join("expired.jsonl");
-        assert!(h.export(&dest, &Desktop::default()).is_err());
+        let expiring = Desktop {
+            history_forever: false,
+            ..Desktop::default()
+        };
+        assert!(h.export(&dest, &expiring).is_err());
         assert!(!dest.exists());
         assert_eq!(h.summary().unwrap().total_words, 1);
         assert_eq!(h.summary().unwrap().sessions, 0);

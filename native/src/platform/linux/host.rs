@@ -220,6 +220,7 @@ fn pump(
             Wake::Message(System::Configure(next)) => {
                 if phase != Phase::Stopped
                     && (cfg.hotkey != next.hotkey
+                        || cfg.alternate_hotkey != next.alternate_hotkey
                         || cfg.backend != next.backend
                         || cfg.recording_mode != next.recording_mode)
                 {
@@ -303,6 +304,12 @@ pub fn start(p: Profile, control: Control, ui: Inbox, cfg: App) -> Host {
 }
 pub fn validate_hotkey(current: &App, next: &App) -> Result<()> {
     crate::config::validate_shortcut(&next.hotkey)?;
+    if !next.alternate_hotkey.is_empty()
+        && hyprland(&next.backend)
+        && (current.alternate_hotkey != next.alternate_hotkey || !hyprland(&current.backend))
+    {
+        bindings::inspect(&next.alternate_hotkey)?;
+    }
     if hyprland(&next.backend) && (!hyprland(&current.backend) || current.hotkey != next.hotkey) {
         bindings::inspect(&next.hotkey)?;
     }

@@ -466,7 +466,7 @@ pub(super) fn button(
         .whitespace_nowrap()
         .when(enabled, |d| {
             d.cursor_pointer()
-                .hover(move |s| s.bg(hover))
+                .when(!matches!(cmd, Cmd::Help), |d| d.hover(move |s| s.bg(hover)))
                 .keyboard_focus(p.keyboard_cues, move |s| {
                     let s = if matches!(tone, Tone::QuietOn(_)) {
                         s.bg(focus_bg)
@@ -575,7 +575,9 @@ pub(super) fn icon_button(
         .aria_label(label.clone())
         .tab_index(0)
         .text_color(p.quiet)
-        .hover(move |s| s.bg(p.hover).text_color(p.ink))
+        .when(!matches!(cmd, Cmd::Tab(Tab::Updates)), |d| {
+            d.hover(move |s| s.bg(p.hover).text_color(p.ink))
+        })
         .keyboard_focus(p.keyboard_cues, move |s| s.border_1().border_color(p.ring))
         // A tooltip on the menu trigger can cover the export warning while
         // the pointer stays over the button. Keep its accessible label.

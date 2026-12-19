@@ -6,7 +6,7 @@ use std::{cell::Cell, rc::Rc};
 
 pub(super) struct Trigger {
     pub focus: FocusHandle,
-    bounds: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) bounds: Rc<Cell<Bounds<Pixels>>>,
 }
 impl Trigger {
     pub(super) fn new(cx: &mut App) -> Self {
