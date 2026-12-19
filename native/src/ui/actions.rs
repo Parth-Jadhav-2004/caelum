@@ -822,16 +822,36 @@ fn resize_desktop(w: &mut Window, cx: &mut App) {
         w.bounds_changed(cx);
         return;
     }
-    let mut desktop = size(px(960.), px(720.));
-    if let Some(display) = w.display(cx) {
-        let area = display.visible_bounds();
-        let origin = w.bounds().origin;
-        desktop.width = desktop
-            .width
-            .min((area.right() - origin.x.max(area.left())).max(px(480.)));
-        desktop.height = desktop
-            .height
-            .min((area.bottom() - origin.y.max(area.top())).max(px(480.)));
+    #[cfg(target_os = "linux")]
+    if platform::center_desktop(w) {
+        return;
     }
-    w.resize(desktop);
+    // Wayland controls placement. The setup origin does not limit Home's size.
+    w.resize(desktop_size(w.display(cx).map(|d| d.visible_bounds().size)));
+}
+
+fn desktop_size(available: Option<Size<Pixels>>) -> Size<Pixels> {
+    let preferred = size(px(960.), px(720.));
+    let area = available.unwrap_or(preferred);
+    size(
+        preferred.width.min(area.width),
+        preferred.height.min(area.height),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{desktop_size, px, size};
+
+    #[test]
+    fn desktop_size_uses_the_full_work_area() {
+        assert_eq!(
+            desktop_size(Some(size(px(1366.), px(768.)))),
+            size(px(960.), px(720.))
+        );
+        assert_eq!(
+            desktop_size(Some(size(px(800.), px(600.)))),
+            size(px(800.), px(600.))
+        );
+    }
 }
