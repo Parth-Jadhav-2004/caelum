@@ -346,8 +346,8 @@ impl Progress {
     }
     pub fn finish(&mut self, cfg: &Config, skip: bool) -> Result<()> {
         ensure!(
-            self.checks.contains("microphone") && self.checks.contains("shortcut"),
-            "Check the microphone and shortcut first."
+            self.checks.contains("microphone"),
+            "Check the microphone first."
         );
         ensure!(
             (skip && cfg.stt.engine == "local") || self.checks.contains("provider"),

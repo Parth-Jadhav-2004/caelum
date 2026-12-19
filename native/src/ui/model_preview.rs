@@ -94,7 +94,7 @@ impl Workspace {
         } else if id == "local-info" {
             (
                 format!(
-                    "Models use {}. Download once. Files stay on this computer. Local speech needs no provider key. Leave cloud fallback off to keep audio local.",
+                    "Models use {}. Download once. Files stay on this computer. Local speech needs no provider key. Leave cloud fallback off to keep audio local. Resume interrupted downloads here or choose a compatible model.",
                     models_view::bytes(self.library.storage_bytes)
                 ),
                 String::new(),

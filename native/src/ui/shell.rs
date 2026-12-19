@@ -56,7 +56,6 @@ pub(super) struct Shell {
     pub palette: bool,
     pub index: usize,
     pub correction: Option<String>,
-    pub focused_field: Option<&'static str>,
     pub return_focus: Option<FocusHandle>,
     pub manage_keys: bool,
     pub calendar_focus: Option<NaiveDate>,
@@ -452,6 +451,11 @@ impl Workspace {
             nav = nav.child(item);
         }
         rail.child(nav).when(!compact, |d| {
+            let (label, action) = if self.pending && self.update.is_some() {
+                ("Review downloaded update", release::Action::Prompt)
+            } else {
+                ("Download app update", release::Action::Download)
+            };
             d.child(
                 hstack()
                     .justify_between()
@@ -469,13 +473,9 @@ impl Workspace {
                             p,
                             cx,
                             "app-updates",
-                            if self.update.is_some() {
-                                "App update available"
-                            } else {
-                                "App updates"
-                            },
+                            label,
                             Icon::Download,
-                            Cmd::Tab(Tab::Updates),
+                            Cmd::Update(action),
                         )
                         .size(px(30.))
                         .mr(px(8.))

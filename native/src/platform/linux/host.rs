@@ -419,6 +419,98 @@ pub fn pill(window: &mut gpui::Window, width: f32) -> Option<X11Pill> {
     None
 }
 
+fn x11_property(
+    connection: &x11rb::rust_connection::RustConnection,
+    id: u32,
+    name: &[u8],
+) -> Result<Vec<u32>> {
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+    let atom = connection.intern_atom(true, name)?.reply()?.atom;
+    if atom == 0 {
+        return Ok(vec![]);
+    }
+    let data = connection
+        .get_property(false, id, atom, AtomEnum::CARDINAL, 0, 4096)?
+        .reply()?;
+    Ok(data.value32().into_iter().flatten().collect())
+}
+
+fn x11_work_area(
+    connection: &x11rb::rust_connection::RustConnection,
+    root: &x11rb::protocol::xproto::Screen,
+) -> Result<[u32; 4]> {
+    let desktop = x11_property(connection, root.root, b"_NET_CURRENT_DESKTOP")?
+        .first()
+        .copied()
+        .unwrap_or(0) as usize;
+    let work = x11_property(connection, root.root, b"_NET_WORKAREA")?;
+    Ok(work
+        .as_chunks::<4>()
+        .0
+        .get(desktop)
+        .copied()
+        .filter(|area| (area[2] as i32) > 0 && (area[3] as i32) > 0)
+        .unwrap_or([
+            0,
+            0,
+            root.width_in_pixels.into(),
+            root.height_in_pixels.into(),
+        ]))
+}
+
+pub fn center_desktop(window: &gpui::Window) -> bool {
+    x11_window(window).is_some_and(|id| center_x11(id, window.scale_factor()).is_ok())
+}
+
+fn center_x11(id: u32, scale: f32) -> Result<()> {
+    use x11rb::{
+        connection::Connection,
+        protocol::{
+            randr::ConnectionExt as _,
+            xproto::{ConfigureWindowAux, ConnectionExt as _},
+        },
+    };
+    let (connection, _) = x11rb::connect(None)?;
+    let geometry = connection.get_geometry(id)?.reply()?;
+    let root = connection
+        .setup()
+        .roots
+        .iter()
+        .find(|screen| screen.root == geometry.root)
+        .context("Missing X11 screen")?;
+    let origin = connection
+        .translate_coordinates(id, root.root, 0, 0)?
+        .reply()?;
+    let setup = [
+        origin.dst_x.into(),
+        origin.dst_y.into(),
+        geometry.width.into(),
+        geometry.height.into(),
+    ];
+    // GPUI's X11 display and _NET_WORKAREA can both span multiple monitors.
+    let monitors = connection
+        .randr_get_monitors(root.root, true)
+        .ok()
+        .and_then(|cookie| cookie.reply().ok())
+        .into_iter()
+        .flat_map(|reply| reply.monitors)
+        .filter(|m| m.width > 0 && m.height > 0)
+        .map(|m| [m.x.into(), m.y.into(), m.width.into(), m.height.into()]);
+    let frame = x11_property(&connection, id, b"_NET_FRAME_EXTENTS")?
+        .try_into()
+        .unwrap_or_default();
+    let work = x11_work_area(&connection, root)?.map(|n| n as i32);
+    let [x, y, width, height] =
+        crate::platform::x11_geometry::desktop_bounds(setup, monitors, work, frame, scale);
+    let bounds = ConfigureWindowAux::new()
+        .x(x)
+        .y(y)
+        .width(width as u32)
+        .height(height as u32);
+    connection.configure_window(id, &bounds)?.check()?;
+    Ok(())
+}
+
 // GPUI PopUp windows use override-redirect, so a press never asks the
 // window manager to activate the pill. The bounding mask also clips input.
 fn x11_pill(id: u32, width: f32, scale: f32) -> Result<X11Pill> {
@@ -426,36 +518,13 @@ fn x11_pill(id: u32, width: f32, scale: f32) -> Result<X11Pill> {
         connection::Connection,
         protocol::{
             shape::{ConnectionExt as _, SK, SO},
-            xproto::{
-                AtomEnum, ClipOrdering, ConfigureWindowAux, ConnectionExt as _, Rectangle,
-                StackMode,
-            },
+            xproto::{ClipOrdering, ConfigureWindowAux, ConnectionExt as _, Rectangle, StackMode},
         },
     };
     let (connection, screen) = x11rb::connect(None)?;
     let root = &connection.setup().roots[screen];
     let root_id = root.root;
-    let property = |name: &[u8]| -> Result<Vec<u32>> {
-        let atom = connection.intern_atom(true, name)?.reply()?.atom;
-        if atom == 0 {
-            return Ok(vec![]);
-        }
-        let data = connection
-            .get_property(false, root.root, atom, AtomEnum::CARDINAL, 0, 4096)?
-            .reply()?;
-        Ok(data.value32().into_iter().flatten().collect())
-    };
-    let desktop = property(b"_NET_CURRENT_DESKTOP")?
-        .first()
-        .copied()
-        .unwrap_or(0) as usize;
-    let work = property(b"_NET_WORKAREA")?;
-    let [left, top, available, height] = work.as_chunks::<4>().0.get(desktop).copied().unwrap_or([
-        0,
-        0,
-        root.width_in_pixels.into(),
-        root.height_in_pixels.into(),
-    ]);
+    let [left, top, available, height] = x11_work_area(&connection, root)?;
     let scaled = |n: f32| (n * scale).round().max(1.) as u16;
     let w = scaled(width);
     let h = scaled(36.);

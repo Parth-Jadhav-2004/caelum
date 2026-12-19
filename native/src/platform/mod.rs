@@ -11,6 +11,8 @@ use anyhow::{Result, bail, ensure};
 use std::{fs::File, thread, time::Duration};
 
 mod tray;
+#[cfg(any(test, all(target_os = "linux", feature = "desktop")))]
+mod x11_geometry;
 pub use tray::{Mark, TrayState};
 
 #[cfg(windows)]

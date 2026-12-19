@@ -752,6 +752,62 @@ fn hwnd(window: &gpui::Window) -> Option<HWND> {
         None
     }
 }
+#[cfg(any(feature = "desktop", test))]
+fn desktop_bounds(area: RECT, dpi: i32, frame: (i32, i32)) -> (i32, i32, i32, i32) {
+    let width = area.right - area.left;
+    let height = area.bottom - area.top;
+    let w = (960 * dpi / 96 + frame.0).min(width);
+    let h = (720 * dpi / 96 + frame.1).min(height);
+    (
+        area.left + (width - w) / 2,
+        area.top + (height - h) / 2,
+        w,
+        h,
+    )
+}
+
+// GPUI's resize preserves the setup origin and takes a client size. Position the
+// entire decorated window in one operation, in the monitor's device pixels.
+#[cfg(feature = "desktop")]
+pub fn center_desktop(window: &gpui::Window) -> bool {
+    use windows_sys::Win32::{Graphics::Gdi::*, UI::HiDpi::GetDpiForWindow};
+    let Some(h) = hwnd(window) else { return false };
+    unsafe {
+        if IsZoomed(h) != 0 {
+            ShowWindow(h, SW_RESTORE);
+        }
+        let monitor = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let mut outer = RECT::default();
+        let mut client = RECT::default();
+        let dpi = GetDpiForWindow(h);
+        if dpi == 0
+            || GetMonitorInfoW(monitor, &mut info) == 0
+            || GetWindowRect(h, &mut outer) == 0
+            || GetClientRect(h, &mut client) == 0
+        {
+            return false;
+        }
+        let frame = (
+            outer.right - outer.left - client.right,
+            outer.bottom - outer.top - client.bottom,
+        );
+        let (x, y, width, height) = desktop_bounds(info.rcWork, dpi as i32, frame);
+        SetWindowPos(
+            h,
+            std::ptr::null_mut(),
+            x,
+            y,
+            width,
+            height,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        ) != 0
+    }
+}
+
 #[cfg(feature = "desktop")]
 pub fn decorate(window: &gpui::Window, dark: bool) {
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
@@ -947,6 +1003,24 @@ fn pill_bounds(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn desktop_centers_with_frame_and_fits_scaled_work_area() {
+        let area = super::RECT {
+            left: -1920,
+            top: 40,
+            right: 0,
+            bottom: 1080,
+        };
+        assert_eq!(
+            super::desktop_bounds(area, 96, (16, 40)),
+            (-1448, 180, 976, 760)
+        );
+        assert_eq!(
+            super::desktop_bounds(area, 144, (24, 60)),
+            (-1692, 40, 1464, 1040)
+        );
+    }
+
     #[test]
     fn all_tray_marks_make_native_icons_without_registering_a_tray() {
         for mark in [

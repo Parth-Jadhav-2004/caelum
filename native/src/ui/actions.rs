@@ -372,6 +372,7 @@ impl Workspace {
         next.finish(&self.cfg, skip)?;
         self.profile.save_progress(&next, &self.cfg)?;
         self.progress = next;
+        resize_desktop(w, cx);
         self.sync_pill(cx);
         self.put("practice", "", w, cx);
         self.control.send(CaptureAction::ArmPractice(None));
@@ -469,7 +470,7 @@ impl Workspace {
                 self.notice = None;
                 self.reset_scroll();
                 self.wizard = setup_flow::Wizard {
-                    step: 1,
+                    step: 2,
                     ..Default::default()
                 };
                 self.provider_checked = false;
@@ -810,5 +811,47 @@ impl Workspace {
                 cx.notify();
             });
         }).detach();
+    }
+}
+
+fn resize_desktop(w: &mut Window, cx: &mut App) {
+    #[cfg(windows)]
+    if platform::center_desktop(w) {
+        // SetWindowPos sends WM_SIZE synchronously while this handler owns the
+        // window. GPUI's resize callback can't borrow it again to sync the viewport.
+        w.bounds_changed(cx);
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    if platform::center_desktop(w) {
+        return;
+    }
+    // Wayland controls placement. The setup origin does not limit Home's size.
+    w.resize(desktop_size(w.display(cx).map(|d| d.visible_bounds().size)));
+}
+
+fn desktop_size(available: Option<Size<Pixels>>) -> Size<Pixels> {
+    let preferred = size(px(960.), px(720.));
+    let area = available.unwrap_or(preferred);
+    size(
+        preferred.width.min(area.width),
+        preferred.height.min(area.height),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{desktop_size, px, size};
+
+    #[test]
+    fn desktop_size_uses_the_full_work_area() {
+        assert_eq!(
+            desktop_size(Some(size(px(1366.), px(768.)))),
+            size(px(960.), px(720.))
+        );
+        assert_eq!(
+            desktop_size(Some(size(px(800.), px(600.)))),
+            size(px(800.), px(600.))
+        );
     }
 }
