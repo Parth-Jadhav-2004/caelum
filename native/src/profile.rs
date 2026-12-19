@@ -3,7 +3,6 @@ use crate::config::Config;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     env,
@@ -419,10 +418,7 @@ fn fingerprint(cfg: &Config, legacy: Option<bool>) -> String {
         .as_object_mut()
         .unwrap()
         .remove("online_replacements");
-    format!(
-        "{:x}",
-        Sha256::digest(python_json(&value, false).as_bytes())
-    )
+    crate::models::sha256_bytes(python_json(&value, false).as_bytes())
 }
 
 #[cfg(test)]

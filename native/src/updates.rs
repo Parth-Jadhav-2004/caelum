@@ -1,7 +1,7 @@
 //! Verify the raw signed metadata at check, download and install time. The
 //! desktop never accepts URLs, executable paths or shell arguments from it.
 use crate::{
-    models::sha256,
+    models::{sha256, sha256_bytes},
     profile::{Profile, private_dir},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -13,7 +13,6 @@ use ed25519_dalek::{
 use reqwest::{blocking::Client, redirect};
 use semver::Version;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
@@ -85,10 +84,7 @@ fn hex(value: &str) -> bool {
 }
 fn key(pem: &str) -> Result<(String, VerifyingKey)> {
     let public = VerifyingKey::from_public_key_pem(pem)?;
-    let id = format!(
-        "{:x}",
-        Sha256::digest(public.to_public_key_der()?.as_bytes())
-    );
+    let id = sha256_bytes(public.to_public_key_der()?.as_bytes());
     Ok((id, public))
 }
 fn keys(now: i64, trust: &str) -> Result<Vec<(String, VerifyingKey)>> {

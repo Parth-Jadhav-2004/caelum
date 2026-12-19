@@ -1,6 +1,5 @@
 use super::*;
 use crate::session::Event;
-use sha2::{Digest, Sha256};
 use std::{
     path::PathBuf,
     ptr::{null, null_mut},
@@ -52,8 +51,8 @@ fn wide(s: &str) -> Vec<u16> {
 }
 fn window_name(p: &Profile) -> Vec<u16> {
     wide(&format!(
-        "Caelum.Native.{:x}",
-        Sha256::digest(p.data.to_string_lossy().to_lowercase().as_bytes())
+        "Caelum.Native.{}",
+        crate::models::sha256_bytes(p.data.to_string_lossy().to_lowercase().as_bytes())
     ))
 }
 // The tray thread drains its mailbox before blocking. A command sent even
