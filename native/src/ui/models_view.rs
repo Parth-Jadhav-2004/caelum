@@ -8,6 +8,14 @@ pub(super) fn bytes(n: u64) -> String {
     }
 }
 impl Library {
+    fn discard_download(&mut self, profile: &Profile, m: &models::Model) -> Result<()> {
+        m.cancel(profile)?;
+        self.partial.remove(&m.id);
+        self.paused.remove(&m.id);
+        self.errors.remove(&m.id);
+        Ok(())
+    }
+
     fn save_download_choice(
         &mut self,
         profile: &Profile,
@@ -253,12 +261,8 @@ impl Workspace {
                 self.start_next(w, cx);
             }
             "cancel" | "pause" => {
-                if verb == "cancel" {
-                    if self.library.pending.as_deref() == Some(id) {
-                        self.queue_selection(None)?;
-                    }
-                    self.library.paused.remove(id);
-                    self.library.partial.remove(id);
+                if verb == "cancel" && self.library.pending.as_deref() == Some(id) {
+                    self.queue_selection(None)?;
                 }
                 if let Some(active) = &mut self.library.active
                     && active.id == id
@@ -268,8 +272,14 @@ impl Workspace {
                 } else if let Some(i) = self.library.queue.iter().position(|v| v == id) {
                     self.library.queue.remove(i);
                 } else if verb == "cancel" {
-                    m.cancel(&self.profile)?;
+                    self.library.discard_download(&self.profile, m)?;
+                    self.info("Download cancelled.");
                     self.refresh_models(w, cx);
+                    return Ok(());
+                }
+                if verb == "cancel" {
+                    self.library.paused.remove(id);
+                    self.library.partial.remove(id);
                 }
             }
 
@@ -453,6 +463,30 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{Config, Library, Profile, Result, models};
+
+    #[test]
+    fn discard_failed_download_clears_state_only_after_removing_files() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let profile = Profile::open(Some(dir.path().to_owned()))?;
+        let m = models::find("parakeet-v3").unwrap();
+        let staging = profile.data.join("models/.download").join(&m.id);
+        std::fs::create_dir_all(&staging)?;
+        std::fs::write(staging.join("archive.tar.bz2.part"), b"partial")?;
+        let mut library = Library::default();
+        library.partial.insert(m.id.clone(), m.partial(&profile));
+        library.errors.insert(m.id.clone(), "Interrupted".into());
+        let lock = std::fs::File::create(profile.data.join("models/.lock"))?;
+        fs2::FileExt::lock_exclusive(&lock)?;
+        assert!(library.discard_download(&profile, m).is_err());
+        assert!(library.failed_partial(m));
+        drop(lock);
+        library.discard_download(&profile, m)?;
+        assert!(!staging.exists());
+        assert!(!library.errors.contains_key(&m.id));
+        assert!(!library.partial.contains_key(&m.id));
+        assert!(library.model_progress(m).is_none());
+        Ok(())
+    }
 
     #[test]
     fn online_download_survives_restart_without_switching_before_validation() -> Result<()> {

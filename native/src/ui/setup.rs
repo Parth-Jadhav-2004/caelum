@@ -484,7 +484,7 @@ impl Workspace {
             && step > 2
             && let Some(m) = selected
         {
-            if self.model_progress(m).is_some() {
+            if self.library.model_progress(m).is_some() || self.library.failed_partial(m) {
                 footer = footer.child(self.model_card(m, true, None, window, cx));
             } else if self.library.loading.as_ref() == Some(&m.id) {
                 footer = footer.child(note("Loading speech model…", p));

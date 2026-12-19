@@ -149,7 +149,9 @@ impl Workspace {
         let mut cards = models::catalog()
             .iter()
             .filter(|m| {
-                !m.retired() || (self.progress.complete && (installed(m) || check(m) || partial(m)))
+                !m.retired()
+                    || self.library.failed_partial(m)
+                    || (self.progress.complete && (installed(m) || check(m) || partial(m)))
             })
             .collect::<Vec<_>>();
         if !self.progress.complete {
@@ -310,26 +312,33 @@ impl Workspace {
         }
         root
     }
-    pub(super) fn model_progress(&self, m: &Model) -> Option<models::Download> {
-        if self.library.errors.contains_key(&m.id)
-            || self.library.installed.get(&m.id) == Some(&true)
-        {
-            return None;
-        }
-        if let Some(a) = self.library.active.as_ref().filter(|a| a.id == m.id) {
-            return (!a.cancel).then(|| a.progress.clone());
-        }
-        let received = self.library.partial.get(&m.id).copied().unwrap_or_default();
-        let queued = self.library.queue.contains(&m.id);
-        (queued || received > 0 || self.library.paused.contains(&m.id)).then_some(
-            models::Download {
-                status: if queued { "Queued" } else { "Paused" },
-                received,
-                total: m.download_bytes,
-            },
-        )
+}
+
+impl Library {
+    pub(super) fn failed_partial(&self, m: &Model) -> bool {
+        self.errors.contains_key(&m.id)
+            && self.installed.get(&m.id) != Some(&true)
+            && self.partial.get(&m.id).is_some_and(|bytes| *bytes > 0)
     }
 
+    pub(super) fn model_progress(&self, m: &Model) -> Option<models::Download> {
+        if self.errors.contains_key(&m.id) || self.installed.get(&m.id) == Some(&true) {
+            return None;
+        }
+        if let Some(a) = self.active.as_ref().filter(|a| a.id == m.id) {
+            return (!a.cancel).then(|| a.progress.clone());
+        }
+        let received = self.partial.get(&m.id).copied().unwrap_or_default();
+        let queued = self.queue.contains(&m.id);
+        (queued || received > 0 || self.paused.contains(&m.id)).then_some(models::Download {
+            status: if queued { "Queued" } else { "Paused" },
+            received,
+            total: m.download_bytes,
+        })
+    }
+}
+
+impl Workspace {
     fn model_fill(
         &self,
         m: &Model,
@@ -407,15 +416,20 @@ impl Workspace {
         };
         hstack()
             .flex_shrink_0()
-            .when(!self.library.queue.contains(&m.id) && !m.retired(), |d| {
-                d.child(
-                    if self.library.active.as_ref().is_some_and(|a| a.id == m.id) {
-                        btn("pause", "Pause", Icon::Pause, 32.)
-                    } else {
-                        btn("download", "Resume", Icon::Play, 32.)
-                    },
-                )
-            })
+            .when(
+                !self.library.queue.contains(&m.id)
+                    && !m.retired()
+                    && !self.library.failed_partial(m),
+                |d| {
+                    d.child(
+                        if self.library.active.as_ref().is_some_and(|a| a.id == m.id) {
+                            btn("pause", "Pause", Icon::Pause, 32.)
+                        } else {
+                            btn("download", "Resume", Icon::Play, 32.)
+                        },
+                    )
+                },
+            )
             .child(btn("cancel", "Cancel", Icon::X, 28.))
     }
     fn model_actions(
@@ -504,7 +518,8 @@ impl Workspace {
         if selectable {
             radio = radio.on_click(cx.listener(choose));
         }
-        let progress = self.model_progress(m);
+        let progress = self.library.model_progress(m);
+        let failed_partial = self.library.failed_partial(m);
         let error = self.library.errors.get(id);
         let detail = if let Some(error) = error {
             error.clone()
@@ -599,9 +614,7 @@ impl Workspace {
                     .child(title),
             )
             .child(self.preview_button(id, &m.label, Some(m), &preview, cx));
-        if progress.is_some() {
-            row = row.child(self.transfer_controls(m, cx));
-        } else {
+        if progress.is_none() {
             if needs_check {
                 row = row.child(
                     button(
@@ -617,9 +630,12 @@ impl Workspace {
                     .h(px(32.)),
                 );
             }
-            if self.progress.complete {
+            if self.progress.complete || (failed_partial && self.wizard.step > 2) {
                 row = row.child(self.model_actions(m, installed, !selectable, surface, cx));
             }
+        }
+        if progress.is_some() || failed_partial {
+            row = row.child(self.transfer_controls(m, cx));
         }
         div()
             .relative()
@@ -638,6 +654,25 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{Arc, AtomicBool, Duration, Instant, Transfer, models, progress_text};
+
+    #[test]
+    fn failed_partial_allows_discard_without_reporting_progress() {
+        let mut library = super::Library::default();
+        for id in ["parakeet-v3", "whisper-turbo"] {
+            let m = models::find(id).unwrap();
+            library.errors.insert(id.into(), "Disk full".into());
+            library.partial.insert(id.into(), 0);
+            assert!(!library.failed_partial(m));
+            assert!(library.model_progress(m).is_none());
+            library.partial.insert(id.into(), 123);
+            assert!(library.failed_partial(m));
+            assert!(library.model_progress(m).is_none());
+            assert_eq!(library.errors[id], "Disk full");
+            library.errors.remove(id);
+            assert!(!library.failed_partial(m));
+            assert_eq!(library.model_progress(m).unwrap().status, "Paused");
+        }
+    }
 
     #[test]
     fn inline_transfer_status_uses_one_unit_and_handles_unknown_totals() {
