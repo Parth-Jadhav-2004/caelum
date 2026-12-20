@@ -2,6 +2,8 @@ use super::setup_flow::Action;
 use super::*;
 use std::time::Instant;
 
+const KEY_FORM_WIDTH: f32 = 600.;
+
 #[derive(Default)]
 pub(super) struct CardHover {
     transition: Option<(Instant, f32, bool)>,
@@ -269,27 +271,63 @@ impl Workspace {
     }
     fn service(&self, cx: &Context<Self>) -> Div {
         let p = self.p;
-        let stt = self.value("stt-name", cx);
-        let cleanup = self.value("cleanup-name", cx);
+        let (stt, cleanup) = self.provider_keys(cx);
         let model = self.value("cleanup-model", cx);
-        let separate = !model.is_empty() && stt != cleanup;
+        let separate = !model.is_empty() && !cleanup.is_empty() && stt != cleanup;
         let other = separate && self.wizard.cleanup;
         let url = self.value("stt-url", cx);
         let endpoint = self.value("cleanup-url", cx);
+        let endpoint = if endpoint.is_empty() {
+            url.clone()
+        } else {
+            endpoint
+        };
         let revealed = self.wizard.revealed;
-        let info = self.key_status[usize::from(other)].description();
+        let info = if !other && stt != self.cfg.stt.key_env {
+            "Enter a key or leave blank to use a saved key for this provider."
+        } else {
+            self.key_status[usize::from(other)].description()
+        };
         let secret = if other {
             "cleanup-secret"
         } else {
             "stt-secret"
         };
-        let mut body = vstack().gap(px(24.));
+        let provider = settings::provider_id(&url);
+        let mut body = vstack().gap(px(16.)).child(
+            hstack()
+                .gap(px(12.))
+                .child(title("Provider", p))
+                .child(space())
+                .child(self.dropdown(
+                    "provider",
+                    "Transcription provider",
+                    provider,
+                    settings::PROVIDERS,
+                    cx,
+                )),
+        );
+        if provider == "custom" {
+            body = body
+                .child(note(
+                    "Use an OpenAI-compatible API with /models and /audio/transcriptions.",
+                    p,
+                ))
+                .child(self.labeled("stt-url", "Base URL including API version"))
+                .child(self.labeled("stt-model", "Transcription model ID"));
+        }
+        if model.is_empty() {
+            body = body.child(note(
+                "Cloud text cleanup is off. Only your speech provider receives the request.",
+                p,
+            ));
+        }
         if separate {
             body = body.child(self.dropdown(
                 "key-select",
                 "Key to edit",
                 if other { "cleanup" } else { "stt" },
-                &[("stt", &stt), ("cleanup", &cleanup)],
+                &[("stt", "Transcription"), ("cleanup", "Text cleanup")],
                 cx,
             ));
         }
@@ -316,17 +354,22 @@ impl Workspace {
                 )
                 .child(note(info.to_owned(), p)),
         );
-        if url.starts_with("https://api.groq.com/") {
+        if provider != "custom" && !other {
+            let label = match provider {
+                "openrouter" => "Get an OpenRouter key \u{2197}",
+                "openai" => "Get an OpenAI key \u{2197}",
+                _ => "Get a free Groq key \u{2197}",
+            };
             body = body.child(hstack().child(InlineButton::plain(
                 button(
                     p,
                     cx,
                     "get-key",
-                    "Get a free Groq key ↗",
+                    label,
                     Tone::Quiet,
                     Cmd::Wizard(Action::Console),
                 ),
-                "Get a free Groq key ↗",
+                label,
             )));
         }
         if (model + &endpoint)
@@ -345,7 +388,7 @@ impl Workspace {
             p,
             cx,
             "service-form",
-            "Custom provider",
+            "Provider settings",
             Tone::Quiet,
             Cmd::Wizard(Action::Provider),
         )))
@@ -414,10 +457,8 @@ impl Workspace {
         let local = self.cfg.stt.engine == "local";
         let service = if local {
             "Local"
-        } else if self.cfg.stt.base_url.contains("groq") {
-            "Groq"
         } else {
-            "Custom"
+            settings::provider_label(&self.cfg.stt.base_url)
         };
         let mic = self.microphone_label("System default");
         let shortcut = if self.shortcut.is_ok() {
@@ -516,7 +557,12 @@ impl Workspace {
         }
         if step >= 3 {
             for (name, storage) in &self.wizard.saved {
-                let message = format!("{name}: {}", storage.saved_notice());
+                let label = if name == &self.cfg.stt.key_env {
+                    "Transcription key"
+                } else {
+                    "Cleanup key"
+                };
+                let message = format!("{label}: {}", storage.saved_notice());
                 let role = if *storage == credentials::Storage::File {
                     Role::Alert
                 } else {
@@ -569,8 +615,9 @@ impl Workspace {
                 _ => "Continue",
             }
         };
-        footer.child(
+        footer.when(manage, |d| d.items_center()).child(
             hstack()
+                .when(manage, |d| d.w_full().max_w(px(KEY_FORM_WIDTH)))
                 .flex_shrink_0()
                 .justify_between()
                 .gap(px(12.))
@@ -665,7 +712,6 @@ impl Workspace {
         let fields = [
             ("stt-url", "Service URL"),
             ("stt-model", "Model"),
-            ("stt-name", "Key name"),
             ("cleanup-model", "Cloud cleanup model"),
         ];
         // Snap the entire block once. At fractional scales, snapping every
@@ -693,9 +739,19 @@ impl Workspace {
                         .gap_x(px(3.))
                         .child(note("Clear this field to skip sending transcripts to", p))
                         .child(
-                            note(format!("{}.", self.value("cleanup-url", cx)), p)
-                                .flex_shrink_0()
-                                .max_w_full(),
+                            note(
+                                format!(
+                                    "{}.",
+                                    if self.value("cleanup-url", cx).is_empty() {
+                                        self.value("stt-url", cx)
+                                    } else {
+                                        self.value("cleanup-url", cx)
+                                    }
+                                ),
+                                p,
+                            )
+                            .flex_shrink_0()
+                            .max_w_full(),
                         ),
                 ),
             )
@@ -730,11 +786,6 @@ impl Workspace {
             2 => (
                 if self.shell.manage_keys {
                     "Manage keys"
-                } else if self
-                    .value("stt-url", cx)
-                    .starts_with("https://api.groq.com/")
-                {
-                    "Connect to Groq"
                 } else {
                     "Connect your provider"
                 },
@@ -747,6 +798,11 @@ impl Workspace {
             .w_full()
             .flex_shrink_0()
             .px(px(pad))
+            .when(self.shell.manage_keys, |d| {
+                // The scroll viewport reserves a gutter on the right.
+                d.pl(px(pad + scroll::GUTTER))
+                    .max_w(px(KEY_FORM_WIDTH + 2. * pad + scroll::GUTTER))
+            })
             .pt(px(pad))
             .pb(px(pad.min(32.)))
             .gap(px(24.))

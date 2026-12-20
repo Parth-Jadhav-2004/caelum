@@ -57,6 +57,8 @@ const PAGES: [Page; 6] = [
 #[derive(Default)]
 pub(super) struct Shell {
     pub scroll: ScrollHandle,
+    backdrop_generation: u64,
+    settings_backdrop: Option<(Size<Pixels>, bool, Arc<RenderImage>)>,
     pub settings_scroll: ScrollHandle,
     pub sheet_scroll: ScrollHandle,
     pub drag: Option<(Axis, Pixels, f32)>,
@@ -219,7 +221,7 @@ impl Workspace {
             fields
         } else if self.wizard.sheet {
             let mut items = vec![self.overlay[0].clone()];
-            for id in ["stt-url", "stt-model", "stt-name", "cleanup-model"] {
+            for id in ["stt-url", "stt-model", "cleanup-model"] {
                 items.push(self.fields[id].read(cx).focus_handle(cx));
             }
             items.push(self.overlay[2].clone());
@@ -661,8 +663,60 @@ impl Workspace {
         self.page.underlying(self.shell.previous)
     }
 
-    fn settings_dialog(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn update_settings_backdrop(
+        &mut self,
+        page: Page,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.page == page {
+            return;
+        }
+        self.shell.backdrop_generation += 1;
+        self.shell.settings_backdrop = None;
+        // Only render Caelum's own previous scene. Never capture the desktop,
+        // setup or the credential editor. Unsupported renderers keep the dimmer.
+        if page != Page::Settings || !self.progress.complete || self.shell.manage_keys {
+            return;
+        }
+        let viewport = window.viewport_size();
+        let scale = window.scale_factor();
+        let dark = self.p.dark;
+        let generation = self.shell.backdrop_generation;
+        let Ok(frame) = window.render_to_image() else {
+            return;
+        };
+        background(
+            window,
+            cx,
+            move || {
+                let mut blurred = image::imageops::fast_blur(&frame, 2. * scale);
+                // GPUI's texture atlas expects BGRA.
+                for pixel in blurred.pixels_mut() {
+                    pixel.0.swap(0, 2);
+                }
+                Ok(Arc::new(RenderImage::new([image::Frame::new(blurred)])))
+            },
+            move |view, result, _, _| {
+                if view.shell.backdrop_generation == generation
+                    && let Ok(image) = result
+                {
+                    view.shell.settings_backdrop = Some((viewport, dark, image));
+                }
+            },
+        );
+    }
+
+    fn settings_dialog(&self, window: &Window, cx: &Context<Self>) -> Div {
         let p = self.p;
+        let viewport = window.viewport_size();
+        let margin = if viewport.width < px(640.) || viewport.height < px(480.) {
+            px(16.)
+        } else if viewport.width < px(900.) || viewport.height < px(640.) {
+            px(36.)
+        } else {
+            px(64.)
+        };
         let content = self
             .settings(cx)
             .px(px(14.))
@@ -688,10 +742,8 @@ impl Workspace {
             .role(Role::Dialog)
             .aria_label("Settings")
             .track_focus(&self.settings_focus)
-            .w_full()
-            .h_full()
-            .max_w(px(960.))
-            .max_h(px(680.))
+            .w(viewport.width - margin * 2.)
+            .h(viewport.height - margin * 2.)
             .occlude()
             .rounded(px(18.))
             .shadow_lg()
@@ -724,6 +776,14 @@ impl Workspace {
         vstack()
             .absolute()
             .inset_0()
+            .when_some(
+                self.shell.settings_backdrop.as_ref(),
+                |d, (size, dark, image)| {
+                    d.when(*size == viewport && *dark == p.dark, |d| {
+                        d.child(img(image.clone()).absolute().inset_0().size_full())
+                    })
+                },
+            )
             .child(backdrop("settings-backdrop").child(dialog))
     }
 
@@ -855,7 +915,7 @@ impl Render for Workspace {
             let screen = self.screen_page();
             root = root.child(self.main_area(screen, mobile, window, cx));
             if self.page == Page::Settings {
-                root = root.child(self.settings_dialog(cx));
+                root = root.child(self.settings_dialog(window, cx));
             }
             if self.page != Page::Settings && self.skip_focus.is_focused(window) && !modal {
                 root = root.child(

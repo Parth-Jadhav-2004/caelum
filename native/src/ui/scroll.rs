@@ -2,7 +2,7 @@
 //! Track the same handle for wheel input, thumb dragging and the detail rail.
 use super::*;
 
-const GUTTER: f32 = 15.;
+pub(super) const GUTTER: f32 = 15.;
 const THUMB_MARGIN: f32 = 3.;
 const TRACK_INSET: f32 = GUTTER + THUMB_MARGIN;
 

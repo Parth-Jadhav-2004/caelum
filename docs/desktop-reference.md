@@ -51,6 +51,30 @@ Caelum applies saved replacements on device after local or online cleanup.
 Existing saved rules keep their local-only scope until you enable **Use replacements
 for online dictation** in Dictionary.
 
+### Bring your own speech provider
+
+In Cloud setup or **Models → Manage keys**, select Groq, OpenRouter, OpenAI or
+**Custom provider**. Enter the API key in the masked field. Caelum checks the
+model catalog before saving. This check sends no audio. Practice or dictation
+can incur charges from the provider.
+
+OpenRouter defaults to `openai/whisper-large-v3-turbo` and OpenAI to `whisper-1`.
+Use **Provider settings** to change the model ID. OpenRouter checks the key
+separately from its public speech catalog. A chat-only model cannot transcribe.
+
+For a custom service, enter the HTTPS base URL including its API version,
+the exact transcription model ID and your key in the masked API key field.
+Caelum assigns the credential name from the base URL and keeps existing
+credential names for unchanged endpoints. The service must accept
+bearer authentication, list model IDs under `data` at `GET /models` and accept
+multipart WAV uploads at `POST /audio/transcriptions` with a JSON `text` result.
+A public model list alone cannot prove the key has transcription access.
+
+Changing providers turns off cloud text cleanup. To opt back in, set a cleanup
+model under **Provider settings**. Review the destination before saving.
+
+### Online refinement
+
 Online refinement uses one editing policy for clear grammar mistakes, paragraphs,
 dictated email structure, casual wording, lists and technical text. A fresh
 online profile uses the Groq cleanup model with the same key as transcription.

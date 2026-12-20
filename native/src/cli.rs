@@ -110,12 +110,13 @@ pub fn handle(p: &Profile, args: &[String]) -> Result<bool> {
                 }
                 "cleanup" | "stt" => {
                     let cfg = p.load()?;
-                    let (url, key) = if action == "stt" {
-                        (&cfg.stt.base_url, &cfg.stt.key_env)
+                    let provider = Online::new(p.clone())?;
+                    let models = if action == "stt" {
+                        provider.speech_models(&cfg.stt)?
                     } else {
-                        (&cfg.cleanup.base_url, &cfg.cleanup.key_env)
+                        provider.models(&cfg.cleanup.base_url, &cfg.cleanup.key_env)?
                     };
-                    for name in Online::new(p.clone())?.models(url, key)? {
+                    for name in models {
                         println!("{name}");
                     }
                 }

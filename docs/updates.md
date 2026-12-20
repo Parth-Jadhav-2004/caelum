@@ -17,8 +17,11 @@ source and unsupported installations continue to use their original install meth
 Stable promotion reuses the accepted RC package bytes. If you already run that
 exact build, a check confirms you have the published Stable build. If another
 RC was promoted, Caelum offers the stable package for your target. Switching
-back to Stable clears a cached offer and removes a verified queued RC. The
-installed application stays in place until an eligible stable update exists.
+channels clears the previous offer and any verified download from the other
+channel, then checks immediately even if launch checks are off. From Nightly,
+you can confirm a switch to the latest signed Stable package even when its
+version is lower. Caelum never installs this older version automatically.
+Select Nightly again to review and install a newer published candidate.
 
 **Check updates** and **Check updates when Caelum opens** use the saved channel.
 When a check finds a newer release, the app shows **New update available** with its
@@ -72,8 +75,8 @@ manager. There is no automatic rollback or silent privilege escalation.
   and SHA-256 digest. Metadata is limited to 64 KiB, raw signatures to 64 bytes, stable signature bundles to 4 KiB, and
   packages to 512 MiB. Compressed HTTP responses are rejected to keep these bounds.
 - Metadata expires after at most 90 days. Bad signatures, unsupported targets,
-  future/expired metadata, truncated downloads, wrong hashes, and downgrades fail
-  closed. A wrong system clock can prevent updates. If a release has expired, use
+  future/expired metadata, truncated downloads, wrong hashes, and downgrades outside the
+  Nightly-to-Stable switch fail closed. A wrong system clock can prevent updates. If a release has expired, use
   a new signed release or install through the native package manager yourself.
 - Downloads are staged in a private directory and only made pending after full
   verification. The privileged helper is the **already installed** root-owned

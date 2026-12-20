@@ -1,5 +1,29 @@
 use super::*;
 
+pub(super) const PROVIDERS: &[(&str, &str)] = &[
+    ("groq", "Groq"),
+    ("openrouter", "OpenRouter"),
+    ("openai", "OpenAI"),
+    ("custom", "Custom provider"),
+];
+
+pub(super) fn provider_id(url: &str) -> &'static str {
+    match url.trim().trim_end_matches('/') {
+        online::GROQ => "groq",
+        online::OPENROUTER => "openrouter",
+        online::OPENAI => "openai",
+        _ => "custom",
+    }
+}
+
+pub(super) fn provider_label(url: &str) -> &'static str {
+    PROVIDERS
+        .iter()
+        .find(|(id, _)| *id == provider_id(url))
+        .unwrap()
+        .1
+}
+
 // The configured endpoint owns its model IDs. Never offer Groq presets for a custom endpoint.
 fn online_choices(groq: bool, configured: &str) -> Vec<&str> {
     let mut choices = if groq {
@@ -171,8 +195,9 @@ impl Workspace {
         let p = self.p;
         let s = &self.draft.stt;
         let online = s.engine == "online";
-        let groq = self.value("stt-url", cx) == "https://api.groq.com/openai/v1";
-        let provider = if groq { "Groq" } else { "Custom provider" };
+        let url = self.value("stt-url", cx);
+        let groq = provider_id(&url) == "groq";
+        let provider = provider_label(&url);
         let configured = self.value("stt-model", cx);
         let mut cards = vstack()
             .id("engine-cards")
@@ -334,7 +359,7 @@ impl Workspace {
             ))
             .child(note(explanation, p).py(px(16.)))
         } else {
-            let provider = if groq { "groq" } else { "custom" };
+            let provider = provider_id(&url);
             let check = InlineButton::icon(
                 p,
                 cx,
@@ -357,7 +382,6 @@ impl Workspace {
                 Icon::KeyRound,
                 Cmd::ManageKeys,
             );
-            let providers = [("groq", "Groq"), ("custom", "Custom provider")];
             let fallback = [("none", "Ask me to retry"), ("local", "Use a local model")];
             let settings = button(
                 p,
@@ -389,7 +413,7 @@ impl Workspace {
                     "provider",
                     "Transcription provider",
                     provider,
-                    &providers,
+                    PROVIDERS,
                     cx,
                 ),
                 false,
@@ -672,15 +696,10 @@ impl Workspace {
     fn provider_fields(&self, cleanup: bool, cx: &Context<Self>) -> Div {
         let p = self.p;
         let small = self.compact_settings();
-        let (name, url, model, key) = if cleanup {
-            (
-                "Cloud text cleanup",
-                "cleanup-url",
-                "cleanup-model",
-                "cleanup-name",
-            )
+        let (name, url, model) = if cleanup {
+            ("Cloud text cleanup", "cleanup-url", "cleanup-model")
         } else {
-            ("Cloud transcription", "stt-url", "stt-model", "stt-name")
+            ("Cloud transcription", "stt-url", "stt-model")
         };
         let row = || {
             if small {
@@ -699,32 +718,26 @@ impl Workspace {
                     .child(field(url, "Provider URL"))
                     .child(field(model, "Model")),
             )
-            .child(
-                row()
-                    .child(field(key, "API key name"))
-                    .when(!small || cleanup, |d| {
-                        d.child(vstack().when(!small, |d| d.flex_1()).when(cleanup, |d| {
-                            d.gap(px(8.))
-                                .child(
-                                    text("Reasoning effort", 14., p.ink)
-                                        .line_height(px(14.))
-                                        .font_weight(FontWeight::MEDIUM),
-                                )
-                                .child(self.dropdown(
-                                    "reasoning",
-                                    "Reasoning effort",
-                                    &self.draft.cleanup.reasoning_effort,
-                                    &[
-                                        ("", "Default"),
-                                        ("low", "Low"),
-                                        ("medium", "Medium"),
-                                        ("high", "High"),
-                                    ],
-                                    cx,
-                                ))
-                        }))
-                    }),
-            )
+            .when(cleanup, |d| {
+                d.child(
+                    hstack()
+                        .gap(px(12.))
+                        .flex_wrap()
+                        .child(text("Reasoning effort", 14., p.ink).font_weight(FontWeight::MEDIUM))
+                        .child(self.dropdown(
+                            "reasoning",
+                            "Reasoning effort",
+                            &self.draft.cleanup.reasoning_effort,
+                            &[
+                                ("", "Default"),
+                                ("low", "Low"),
+                                ("medium", "Medium"),
+                                ("high", "High"),
+                            ],
+                            cx,
+                        )),
+                )
+            })
     }
     fn updates(&self, cx: &Context<Self>) -> Div {
         let p = self.p;

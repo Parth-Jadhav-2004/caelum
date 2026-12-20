@@ -238,7 +238,14 @@ impl Workspace {
                 return None;
             }
             let update = self.update.as_ref()?;
-            let (title, body) = update_copy(&update.version, self.pending);
+            let (title, body) = if update.rollback {
+                (
+                    "Switch to Stable",
+                    format!("Caelum {} is an older Stable release.", update.version),
+                )
+            } else {
+                update_copy(&update.version, self.pending)
+            };
             (
                 title,
                 Some(body),

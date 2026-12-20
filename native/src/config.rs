@@ -103,7 +103,7 @@ impl Default for Speech {
             local_device: "auto".into(),
             local_idle_seconds: 300,
             local_timeout_seconds: 300.0,
-            base_url: "https://api.groq.com/openai/v1".into(),
+            base_url: crate::online::GROQ.into(),
             model: "whisper-large-v3-turbo".into(),
             key_env: "GROQ_API_KEY".into(),
             language: "".into(),
@@ -132,7 +132,7 @@ impl Default for Cleanup {
     fn default() -> Self {
         Self {
             replacements: Rules::new(),
-            base_url: "https://api.groq.com/openai/v1".into(),
+            base_url: crate::online::GROQ.into(),
             key_env: "GROQ_API_KEY".into(),
             model: "openai/gpt-oss-20b".into(),
             contributor_consent: "".into(),

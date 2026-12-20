@@ -79,7 +79,7 @@ impl Desktop for Windows {
         let lookup = if focus.edit() || focus.console() {
             None
         } else {
-            Some(lookup(focus.top, generation, true))
+            Some(lookup(focus.top, generation))
         };
         Some(Box::new(Target {
             focus,
@@ -155,7 +155,7 @@ fn pause(rx: Receiver<()>) -> ::windows::core::Result<()> {
     Ok(())
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct Focus {
     top: usize,
     child: usize,
@@ -166,6 +166,12 @@ struct Focus {
 impl Focus {
     fn edit(&self) -> bool {
         self.class == "edit" || self.class.starts_with("richedit")
+    }
+    fn ready(&self, generation: u64) -> bool {
+        self.current(generation)
+            && ![VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN]
+                .into_iter()
+                .any(down)
     }
     fn console(&self) -> bool {
         self.class == "consolewindowclass"
@@ -229,13 +235,11 @@ struct Target {
     identity: Option<Vec<i32>>,
     lookup: Option<Receiver<Option<Vec<i32>>>>,
 }
-impl Target {
+impl Focus {
     // A focus change invalidates a check in progress, not the original
     // identity. Recheck the same window, native child and UIA runtime ID.
     fn current(&self, generation: u64) -> bool {
-        focused().as_ref() == Some(&self.focus)
-            && !locked()
-            && FOCUS.load(Ordering::Acquire) == generation
+        focused().as_ref() == Some(self) && !locked() && FOCUS.load(Ordering::Acquire) == generation
     }
 }
 fn replace_edit(hwnd: HWND, class: &str, text: &str, still_current: impl FnOnce() -> bool) -> bool {
@@ -295,7 +299,7 @@ impl Destination for Target {
         if self.focus.console() && generation != self.original_generation {
             return Delivery::Failed;
         }
-        if !self.current(generation) {
+        if !self.focus.current(generation) {
             return Delivery::AwaitFocus;
         }
         if self.focus.edit() {
@@ -303,24 +307,17 @@ impl Destination for Target {
                 self.focus.child as HWND,
                 &self.focus.class,
                 &content,
-                || self.current(generation),
+                || self.focus.current(generation),
             ));
         }
         if let Some(original) = &self.identity {
-            let next = lookup(self.focus.top, generation, false)
-                .recv_timeout(Duration::from_millis(700))
-                .ok()
-                .flatten();
-            if next.as_ref() != Some(original) {
-                return Delivery::AwaitFocus;
+            match recheck(&self.focus, generation, original, &content) {
+                Route::Keys => {}
+                Route::Finished(result) => return result,
             }
         }
         let keys = unicode_input(&content);
-        if !self.current(generation)
-            || [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN]
-                .into_iter()
-                .any(down)
-        {
+        if !self.focus.ready(generation) {
             return Delivery::AwaitFocus;
         }
         let Ok(count) = u32::try_from(keys.len()) else {
@@ -443,7 +440,11 @@ fn editable(el: &IUIAutomationElement) -> Option<Vec<i32>> {
         runtime_id(el)
     }
 }
-fn renderer(client: &IUIAutomation, top: usize) -> Option<Vec<i32>> {
+struct Field {
+    id: Vec<i32>,
+    element: IUIAutomationElement,
+}
+fn renderer(client: &IUIAutomation, top: usize) -> Option<Field> {
     unsafe extern "system" fn collect(hwnd: HWND, items: isize) -> i32 {
         unsafe {
             if IsWindowVisible(hwnd) != 0 && class_name(hwnd) == "chrome_renderwidgethosthwnd" {
@@ -481,24 +482,29 @@ fn renderer(client: &IUIAutomation, top: usize) -> Option<Vec<i32>> {
                     continue;
                 }
                 let next = editable(&el)?;
-                if field.as_ref().is_some_and(|f| f != &next) {
+                if field.as_ref().is_some_and(|f: &Field| f.id != next) {
                     return None;
                 }
-                field = Some(next);
+                field = Some(Field {
+                    id: next,
+                    element: el,
+                });
             }
         }
         field
     }
 }
-fn lookup(top: usize, generation: u64, initial: bool) -> Receiver<Option<Vec<i32>>> {
+fn lookup(top: usize, generation: u64) -> Receiver<Option<Vec<i32>>> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        let _ = tx.send(field(top, generation, initial));
+        let Ok(_apartment) = Apartment::init() else {
+            return;
+        };
+        let _ = tx.send(field(top, generation, true).map(|f| f.id));
     });
     rx
 }
-fn field(top: usize, generation: u64, initial: bool) -> Option<Vec<i32>> {
-    let _apartment = Apartment::init().ok()?;
+fn field(top: usize, generation: u64, initial: bool) -> Option<Field> {
     unsafe {
         let client: IUIAutomation =
             CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -513,7 +519,7 @@ fn field(top: usize, generation: u64, initial: bool) -> Option<Vec<i32>> {
                 return None;
             }
             if let Some(id) = editable(&el) {
-                return Some(id);
+                return Some(Field { id, element: el });
             }
             let class = String::from_utf16_lossy(&el.CurrentClassName().ok()?);
             let browser = class == "ContentsWebView" || class.starts_with("Chrome_WidgetWin_");
@@ -538,6 +544,154 @@ fn field(top: usize, generation: u64, initial: bool) -> Option<Vec<i32>> {
         }
     }
     None
+}
+
+fn blank_composer(range: &[u16], value: &[u16], empty_paragraph: bool) -> bool {
+    range == value && (range.is_empty() || (range == [10] && empty_paragraph))
+}
+
+// A blank Tiptap paragraph in Chromium exposes its trailing <br> as one LF.
+// Don't treat a newline in a plain text area or a selection as a placeholder.
+fn empty_paragraph(
+    el: &IUIAutomationElement,
+    text: &IUIAutomationTextPattern,
+    range: &IUIAutomationTextRange,
+) -> Option<bool> {
+    unsafe {
+        let class = String::from_utf16(&el.CurrentClassName().ok()?).ok()?;
+        if !class.split_ascii_whitespace().any(|s| s == "ProseMirror") {
+            return Some(false);
+        }
+        let selections = text.GetSelection().ok()?;
+        if selections.Length().ok()? != 1 {
+            return Some(false);
+        }
+        let caret = selections.GetElement(0).ok()?;
+        let start = TextPatternRangeEndpoint_Start;
+        Some(
+            caret.CompareEndpoints(start, range, start).ok()? == 0
+                && caret
+                    .CompareEndpoints(TextPatternRangeEndpoint_End, range, start)
+                    .ok()?
+                    == 0,
+        )
+    }
+}
+
+// SetValue replaces the entire field. Require both text and value providers
+// to agree that the focused Chromium edit contains no draft or embedded items.
+fn empty_editor(el: &IUIAutomationElement) -> Option<IUIAutomationValuePattern> {
+    unsafe {
+        if el.CurrentControlType().ok()? != UIA_EditControlTypeId
+            || !el.CurrentHasKeyboardFocus().ok()?.as_bool()
+        {
+            return None;
+        }
+        let text: IUIAutomationTextPattern = el.GetCurrentPatternAs(UIA_TextPatternId).ok()?;
+        let range = text.DocumentRange().ok()?;
+        let prefix = range.GetText(2).ok()?;
+        let placeholder =
+            !prefix.is_empty() && *prefix == [10] && empty_paragraph(el, &text, &range)?;
+        if (!prefix.is_empty() && !placeholder) || range.GetChildren().ok()?.Length().ok()? != 0 {
+            return None;
+        }
+        let value: IUIAutomationValuePattern = el.GetCurrentPatternAs(UIA_ValuePatternId).ok()?;
+        if value.CurrentIsReadOnly().ok()?.as_bool()
+            || !blank_composer(&prefix, &value.CurrentValue().ok()?, placeholder)
+        {
+            return None;
+        }
+        Some(value)
+    }
+}
+
+fn can_write_value(class: &str, terminal: bool, content: &str) -> bool {
+    !terminal
+        && (class == "chrome_renderwidgethosthwnd" || class.starts_with("chrome_widgetwin_"))
+        && !content.contains(['\r', '\n', '\t'])
+}
+
+enum Route {
+    Keys,
+    Finished(Delivery),
+}
+
+// The rendezvous prevents a slow UIA probe from writing after a lookup timeout.
+fn recheck(focus: &Focus, generation: u64, original: &[i32], content: &str) -> Route {
+    let (tx, rx) = mpsc::sync_channel(0);
+    let (done, result) = mpsc::channel();
+    let focus = focus.clone();
+    let original = original.to_owned();
+    let candidate = can_write_value(&focus.class, focus.terminal, content);
+    let (send_text, receive_text) = mpsc::channel::<String>();
+    thread::spawn(move || {
+        let Ok(_apartment) = Apartment::init() else {
+            return;
+        };
+        let Some(found) = field(focus.top, generation, false) else {
+            return;
+        };
+        if found.id != original {
+            return;
+        }
+        if candidate && let Some(editor) = empty_editor(&found.element) {
+            if !focus.ready(generation) || tx.send(true).is_err() {
+                return;
+            }
+            let deadline = Instant::now() + Duration::from_millis(500);
+            let Ok(content) = receive_text.recv() else {
+                return;
+            };
+            let text = ::windows::core::BSTR::from(content.as_str());
+            let outcome = write_once(
+                || {
+                    // A draft may have appeared while the session handed off the text.
+                    empty_editor(&found.element).is_some()
+                        && focus.ready(generation)
+                        && Instant::now() < deadline
+                },
+                || unsafe { editor.SetValue(&text).is_ok() },
+                || unsafe { editor.CurrentValue().is_ok_and(|v| v == text) },
+            );
+            let _ = done.send(outcome);
+        } else {
+            let _ = tx.send(false);
+        }
+    });
+    match rx.recv_timeout(Duration::from_millis(700)) {
+        Ok(false) => Route::Keys,
+        Ok(true) => {
+            let _ = send_text.send(content.to_owned());
+            Route::Finished(
+                result
+                    .recv_timeout(Duration::from_secs(1))
+                    .unwrap_or(Delivery::Failed),
+            )
+        }
+        Err(_) => Route::Finished(Delivery::AwaitFocus),
+    }
+}
+
+fn write_once(
+    ready: impl FnOnce() -> bool,
+    write: impl FnOnce() -> bool,
+    mut matches: impl FnMut() -> bool,
+) -> Delivery {
+    if !ready() {
+        return Delivery::AwaitFocus;
+    }
+    if !write() {
+        return Delivery::Failed;
+    }
+    // Chromium can acknowledge the action before refreshing its accessibility tree.
+    let deadline = Instant::now() + Duration::from_millis(300);
+    while !matches() {
+        if Instant::now() >= deadline {
+            return Delivery::Failed;
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    Delivery::Inserted
 }
 
 #[cfg(test)]
@@ -585,6 +739,69 @@ mod tests {
                 DestroyWindow(self.0);
             }
         }
+    }
+
+    #[test]
+    fn chromium_empty_paragraph_requires_agreement_and_a_collapsed_start_caret() {
+        let lf = &[10];
+        assert!(blank_composer(&[], &[], false));
+        assert!(blank_composer(lf, lf, true));
+        assert!(!blank_composer(lf, lf, false));
+        assert!(!blank_composer(lf, &[], true));
+        assert!(!blank_composer(&[], lf, true));
+        for draft in [" ", "\n\n", "\ntext", "text", "\r\n", "\u{200b}"] {
+            let units: Vec<_> = draft.encode_utf16().collect();
+            assert!(!blank_composer(&units, &units, true));
+        }
+    }
+
+    #[test]
+    fn only_simple_chromium_input_is_eligible() {
+        let class = "chrome_renderwidgethosthwnd";
+        assert!(can_write_value(class, false, "Hello \u{1f30d}"));
+        assert!(can_write_value("chrome_widgetwin_1", false, "Hello"));
+        assert!(!can_write_value(class, true, "command"));
+        assert!(!can_write_value("custom", false, "Hello"));
+        for content in ["a\nb", "a\r\nb", "a\tb"] {
+            assert!(!can_write_value(class, false, content));
+        }
+    }
+
+    #[test]
+    fn delayed_accessibility_refresh_only_repeats_the_read() {
+        let mut writes = 0;
+        let mut reads = 0;
+        let result = write_once(
+            || true,
+            || {
+                writes += 1;
+                true
+            },
+            || {
+                reads += 1;
+                reads == 2
+            },
+        );
+        assert!(result == Delivery::Inserted);
+        assert_eq!((writes, reads), (1, 2));
+    }
+
+    #[test]
+    fn focus_loss_and_failed_writes_never_type_a_second_copy() {
+        assert!(write_once(|| false, || panic!(), || panic!()) == Delivery::AwaitFocus);
+        assert!(write_once(|| true, || false, || panic!()) == Delivery::Failed);
+        let mut writes = 0;
+        assert!(
+            write_once(
+                || true,
+                || {
+                    writes += 1;
+                    true
+                },
+                || false
+            ) == Delivery::Failed
+        );
+        assert_eq!(writes, 1);
     }
 
     #[test]

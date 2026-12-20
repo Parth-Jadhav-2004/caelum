@@ -173,6 +173,45 @@ fn errors_are_sanitized_and_cleanup_can_fail_without_losing_words() {
 }
 
 #[test]
+fn custom_provider_validates_and_transcribes_without_a_groq_key() {
+    use caelum_native::online::TrialKeys;
+    use zeroize::Zeroizing;
+    let requests = with_profile(
+        vec![
+            ("200 OK", r#"{"data":[{"id":"vendor/speech"}]}"#),
+            ("200 OK", r#"{"text":"hello from a different provider"}"#),
+        ],
+        |provider, cfg, profile| {
+            credentials::delete(profile, &cfg.stt.key_env).unwrap();
+            cfg.stt.key_env = "VENDOR_API_KEY".into();
+            cfg.stt.model = "vendor/speech".into();
+            cfg.cleanup.model.clear();
+            let stop = AtomicBool::new(false);
+            let keys = TrialKeys::from([(
+                cfg.stt.key_env.clone(),
+                Zeroizing::new("synthetic-vendor".into()),
+            )]);
+            provider.validate_keys(cfg, keys, &stop).unwrap();
+            let response = provider.recognize(&cfg.stt, &[1; 1600], 0, &stop).unwrap();
+            assert_eq!(response.text, "hello from a different provider");
+            assert!(response.words.is_empty());
+        },
+    );
+    assert!(requests[0].starts_with(b"GET /v1/models "));
+    assert!(requests[1].starts_with(b"POST /v1/audio/transcriptions "));
+    for request in &requests {
+        assert!(
+            String::from_utf8_lossy(request)
+                .to_lowercase()
+                .contains("bearer synthetic-vendor")
+        );
+    }
+    let upload = String::from_utf8_lossy(&requests[1]);
+    assert!(upload.contains("vendor/speech"));
+    assert!(!upload.contains("verbose_json") && !upload.contains("timestamp_granularities"));
+}
+
+#[test]
 fn provider_validation_uses_temporary_keys_and_never_persists_a_rejected_key() {
     use caelum_native::online::TrialKeys;
     use zeroize::Zeroizing;

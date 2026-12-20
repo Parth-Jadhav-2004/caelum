@@ -181,7 +181,6 @@ impl Workspace {
                     } else {
                         Toggled::False
                     })
-                    .when(selected, |d| d.border_2().border_color(p.accent))
                     .when(date > today, |d| {
                         d.a11y_synthetic_children(|tree| tree.parent_node().set_disabled())
                     })
@@ -189,7 +188,9 @@ impl Workspace {
                     .when(date > today && n > 0, |d| d.opacity(0.5))
                     .when(date <= today, |d| {
                         d.cursor_pointer()
-                            .hover(move |s| s.border_2().border_color(p.accent))
+                            .when(!selected, |d| {
+                                d.hover(move |s| s.border_2().border_color(p.accent))
+                            })
                             .keyboard_focus(p.keyboard_cues, move |s| {
                                 s.border_2().border_color(p.ring).shadow(vec![
                                     BoxShadow::new(px(0.), px(0.), p.ring.opacity(0.5))

@@ -114,14 +114,14 @@ impl Palette {
             quiet: if contrast {
                 pick(0xcecece, 0x333333)
             } else {
-                pick(0x96969f, 0x606068)
+                pick(0xbabac4, 0x494952)
             },
             wash: pick(0x1f1f23, 0xeaeae8),
             reverse: pick(0x121214, 0xfbfbfa),
             danger: pick(0xf2555a, 0xb52d38),
             primary: pick(0xe8e8ea, 0x27272b),
             input: pick(0x64646e, 0x86868e),
-            ring: pick(0x96969f, 0x73737c),
+            ring: pick(0x98caff, 0x175cc2),
         }
     }
 }
@@ -315,7 +315,7 @@ pub(super) fn title(value: impl Into<SharedString>, p: Palette) -> Stateful<Div>
         .aria_label(value)
 }
 pub(super) fn note(value: impl Into<SharedString>, p: Palette) -> Div {
-    text(value, 12., p.quiet)
+    text(value, 14., p.quiet)
 }
 pub(super) fn number(n: i64) -> String {
     let s = n.to_string();
