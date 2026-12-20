@@ -67,6 +67,14 @@
     "file": "pathfinder_simd.txt",
     "source": "https://raw.githubusercontent.com/servo/pathfinder/c1baff34ca00e0fa77d9f5ca015dbbdc0b5268c0/LICENSE-MIT"
   },
+  "perf-event-open-sys2-5.0.6": {
+    "file": "perf-event.txt",
+    "source": "https://raw.githubusercontent.com/Phantomical/perf-event/6e5e01cfec051b6ed683376bbd27be2198c4fca0/LICENSE-MIT"
+  },
+  "perf-event2-0.7.4": {
+    "file": "perf-event.txt",
+    "source": "https://raw.githubusercontent.com/Phantomical/perf-event/aa2a46d2929f6b063dfb6be71881977dd79dc83f/LICENSE-MIT"
+  },
   "profiling-1.0.18": {
     "file": "profiling.txt",
     "source": "https://raw.githubusercontent.com/aclysma/profiling/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-MIT"
