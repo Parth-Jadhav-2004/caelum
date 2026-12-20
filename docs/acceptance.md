@@ -68,6 +68,7 @@ the candidate run/SHA and manual results before attesting qualification in the
 promotion workflow. Published tags/assets cannot be replaced by that workflow.
 
 - [ ] In a disposable desktop session, seed the clipboard with a synthetic marker. Monitor ownership and change events through dictation, focus loss, retry and failed delivery. Verify no writes, even temporary ones. Check automatic list formatting in a multiline editor.
+- [ ] In a disposable Windows VM, dictate a synthetic 30-word sentence into an empty Chromium text area and a private T3 Code composer. Check for a single visible update, then type at the caret and confirm the draft survives a redraw. Repeat with existing text and a selection. Verify surrounding text survives, focus changes prevent misdelivery and a delayed acknowledgement never duplicates the sentence.
 
 ### Portable first insertion — record once per real session
 
