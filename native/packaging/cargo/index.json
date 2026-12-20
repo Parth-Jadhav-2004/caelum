@@ -19,6 +19,10 @@
     "file": "accesskit.txt",
     "source": "https://raw.githubusercontent.com/AccessKit/accesskit/c88605b96d04431f9c3c792464a0f2f253480e94/LICENSE-MIT"
   },
+  "anes-0.1.6": {
+    "file": "anes.txt",
+    "source": "https://raw.githubusercontent.com/zrzka/anes-rs/378ac7461ecac29fde9e10df7b08359d1315a9ad/LICENSE-MIT"
+  },
   "ct2rs-sys-0.12.0": {
     "file": "ct2rs-sys.txt",
     "source": "https://raw.githubusercontent.com/jkawamoto/ctranslate2-rs/c4de00fca3007099b44031538b95dc109bb811d3/LICENSE"
