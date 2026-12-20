@@ -19,6 +19,14 @@ Both channels use the same candidate package bytes. Development builds are Actio
 
 ## Publish a selected RC
 
+Before publishing each RC, complete this checklist on the development machine.
+
+- [ ] Measure and record the combined size of local build outputs in the release notes or handoff. Count `native/target` (including `target/engine`), separate build folders in other Caelum worktrees and temporary checkouts, and packages in `dist/native` or download folders. Count each folder once.
+- [ ] If the total exceeds 25 GB, review the largest folders and remove obsolete test builds and duplicate packages. Keep the current RC installer if needed, along with active build outputs, toolchains, and all app profiles, speech models, and backups. Measure again after cleanup. Treat 25 GB as a review threshold.
+- [ ] Check for temporary worktrees whose commits are merged into `dev`. Remove them only after checking for tracked changes, untracked files, and ignored assets worth keeping.
+
+Reuse the normal Cargo target directory for routine desktop builds and the documented `target/engine` directory for the packager. Delete one-off target directories after their tests are complete.
+
 Dispatch from the branch whose current tree matches the candidate. For example, after reviewing run `$RUN` and selecting RC number `$RC`:
 
 ```sh
