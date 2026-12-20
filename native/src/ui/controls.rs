@@ -123,7 +123,7 @@ impl Workspace {
             .when(!detail.is_empty(), |d| {
                 d.child(vstack().max_w(px(448.)).child(SettingText {
                     value: detail.into(),
-                    size: 12.,
+                    size: 14.,
                     weight: FontWeight::NORMAL,
                     color: p.quiet,
                 }))

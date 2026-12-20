@@ -7,6 +7,7 @@ use super::*;
 struct Editable {
     state: Entity<InputState>,
     label: &'static str,
+    id: &'static str,
     disabled: bool,
     palette: Palette,
 }
@@ -14,8 +15,8 @@ impl RenderOnce for Editable {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = self.palette;
         let state = self.state.read(cx);
-        let invert = window.is_window_active()
-            && state.focus_handle(cx).is_focused(window)
+        let focused = window.is_window_active() && state.focus_handle(cx).is_focused(window);
+        let invert = focused
             && !state.selected_range().is_empty()
             && state.selected_range() == (0..state.text().len());
         let field = RenderOnce::render(
@@ -24,7 +25,7 @@ impl RenderOnce for Editable {
                 .appearance(false)
                 .focus_bordered(false)
                 .px_0()
-                .text_size(px(14.))
+                .text_size(px(15.))
                 .text_color(if invert { p.reverse } else { p.ink })
                 .h(px(34.))
                 .disabled(self.disabled),
@@ -45,7 +46,47 @@ impl RenderOnce for Editable {
                 });
             });
         }
-        field
+        let id = self.id;
+        hstack()
+            .w_full()
+            .min_w_0()
+            .h(px(36.))
+            .gap(px(8.))
+            .px(px(12.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(p.input)
+            .when(p.dark && id != "command", |d| d.bg(p.field_fill()))
+            .when(id == "command", |d| d.border_0().rounded_none())
+            .when(matches!(id, "query" | "command"), |d| {
+                d.child(glyph(Icon::Search, 16., p.quiet))
+            })
+            .when(focused && p.keyboard_cues, |d| {
+                // GPUI paints the shadow behind the entire field, including its center.
+                d.bg(if p.dark { p.field_fill() } else { p.bg })
+                    .shadow(vec![
+                        BoxShadow::new(px(0.), px(0.), p.ring).spread_radius(px(3.)),
+                    ])
+            })
+            .child(div().flex_1().min_w_0().child(field))
+    }
+}
+
+// Keep existing credential aliases on upgrades. New custom endpoints have
+// independent, deterministic slots, including different paths on one host.
+fn provider_key(url: &str, saved_url: &str, saved_name: &str) -> String {
+    let url = url.trim().trim_end_matches('/');
+    if !saved_name.is_empty() && url == saved_url.trim_end_matches('/') {
+        return saved_name.to_owned();
+    }
+    match url {
+        online::GROQ => "GROQ_API_KEY".into(),
+        online::OPENROUTER => "OPENROUTER_API_KEY".into(),
+        online::OPENAI => "OPENAI_API_KEY".into(),
+        _ => format!(
+            "CAELUM_{}",
+            models::sha256_bytes(url.as_bytes()).to_ascii_uppercase()
+        ),
     }
 }
 
@@ -65,14 +106,12 @@ fn values(cfg: &Config) -> Vec<(&'static str, &'static str, String)> {
         ),
         ("stt-url", "Speech API base URL", s.base_url.clone()),
         ("stt-model", "Speech model", s.model.clone()),
-        ("stt-name", "Speech key name", s.key_env.clone()),
         ("cleanup-url", "Refinement API base URL", c.base_url.clone()),
         (
             "cleanup-model",
             "Leave blank to turn refinement off",
             c.model.clone(),
         ),
-        ("cleanup-name", "Refinement key name", c.key_env.clone()),
         ("threads", "0 for automatic", s.local_threads.to_string()),
         ("idle", "0 to keep loaded", s.local_idle_seconds.to_string()),
         (
@@ -243,27 +282,18 @@ impl Workspace {
     pub(super) fn input(&self, id: &'static str, label: &'static str) -> Div {
         let p = self.p;
         let field = Editable {
+            id,
             state: self.fields[id].clone(),
             label,
             disabled: self.busy.is_some() && id != "query",
             palette: p,
         };
-        hstack()
+        div()
             .w_full()
             .min_w_0()
             .h(px(36.))
-            .gap(px(8.))
-            .px(px(12.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(p.input)
-            .when(p.dark && id != "command", |d| d.bg(p.field_fill()))
-            .when(id == "command", |d| d.border_0().rounded_none())
-            .when(matches!(id, "query" | "command"), |d| {
-                d.child(glyph(Icon::Search, 16., p.quiet))
-            })
             .focus_target()
-            .child(div().flex_1().min_w_0().child(field))
+            .child(field)
     }
     pub(super) fn restore(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.draft = self.cfg.clone();
@@ -280,6 +310,22 @@ impl Workspace {
         self.end_test();
         self.apply_theme(w, cx);
     }
+    pub(super) fn provider_keys(&self, cx: &App) -> (String, String) {
+        let url = self.value("stt-url", cx);
+        let cleanup = self.value("cleanup-url", cx);
+        let speech = provider_key(&url, &self.cfg.stt.base_url, &self.cfg.stt.key_env);
+        let refinement = if cleanup.trim().is_empty() {
+            speech.clone()
+        } else {
+            provider_key(
+                &cleanup,
+                &self.cfg.cleanup.base_url,
+                &self.cfg.cleanup.key_env,
+            )
+        };
+        (speech, refinement)
+    }
+
     pub(super) fn draft_values(&self, cx: &App) -> Result<Config> {
         let mut next = self.draft.clone();
         let get = |id| self.value(id, cx).trim().to_owned();
@@ -311,11 +357,13 @@ impl Workspace {
         s.language = get("language");
         s.base_url = get("stt-url");
         s.model = get("stt-model");
-        s.key_env = get("stt-name");
         let c = &mut next.cleanup;
         c.base_url = get("cleanup-url");
         c.model = get("cleanup-model");
-        c.key_env = get("cleanup-name");
+        (s.key_env, c.key_env) = self.provider_keys(cx);
+        if c.base_url.is_empty() {
+            c.base_url.clone_from(&s.base_url);
+        }
         if online::consent_scope(c) != c.contributor_consent {
             c.contributor_consent.clear();
         }
@@ -338,12 +386,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         self.can_edit()?;
+        let (speech, refinement) = self.provider_keys(cx);
         let (name, secret) = if cleanup {
-            ("cleanup-name", "cleanup-secret")
+            (refinement, "cleanup-secret")
         } else {
-            ("stt-name", "stt-secret")
+            (speech, "stt-secret")
         };
-        let name = self.value(name, cx).trim().to_owned();
         let p = self.profile.clone();
         let removed = name.clone();
         self.busy = Some("Updating the provider key…");
@@ -371,5 +419,28 @@ impl Workspace {
             },
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{credentials, online, provider_key};
+
+    #[test]
+    fn endpoint_keys_are_stable_and_keep_legacy_credentials() {
+        let key = |url| provider_key(url, online::GROQ, "GROQ_API_KEY");
+        let custom = key("https://example.org/a/v1");
+        assert!(credentials::valid_name(&custom));
+        assert_eq!(custom, key("https://example.org/a/v1/"));
+        assert_ne!(custom, key("https://example.org/b/v1"));
+        assert_eq!(key(online::OPENROUTER), "OPENROUTER_API_KEY");
+        assert_eq!(
+            provider_key(
+                "https://example.org/v1/",
+                "https://example.org/v1",
+                "LEGACY_KEY"
+            ),
+            "LEGACY_KEY"
+        );
     }
 }

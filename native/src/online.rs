@@ -22,6 +22,18 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub const GROQ: &str = "https://api.groq.com/openai/v1";
+pub const OPENROUTER: &str = "https://openrouter.ai/api/v1";
+pub const OPENAI: &str = "https://api.openai.com/v1";
+
+fn catalog_path(base: &str, speech: bool) -> &'static str {
+    if speech && base.trim_end_matches('/') == OPENROUTER {
+        "audio/transcriptions/models"
+    } else {
+        "models"
+    }
+}
+
 const MIB: u64 = 1_048_576;
 type Result<T> = std::result::Result<T, Failure>;
 
@@ -415,21 +427,39 @@ impl Online {
         Ok((body, status, retry))
     }
     pub fn models(&self, base: &str, key: &str) -> Result<Vec<String>> {
+        self.catalog(base, key, false)
+    }
+
+    pub fn speech_models(&self, speech: &Speech) -> Result<Vec<String>> {
+        self.catalog(&speech.base_url, &speech.key_env, true)
+    }
+
+    fn catalog(&self, base: &str, key: &str, speech: bool) -> Result<Vec<String>> {
         validate_url(base).map_err(|_| Failure::Model)?;
-        let req = self
-            .client
-            .get(format!("{}/models", base.trim_end_matches('/')));
-        let (body, status, _) = self.send(
-            req,
-            key,
-            Instant::now() + Duration::from_secs(10),
-            MIB,
-            &AtomicBool::new(false),
-            0,
-        )?;
-        if !(200..300).contains(&status) {
-            return Err(Failure::response(status, &body));
+        let base = base.trim_end_matches('/');
+        let get = |path: &str, limit| {
+            let req = self.client.get(format!("{base}/{path}"));
+            let (body, status, _) = self.send(
+                req,
+                key,
+                Instant::now() + Duration::from_secs(10),
+                limit,
+                &AtomicBool::new(false),
+                0,
+            )?;
+            if !(200..300).contains(&status) {
+                return Err(Failure::response(status, &body));
+            }
+            Ok(body)
+        };
+        // OpenRouter publishes its catalogs even to unauthenticated clients.
+        if base == OPENROUTER && !get("key", 65536)?["data"].is_object() {
+            return Err(Failure::InvalidKey);
         }
+        let body = get(
+            catalog_path(base, speech),
+            if base == OPENROUTER { 4 * MIB } else { MIB },
+        )?;
         let mut names = Vec::new();
         for row in array(Some(&body["data"]), 10_000)? {
             names.push(string(&row["id"], 512)?.to_owned());
@@ -462,15 +492,13 @@ impl Online {
         };
         let s = &cfg.stt;
         let c = &cfg.cleanup;
-        let speech = trial.models(&s.base_url, &s.key_env)?;
+        let speech = trial.speech_models(s)?;
         check(stop)?;
-        if s.engine != "local" {
-            if s.model.is_empty() || !speech.contains(&s.model) {
-                return Err(Failure::Model);
-            }
-            if !c.model.is_empty() && !trial.models(&c.base_url, &c.key_env)?.contains(&c.model) {
-                return Err(Failure::Model);
-            }
+        if s.model.is_empty() || !speech.contains(&s.model) {
+            return Err(Failure::Model);
+        }
+        if !c.model.is_empty() && !trial.models(&c.base_url, &c.key_env)?.contains(&c.model) {
+            return Err(Failure::Model);
         }
         check(stop)?;
         if let Some(keys) = trial.trial.as_ref() {
@@ -483,7 +511,7 @@ impl Online {
     pub fn verify(&self, cfg: &Config) -> Result<()> {
         let s = &cfg.stt;
         let c = &cfg.cleanup;
-        if s.model.is_empty() || !self.models(&s.base_url, &s.key_env)?.contains(&s.model) {
+        if s.model.is_empty() || !self.speech_models(s)?.contains(&s.model) {
             return Err(Failure::Model);
         }
         if !c.model.is_empty() && !self.models(&c.base_url, &c.key_env)?.contains(&c.model) {
@@ -507,11 +535,15 @@ impl Online {
         let deadline = Instant::now() + Duration::from_secs_f64(cfg.timeout_seconds);
         for attempt in 0..3 {
             check(stop)?;
-            let mut form = Form::new()
-                .text("model", cfg.model.clone())
-                .text("response_format", "verbose_json")
-                .text("timestamp_granularities[]", "word")
-                .text("timestamp_granularities[]", "segment");
+            let mut form = Form::new().text("model", cfg.model.clone());
+            // Other OpenAI-compatible services may only support plain JSON.
+            let base = cfg.base_url.trim_end_matches('/');
+            if base == GROQ || (base == OPENAI && cfg.model == "whisper-1") {
+                form = form
+                    .text("response_format", "verbose_json")
+                    .text("timestamp_granularities[]", "word")
+                    .text("timestamp_granularities[]", "segment");
+            }
             for (k, v) in [("language", &cfg.language), ("prompt", &cfg.vocabulary)] {
                 if !v.is_empty() {
                     form = form.text(k, v.clone());
@@ -732,6 +764,17 @@ mod tests {
         )
         .unwrap();
         assert!(t.text.is_empty());
+    }
+    #[test]
+    fn speech_catalog_is_distinct_from_openrouter_chat() {
+        assert_eq!(
+            catalog_path("https://openrouter.ai/api/v1/", true),
+            "audio/transcriptions/models"
+        );
+        assert_eq!(catalog_path(OPENROUTER, false), "models");
+        for base in [GROQ, OPENAI, "https://custom.example/v1"] {
+            assert_eq!(catalog_path(base, true), "models");
+        }
     }
     #[test]
     fn provider_failures_distinguish_quota_from_rate_limits() {

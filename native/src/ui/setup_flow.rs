@@ -270,17 +270,11 @@ impl Workspace {
             }
             CloseSheet => {
                 if self.wizard.sheet && self.dirty {
-                    let cfg = self.draft_values(cx)?;
-                    if cfg.stt.key_env != self.cfg.stt.key_env
-                        || cfg.stt.base_url != self.cfg.stt.base_url
-                    {
-                        self.hide_keys(w, cx);
-                        self.wizard.cleanup = false;
-                    }
+                    // Keep provider edits in the draft until the key check succeeds.
+                    self.hide_keys(w, cx);
+                    self.wizard.cleanup = false;
                     self.provider_checked = false;
                     self.wizard.training = false;
-                    self.save_setup_changes(w, cx)?;
-                    self.key_info();
                 }
                 self.shell.menu = None;
                 self.wizard.sheet = false;
@@ -297,7 +291,12 @@ impl Workspace {
                 let masked = !self.wizard.revealed;
                 self.fields[key].update(cx, |s, cx| s.set_masked(masked, w, cx));
             }
-            Console => cx.open_url("https://console.groq.com/keys"),
+            Console => match settings::provider_id(&self.value("stt-url", cx)) {
+                "groq" => cx.open_url("https://console.groq.com/keys"),
+                "openrouter" => cx.open_url("https://openrouter.ai/settings/keys"),
+                "openai" => cx.open_url("https://platform.openai.com/api-keys"),
+                _ => (),
+            },
             Training => self.wizard.training = !self.wizard.training,
             Back if self.shell.manage_keys => self.close_keys(w, cx),
             Back => {

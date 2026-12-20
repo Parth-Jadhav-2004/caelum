@@ -20,6 +20,7 @@ const INSTALL: &str = if cfg!(windows) {
 pub(super) enum Check {
     Startup,
     Settings,
+    Channel,
     PendingOnly,
 }
 
@@ -28,6 +29,7 @@ impl Check {
         let online = check_updates || auto_install;
         match self {
             Self::Startup => (online, auto_install),
+            Self::Channel => (true, false),
             Self::Settings => (online, false),
             Self::PendingOnly => (false, false),
         }
@@ -45,6 +47,9 @@ impl Workspace {
         let p = self.p;
         let supported = updates::supported() && !self.profile.isolated;
         let detail = match (&self.update, self.pending) {
+            (Some(update), _) if update.rollback => {
+                format!("Switch to Stable {} (older version)", update.version)
+            }
             (Some(update), true) => format!("Caelum {} is queued.", update.version),
             (None, true) => "Discard the unverified download to check again.".into(),
             (Some(update), false) => format!("Version {} available", update.version),
@@ -141,6 +146,7 @@ impl Workspace {
         if !updates::supported() || self.profile.isolated {
             return;
         }
+        let switching = matches!(check, Check::Channel);
         let (online, install_on_startup) = check.policy(
             self.cfg.desktop.check_updates,
             self.cfg.desktop.auto_install,
@@ -167,8 +173,15 @@ impl Workspace {
                             && v.busy.is_none()
                             && !v.dirty
                             && let Some(update) = &v.update
+                            && !update.rollback
                         {
                             v.dispatch(Cmd::Update(Action::Install(update.version.clone())), w, cx);
+                        }
+                    }
+                    Err(error) if switching => {
+                        v.unverified_package();
+                        if !v.pending {
+                            v.error(error.to_string());
                         }
                     }
                     Err(_) => v.unverified_package(),
@@ -190,12 +203,8 @@ impl Workspace {
         );
         ensure!(!self.dirty, "Save your channel selection before checking.");
         if matches!(action, Action::Prompt) {
-            let version = self
-                .update
-                .as_ref()
-                .context("Check for updates first.")?
-                .version
-                .clone();
+            let update = self.update.as_ref().context("Check for updates first.")?;
+            let version = update.version.clone();
             let (title, body) = if cfg!(windows) {
                 (
                     format!("Open the Caelum {version} installer?"),
@@ -206,6 +215,11 @@ impl Workspace {
                     format!("Install Caelum {version}?"),
                     "Caelum verifies the package against the signed release manifest. Administrator authorization is required. Finish dictation first. Settings and history are preserved.",
                 )
+            };
+            let title = if update.rollback {
+                format!("Switch to older Stable version {version}?")
+            } else {
+                title
             };
             self.ask(title, body, Cmd::Update(Action::Install(version)), w, cx);
             return Ok(());
@@ -321,6 +335,9 @@ mod tests {
     #[test]
     fn only_startup_can_auto_install() {
         for check_updates in [false, true] {
+            for auto in [false, true] {
+                assert_eq!(Check::Channel.policy(check_updates, auto), (true, false));
+            }
             assert_eq!(Check::Startup.policy(check_updates, true), (true, true));
             assert_eq!(Check::Settings.policy(check_updates, true), (true, false));
             assert_eq!(

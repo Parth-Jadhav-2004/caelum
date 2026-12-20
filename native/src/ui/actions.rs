@@ -117,7 +117,7 @@ impl Workspace {
             && !self.profile.isolated
             && updates::supported()
         {
-            self.check_pending(release::Check::Settings, w, cx);
+            self.check_pending(release::Check::Channel, w, cx);
         }
         if keys_changed {
             self.key_info();
@@ -181,6 +181,7 @@ impl Workspace {
         Ok(())
     }
     pub(super) fn go(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
+        self.update_settings_backdrop(page, w, cx);
         self.end_edit();
         self.shell.menu = None;
         if self.shell.manage_keys {
@@ -265,14 +266,35 @@ impl Workspace {
             "fallback" => cfg.stt.fallback = value.into(),
             "strategy" => cfg.app.strategy = value.into(),
             "device" => cfg.stt.local_device = value.into(),
-            "provider" if value == "groq" => {
-                self.put("stt-url", "https://api.groq.com/openai/v1", w, cx);
-                self.put("stt-model", "whisper-large-v3-turbo", w, cx);
-                self.put("stt-name", "GROQ_API_KEY", w, cx);
-            }
             "provider" => {
-                self.fields["stt-url"].update(cx, |s, cx| s.focus(w, cx));
-                scroll::reveal_focus(w, cx);
+                if self.progress.complete && !self.shell.manage_keys {
+                    self.execute(Cmd::ManageKeys, w, cx)?;
+                }
+                if settings::provider_id(&self.value("stt-url", cx)) == value {
+                    return Ok(());
+                }
+                let (url, model) = match value {
+                    "groq" => (online::GROQ, "whisper-large-v3-turbo"),
+                    "openrouter" => (online::OPENROUTER, "openai/whisper-large-v3-turbo"),
+                    "openai" => (online::OPENAI, "whisper-1"),
+                    "custom" => ("", ""),
+                    _ => bail!("Unknown provider."),
+                };
+                self.hide_keys(w, cx);
+                self.wizard.cleanup = false;
+                self.wizard.training = false;
+                self.provider_checked = false;
+                for (field, text) in [
+                    ("stt-url", url),
+                    ("stt-model", model),
+                    ("cleanup-url", url),
+                    ("cleanup-model", ""),
+                ] {
+                    self.put(field, text, w, cx);
+                }
+                self.dirty = true;
+                self.notice = None;
+                self.reset_scroll();
                 return Ok(());
             }
             "appearance" => cfg.desktop.theme = value.into(),

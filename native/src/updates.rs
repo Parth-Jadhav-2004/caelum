@@ -73,6 +73,7 @@ pub struct Asset {
 pub struct Update {
     pub version: String,
     pub asset: Asset,
+    pub rollback: bool,
     raw: Vec<u8>,
     signature: Vec<u8>,
 }
@@ -267,6 +268,10 @@ fn is_upgrade(old: &Version, new: &Version, build: Option<&str>, offered: &str) 
         && (old.major, old.minor, old.patch) == (new.major, new.minor, new.patch);
     new > old && !same_build
 }
+fn stable_return(channel: &str, old: &Version, new: &Version) -> bool {
+    channel == "stable" && !old.pre.is_empty() && new.pre.is_empty() && new < old
+}
+
 fn resolve(
     raw: Vec<u8>,
     signature: Vec<u8>,
@@ -288,7 +293,8 @@ fn resolve(
     );
     let old = current()?;
     let new = version(&manifest.version)?;
-    if !is_upgrade(&old, &new, BUILD, &manifest.build) {
+    let rollback = stable_return(channel, &old, &new);
+    if !rollback && !is_upgrade(&old, &new, BUILD, &manifest.build) {
         return Ok(None);
     }
     let Some(asset) = manifest.assets.remove(target) else {
@@ -297,6 +303,7 @@ fn resolve(
     validate(&asset, target)?;
     Ok(Some(Update {
         version: manifest.version,
+        rollback,
         asset,
         raw,
         signature,
@@ -488,7 +495,28 @@ pub fn pending(profile: &Profile, channel: &str) -> Result<Option<Update>> {
     if !path.try_exists()? {
         return Ok(None);
     }
-    let update = load(&path, channel, None)?;
+    // Inspect the queue under its original channel before applying the saved
+    // preference. A queued RC would otherwise fail Stable verification and
+    // prevent discovery. Older downloads have no channel marker.
+    let marker = path.join("channel");
+    ensure!(path.symlink_metadata()?.is_dir(), "Invalid pending update.");
+    let queued_channel = if marker.try_exists()? {
+        String::from_utf8(metadata(&marker, 16)?)?
+    } else {
+        let manifest: Manifest =
+            serde_json::from_slice(&metadata(&path.join("update.json"), 65536)?)?;
+        if version(&manifest.version)?.pre.is_empty() {
+            "stable"
+        } else {
+            "nightly"
+        }
+        .to_owned()
+    };
+    let update = load(&path, &queued_channel, None)?;
+    if queued_channel != channel {
+        discard(profile)?;
+        return Ok(None);
+    }
     if let Some(update) = &update {
         package(&path.join(&update.asset.name), &update.asset)?;
     } else {
@@ -541,6 +569,7 @@ pub fn stage(profile: &Profile, channel: &str, update: &Update) -> Result<Update
     file.sync_all()?;
     drop(file);
     package(&dest, asset)?;
+    fs::write(staged.path().join("channel"), channel)?;
     fs::write(staged.path().join("update.json"), &update.raw)?;
     fs::write(staged.path().join("update.json.sig"), &update.signature)?;
     fs::rename(staged.path(), path)?;
@@ -615,12 +644,24 @@ pub fn install_verified(path: &Path, channel: &str, version: &str) -> Result<()>
             if reinstall {
                 c.arg("--reinstall");
             }
+            if update.rollback {
+                c.arg("--allow-downgrades");
+            }
             c.arg("-y");
             c
         }
         ".rpm" => {
             let mut c = Command::new("/usr/bin/dnf");
-            c.args([if reinstall { "reinstall" } else { "install" }, "-y"]);
+            c.args([
+                if reinstall {
+                    "reinstall"
+                } else if update.rollback {
+                    "downgrade"
+                } else {
+                    "install"
+                },
+                "-y",
+            ]);
             c
         }
         ".pkg.tar.zst" => {
@@ -673,6 +714,26 @@ mod tests {
         let rc = option_env!("CAELUM_RC_NUMBER").filter(|s| !s.is_empty());
         assert_eq!(installed.pre.as_str().strip_prefix("rc."), rc);
         assert_eq!(installed.to_string(), embedded_version());
+    }
+
+    #[test]
+    fn nightly_can_return_to_stable_and_then_advance_again() {
+        let rc = version("0.6.0-rc.2").unwrap();
+        let stable = version("0.5.9").unwrap();
+        assert!(stable_return("stable", &rc, &stable));
+        assert!(!stable_return("nightly", &rc, &stable));
+        assert!(!stable_return(
+            "stable",
+            &stable,
+            &version("0.5.8").unwrap()
+        ));
+        assert!(!stable_return(
+            "stable",
+            &rc,
+            &version("0.6.0-rc.1").unwrap()
+        ));
+        assert!(is_upgrade(&stable, &rc, Some("1.1"), "2.1"));
+        assert!(!is_upgrade(&stable, &version("0.5.8").unwrap(), None, ""));
     }
 
     #[test]
