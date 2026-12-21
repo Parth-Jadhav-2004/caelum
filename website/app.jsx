@@ -7,7 +7,7 @@ import {
   Plus,
   ChevronDown,
 } from "lucide-react";
-import Installer, { stableVersion, nativeDesktop } from "./Download";
+import Installer, { nativeDesktop } from "./Download";
 import Scene from "./Scene";
 import Demo from "./Demo";
 
@@ -224,14 +224,12 @@ export default function App() {
               <br />
               Free, open source, and yours to run offline.
             </p>
-            <div className="actions">
-              <Installer>Download Caelum{stableVersion && " " + stableVersion}</Installer>
+            <Installer>
               <Primitive.a className="btn secondary" href="#demo">
                 <CirclePlay size={20} />
                 Watch demo
               </Primitive.a>
-            </div>
-            <small>For Windows and Linux</small>
+            </Installer>
           </div>
           <Primitive.a
             className="down"

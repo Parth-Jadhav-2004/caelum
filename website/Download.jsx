@@ -1,9 +1,7 @@
 import { newTab } from "./navigation";
 import { Primitive } from "@radix-ui/react-primitive";
 import React, { useEffect, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
-import * as Select from "@radix-ui/react-select";
-import { Download, ChevronDown, X, Copy, Check } from "lucide-react";
+import { Download, Copy } from "lucide-react";
 import { desktopGuide, validateRelease } from "./release";
 import { packageChoices, unsupportedPlatform } from "./downloads";
 import manifest from "./release.json";
@@ -42,99 +40,95 @@ function CopyLine({ label, value }) {
   );
 }
 
-function Packages() {
-  const data = navigator.userAgentData;
-  const [hints, setHints] = useState(data?.getHighEntropyValues ? null : undefined);
+function usePlatform() {
+  const [platform, setPlatform] = useState(null);
   useEffect(() => {
-    if (!data?.getHighEntropyValues) return;
-    data.getHighEntropyValues(["architecture", "bitness"]).then(setHints, () => setHints(null));
-  }, [data]);
-  const platform = [navigator.platform, navigator.userAgent, hints];
-  const unsupported = unsupportedPlatform(...platform);
-  const [selected, set] = useState();
-  const item = selected ?? packageChoices(release.packages, ...platform)[0];
-  return (
-    <>
-      <Dialog.Description>
-        {unsupported ? "No build for " + unsupported + ". " : ""}
-        Caelum {release.version} supports x86-64 Windows and Linux. Match your
-        distribution and version. {guideInfo.appImage}{" "}
-        <a href={item?.manager === "exe" ? "/docs/windows/" : item ? "/docs/linux/" : "/docs/"}>Installation guide</a>
-      </Dialog.Description>
-      <Select.Root
-        value={item?.id || ""}
-        onValueChange={(id) => set(release.packages.find((p) => p.id === id))}
-      >
-        <Select.Trigger className="select" aria-label="Package">
-          <Select.Value placeholder="Choose a package" />
-          <ChevronDown size={18} />
-        </Select.Trigger>
-        <Select.Portal>
-          <Select.Content className="options" position="popper" sideOffset={4}>
-            <Select.Viewport>
-              {release.packages.map((p) => (
-                <Select.Item key={p.id} value={p.id}>
-                  <Select.ItemText>{p.name}</Select.ItemText>
-                  <Select.ItemIndicator>
-                    <Check size={16} />
-                  </Select.ItemIndicator>
-                </Select.Item>
-              ))}
-            </Select.Viewport>
-          </Select.Content>
-        </Select.Portal>
-      </Select.Root>
-      {item && (
-        <div key={item.id}>
-          <p>
-            {item.file} · {(item.size / 1048576).toFixed(1)} MiB
-          </p>
-          <CopyLine value={item.sha256} label="Signed SHA-256" />
-          {item.manager === "exe" && (
-            <p>
-              The Windows installer is unsigned, so SmartScreen may warn you.
-              Check the file’s SHA-256 against{" "}
-              <a href={release.checksumsUrl} {...newTab}>SHA256SUMS</a> before
-              opening it. Only if the hash matches and you trust the source,
-              choose <strong>More info</strong> then <strong>Run anyway</strong>.
-            </p>
-          )}
-          {item.command && (
-            <CopyLine value={item.command} label="Install command" />
-          )}
-          <Primitive.a className="btn primary" href={item.url} {...newTab}>
-            <Download size={18} />
-            Download {item.name}
-          </Primitive.a>
-        </div>
-      )}
-    </>
-  );
+    let active = true;
+    async function detect() {
+      let hints;
+      if (navigator.userAgentData?.getHighEntropyValues) {
+        try {
+          hints = await navigator.userAgentData.getHighEntropyValues(["architecture", "bitness"]);
+        } catch {
+          hints = null;
+        }
+      }
+      if (active) setPlatform([navigator.platform, navigator.userAgent, hints]);
+    }
+    detect();
+    return () => { active = false; };
+  }, []);
+  return platform;
 }
 
 export default function Installer({ children }) {
+  const platform = usePlatform();
+  const [expanded, setExpanded] = useState(false);
+  const [selection, setSelection] = useState(null);
+  const matches = platform && release ? packageChoices(release.packages, ...platform) : [];
+  const detected = matches.length === 1 ? matches[0] : null;
+  const item = selection === null ? detected : release?.packages.find(p => p.id === selection);
+  const unsupported = platform && unsupportedPlatform(...platform);
+  const toggle = (
+    <button
+      className={item ? "package-toggle" : "btn primary"}
+      aria-controls="packages"
+      aria-expanded={expanded}
+      onClick={() => {
+        if (!item) setSelection("");
+        setExpanded(!expanded);
+      }}
+    >
+      {!item && <Download size={19} />}
+      {item ? "All packages and checksums" : "Choose a download"}
+    </button>
+  );
   return (
-    <Dialog.Root>
-      <Dialog.Trigger className="btn primary">
-        <Download size={19} />
+    <>
+      <div className="actions">
+        {!release ? (
+          <span role="status">Verified downloads are unavailable.</span>
+        ) : item ? (
+          <a className="btn primary" href={item.url} download={item.file}>
+            <Download size={19} />
+            Download Caelum {stableVersion}
+          </a>
+        ) : toggle}
         {children}
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content className="modal">
-          <Dialog.Close aria-label="Close">
-            <X />
-          </Dialog.Close>
-          <Dialog.Title>Download Caelum</Dialog.Title>
-          {release ? (
-            <Packages />
+      </div>
+      {release && (
+        <div className="downloads">
+          {item ? (
+            <div>{item.name} ? {(item.size / 1048576).toFixed(1)} MiB ? {toggle}</div>
           ) : (
-            <Dialog.Description>
-              Verified downloads are unavailable.
-            </Dialog.Description>
+            <div>{unsupported ? "No build for " + unsupported + ". " : ""}For x86-64 Windows and Linux</div>
           )}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          {item?.manager === "exe" && (
+            <div>Unsigned installer. SmartScreen may warn you. Verify the{" "}
+              <a href={release.checksumsUrl} {...newTab}>SHA-256</a> before opening.{" "}
+              <a href="/docs/windows/">Windows guide</a>
+            </div>
+          )}
+          <div id="packages" hidden={!expanded}>
+            <label>
+              Package for x86-64
+              <select value={item?.id || ""} onChange={e => setSelection(e.target.value)}>
+                <option value="" disabled>Choose a package</option>
+                {release.packages.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </label>
+            {item?.manager !== "exe" && guideInfo.appImage}{" "}
+            <a href={item?.manager === "exe" ? "/docs/windows/" : item ? "/docs/linux/" : "/docs/"}>Installation guide</a>
+            {item && (
+              <div key={item.id}>
+                <div>{item.file}</div>
+                <CopyLine value={item.sha256} label="Signed SHA-256" />
+                {item.command && <CopyLine value={item.command} label="Install command" />}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
