@@ -658,6 +658,25 @@ pub(crate) fn download(
     fs::write(staged.path().join("update.json.sig"), &update.signature)?;
     Ok((update, staged))
 }
+// NSIS inherits the absolute path and passes it through to the new process.
+// Keep it out of NSIS strings, which have a fixed length and quoting rules.
+#[cfg(windows)]
+const RESTART_CONFIG: &str = "CAELUM_UPDATE_CONFIG";
+
+#[cfg(windows)]
+fn set_restart_config(command: &mut Command, profile: &Profile) -> Result<()> {
+    command.env(RESTART_CONFIG, std::path::absolute(&profile.settings)?);
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn restart_config() -> Result<PathBuf> {
+    std::env::var_os(RESTART_CONFIG)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .context("Missing settings path after update. Reopen Caelum with --config.")
+}
+
 #[cfg(windows)]
 pub struct Installer {
     command: Command,
@@ -711,6 +730,7 @@ pub fn apply(profile: &Profile, channel: &str, version: &str) -> Result<Installe
         let mut destination = std::ffi::OsString::from("/D=");
         destination.push(dir);
         let mut command = Command::new(file);
+        set_restart_config(&mut command, profile)?;
         command
             .arg("/S")
             .arg(format!("/UPDATEPID={}", std::process::id()))
@@ -846,6 +866,37 @@ mod tests {
         assert_eq!(fs::read(root.path().join("installed/fixture"))?, b"third");
         assert_eq!(fs::read(root.path().join("previous/fixture"))?, b"second");
         assert_eq!(fs::read_dir(root.path())?.count(), 2);
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn restart_keeps_config_across_working_directories() -> Result<()> {
+        const CHILD: &str = "CAELUM_TEST_RESTART_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let mut profile = Profile::open(Some(std::env::current_dir()?))?;
+            profile.use_config(&restart_config()?)?;
+            assert_eq!(fs::read(profile.settings)?, b"custom settings");
+            return Ok(());
+        }
+
+        let root = tempfile::tempdir_in(".")?;
+        let mut profile = Profile::open(Some(root.path().to_owned()))?;
+        let relative =
+            Path::new(root.path().file_name().unwrap()).join("設定 folder/my config.toml");
+        profile.use_config(&relative)?;
+        fs::write(&profile.settings, b"custom settings")?;
+        let mut child = Command::new(std::env::current_exe()?);
+        set_restart_config(&mut child, &profile)?;
+        let status = child
+            .current_dir(&profile.data)
+            .env(CHILD, "1")
+            .args([
+                "--exact",
+                "updates::tests::restart_keeps_config_across_working_directories",
+            ])
+            .status()?;
+        assert!(status.success());
         Ok(())
     }
 

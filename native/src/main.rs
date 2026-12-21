@@ -52,6 +52,13 @@ fn run() -> Result<()> {
     }
     let profile = take_path(&mut args, "--profile")?;
     let config = take_path(&mut args, "--config")?;
+    #[cfg(windows)]
+    let config = if args == ["--restart-after-update"] && config.is_none() {
+        args.clear();
+        Some(caelum_native::updates::restart_config()?)
+    } else {
+        config
+    };
     let replay = take_path(&mut args, "--input-wav")?;
     anyhow::ensure!(
         replay.is_none() || profile.is_some(),

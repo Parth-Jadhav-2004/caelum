@@ -42,7 +42,9 @@ switches to older Stable versions always require confirmation.
 Caelum reserves the dictation session, verifies the signed manifest, length
 and SHA-256 again and starts the per-user installer with `/S`. Setup waits
 up to one minute for Caelum to exit and requires exclusive access to the
-session lock before replacing files. It restarts the app after success.
+session lock before replacing files. It restarts the app after success with
+the same settings file, including a relative `--config FILE` resolved from
+the original working directory.
 A fresh installation defaults to `%LOCALAPPDATA%\Programs\Caelum`. Updates
 stay in the registered user directory. For a machine-wide installation, have
 its administrator remove the old program first, keeping your profile, then

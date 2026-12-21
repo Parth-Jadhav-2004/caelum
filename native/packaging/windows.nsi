@@ -209,7 +209,7 @@ SectionEnd
 Function .onInstSuccess
   ${If} $SessionLock != ""
     System::Call 'kernel32::CloseHandle(p $SessionLock)'
-    Exec '"$INSTDIR\caelum.exe"'
+    Exec '"$INSTDIR\caelum.exe" --restart-after-update'
   ${EndIf}
 FunctionEnd
 
