@@ -59,7 +59,7 @@ gh workflow run publish.yml --ref main -f channel=production -f candidate_run_id
   -f qualification="$(cat qualification.json)"
 ```
 
-The release job downloads the candidate, reconstructs its RC manifest, verifies the Nightly signature and compares every public RC asset with the tested candidate. It then signs a stable manifest for the same package bytes with the production key. Only this job can mark the stable tag Latest. The stable updater reads signed metadata from Latest. The website workflow calls the Vercel deploy hook after publication. Vercel regenerates the verified download inventory during the build. See [website setup](../website/README.md).
+The release job downloads the candidate, reconstructs its RC manifest, verifies the Nightly signature and compares every public RC asset with the tested candidate. It then signs a stable manifest for the same package bytes with the production key. Only this job can mark the stable tag Latest. The stable updater reads signed metadata from Latest. Before publishing, verify that `website.yml` on `main` calls the approved Vercel hook. After publication, confirm the public downloads match the new signed inventory using the [stable refresh checks](../website/README.md#verify-the-stable-refresh).
 
 ## Interrupted releases and recovery
 

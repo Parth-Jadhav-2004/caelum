@@ -4,7 +4,7 @@ Start with a short sentence in an empty text editor. This helps separate microph
 
 ## The microphone meter is still
 
-In **Settings > General**, select the device that responds in your operating system's input meter. Check the mute switch and microphone permissions. Reconnect USB or Bluetooth devices before running the test again.
+In **Settings > {{microphoneTab}}**, select the device that responds in your operating system's input meter. Check the mute switch and microphone permissions. Reconnect USB or Bluetooth devices before running the test again.
 
 ## The shortcut does nothing
 
