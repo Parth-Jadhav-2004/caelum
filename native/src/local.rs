@@ -437,6 +437,7 @@ mod native {
         }
         pub(super) fn load(p: &Profile, cfg: &Speech, cuda: bool) -> Result<Self> {
             let model = models::find(&cfg.local_model).ok_or(Failure::MissingModel)?;
+            let _files = model.read_lock(p).map_err(|_| Failure::LocalSetup)?;
             if !model.installed(p, false) {
                 return Err(Failure::MissingModel);
             }

@@ -189,6 +189,7 @@ struct Transfer {
 }
 #[derive(Default)]
 struct Library {
+    refresh_id: u64,
     installed: BTreeMap<String, bool>,
     needs_check: BTreeSet<String>,
     partial: BTreeMap<String, u64>,
