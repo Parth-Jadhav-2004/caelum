@@ -17,7 +17,7 @@ Import the repository with the Next.js preset, root directory `website` and defa
 
 The [ignored build command](vercel.json) shares [PR routing](../scripts/ci_checks.py). It skips a preview only when a comparison with the last successful deployment shows exclusively known non-site changes. Missing Git history, first builds, empty diffs and production deploy hooks proceed with the build. Keep public docs, release verification inputs and shared assets in the website rules.
 
-Connect the production branch to Vercel for Git deployments. Create a deploy hook for that branch and store its URL in the GitHub Actions repository secret `VERCEL_DEPLOY_HOOK`. The [website workflow](../.github/workflows/website.yml) requests a rebuild on stable releases or manual dispatch. The publish workflow dispatches it explicitly because releases created with the GitHub token do not trigger release events.
+Before connecting a branch or creating a deploy hook, follow the [production decision and refresh checks](#publishing-the-site-independently) below.
 
 ## Documentation
 
@@ -37,9 +37,9 @@ metadata cannot be loaded and verified.
 Refresh from GitHub's latest stable release:
 
 ```sh
-python scripts/update-website-release.py
+uv run --locked --extra dev python scripts/update-website-release.py
 node --test website/release-check.mjs
-uv run pytest tests/test_website_release.py -q
+uv run --locked --extra dev pytest tests/test_website_release.py -q
 ```
 
 The generator reads published assets, verifies signed update metadata with the
@@ -66,12 +66,24 @@ The website has no Vercel visitor analytics integration. Release download totals
 
 ## Publishing the site independently
 
-Keep the existing production branch until a maintainer reviews the branch and deploy hook together. On 2026-12-18 the custom domain resolved to a production deployment from `ci/route-pr-checks` at `76e57d4`. A deployed commit does not establish the configured tracking branch. Check the Production branch in Vercel project settings and the hook target before approving the next deployment.
+**Hold production changes until a maintainer approves the source branch and refresh hook together.** Record the Production branch in Vercel, the branch on the deploy hook and the deployment ID and commit serving the custom domain. Check that the branch still exists on GitHub. A preview promotion can leave the hook pointing at different source. Resolve any mismatch before the next refresh or it could undo the promotion.
 
-1. Check the PR preview against its commit. Confirm website-only changes run website tests and build without desktop packaging. Check a README-only and desktop-only PR for skipped previews and inspect mixed changes for all relevant jobs.
-2. Test the homepage and guides, keyboard package selection, package link and checksum against GitHub Latest. Check robots.txt and each sitemap URL on the production host. Preview HTML must use the production canonical domain.
-3. Promote the approved preview in Vercel for a production rebuild. For identical bytes, stage a production build without assigning domains, test that deployment, then assign production to it. No desktop candidate is needed. Confirm the custom domain points at the approved deployment and repeat the signed-out checks.
-4. After a stable publication, confirm the hook rebuilt the approved site source with the new signed version and assets. If a build fails, inspect signature verification before retrying **Refresh product page**. For a site regression, restore the previous known-good production deployment, check its download version, then rebuild the corrected source against Latest.
+On 2026-12-21 the public domain served `76e57d4` from `ci/route-pr-checks`. That branch was absent from GitHub. The deployment record alone cannot confirm the Production branch. Home and /docs/ returned 200, but /robots.txt and /sitemap.xml returned 404.
+
+### Check and publish a site change
+
+1. Match the PR head SHA to the Vercel deployment. Check the GitHub job results separately. Website and public guide changes should build without desktop packaging. For README-only and desktop-only changes, inspect the ignored build log and the previous successful deployment on that branch. A first preview can build. Check a subsequent change with a known comparison commit for a skip. For mixed changes, check every affected job.
+2. On the preview, open Home and the guides, check production canonical URLs and follow each sitemap path on the preview host. Test keyboard package selection. Compare each download link and SHA-256 with the [verified inventory](#releases-and-downloads). To leave the checkout unchanged, append `--output <temporary-file>` to the generator command. The site bundles the inventory into JavaScript. There is no public /release.json endpoint.
+3. Record the previous good production deployment ID. Promote the approved preview for a production rebuild. If identical bytes are required, stage a production build without assigning domains, test it and assign production to that deployment. Neither path needs a desktop candidate.
+4. Confirm the public alias resolves to the approved production deployment and commit. Repeat the checks signed out on the custom domain. Verify /robots.txt advertises the production sitemap and every sitemap URL responds successfully.
+
+### Verify the stable refresh
+
+The [publisher](../.github/workflows/publish.yml) dispatches [website.yml](../.github/workflows/website.yml) on `main` because publication with the GitHub token does not trigger a release event. Check the workflow **on that ref** before relying on it. On 2026-12-21 `main` at `e46127c` still deployed GitHub Pages, while `dev` contained **Refresh product page**. GitHub listed no repository secrets. A manual run on `dev` would leave the publisher's dispatch path untested.
+
+- Before stable publication, confirm `main` contains the Vercel workflow and the repository secret `VERCEL_DEPLOY_HOOK` holds the approved branch's hook URL. Keep the URL out of logs and release records.
+- After publication, record the stable tag, refresh run and resulting Vercel production deployment. A successful POST only confirms the request. Check that Vercel built the approved commit, verified the new version and package count, and assigned the custom domain. Repeat the public download checks against freshly generated metadata.
+- If the inventory stays stale, inspect the dispatch ref, hook target, build log and signature verification before retrying **Refresh product page**. For a site regression, restore the previous good deployment, check which stable version it serves and rebuild corrected source against Latest.
 
 ## Demo assets
 

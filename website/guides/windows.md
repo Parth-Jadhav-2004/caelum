@@ -6,10 +6,10 @@ Use the Windows x64 installer. For on-device transcription, your processor also 
 
 1. Select **Download Caelum** on the [Caelum homepage](/) and choose **Windows x64**.
 2. Download the installer and keep the signed SHA-256 value visible.
-3. Open PowerShell in your downloads folder. Replace the example filename with the name of your installer.
+3. Open PowerShell in your downloads folder. Check that the filename below matches your installer.
 
 ~~~powershell
-Get-FileHash -Algorithm SHA256 .\caelum-0.5.5-x64-setup.exe
+Get-FileHash -Algorithm SHA256 .\{{installer}}
 ~~~
 
 Compare the full hash with the value in the download dialog. Uppercase and lowercase letters are equivalent. If the values differ, discard the file and download it again.
