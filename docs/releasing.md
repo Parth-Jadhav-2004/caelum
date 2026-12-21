@@ -37,30 +37,16 @@ Use `--ref main` for a candidate on `main`. The publisher checks the run, attemp
 
 ## Promote the accepted bytes to Stable
 
-Complete [desktop acceptance](acceptance.md) on the selected RC. Save the results in `qualification.json` using the structure below. All values in this example are illustrative.
+From the candidate checkout, download the assembled artifact into a fresh directory. Use the reviewed source SHA, run ID, attempt and published RC number. Run from outside the artifact directory.
 
-```json
-{
-  "tag": "v0.5.9-rc.1",
-  "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-  "run_id": "123456789",
-  "run_attempt": "2",
-  "packages": {
-    "caelum-0.5.9-1-x86_64.pkg.tar.zst": "1111111111111111111111111111111111111111111111111111111111111111",
-    "caelum-0.5.9-1.fedora43.x86_64.rpm": "2222222222222222222222222222222222222222222222222222222222222222",
-    "caelum-0.5.9-x64-setup.exe": "3333333333333333333333333333333333333333333333333333333333333333",
-    "caelum-0.5.9-x86_64.AppImage": "4444444444444444444444444444444444444444444444444444444444444444",
-    "caelum_0.5.9-1_debian-12_amd64.deb": "5555555555555555555555555555555555555555555555555555555555555555",
-    "caelum_0.5.9-1_ubuntu-24.04_amd64.deb": "6666666666666666666666666666666666666666666666666666666666666666",
-    "caelum_0.5.9-1_ubuntu-26.04_amd64.deb": "7777777777777777777777777777777777777777777777777777777777777777"
-  },
-  "windows": "Windows 11 x64 upgrade and rollback passed (acceptance log W1).",
-  "linux": "Ubuntu 24.04 Wayland upgrade and rollback passed (acceptance log L1).",
-  "limitations": "Legacy Windows console focus return remains unsupported."
-}
+```sh
+gh run download "$RUN" -n release-candidate -D release-assets
+uv run python scripts/publish_prerelease.py draft-qualification release-assets "$CANDIDATE_SHA" "$RUN" "$ATTEMPT" "$RC"
 ```
 
-Use the published Testing tag and copy `sha`, `run_id` and `run_attempt` from the reviewed `candidate.json` as strings. For each entry in `files` except those starting with `build-info-`, map the exact filename to its `sha256` in `packages`. Record actual sessions, outcomes and evidence links in `windows` and `linux`. List remaining gaps in `limitations` or write `none` if there are no known limitations.
+The command verifies the local candidate and writes a new `qualification.json` in the current directory. It refuses to overwrite an existing record. It copies the tag, source SHA, run, attempt and every package hash, excluding build records. It does not authenticate the public downloads or certify a desktop session.
+
+Complete [desktop acceptance](acceptance.md) on the exact published bytes. Fill the blank `windows` and `linux` fields with actual sessions, outcomes and references to the per-item logs. Record remaining gaps in `limitations` or write `none` only if there are no known limitations. Carry known limitations into stable notes. Keep promotion blocked for incomplete or failed qualification or any open P0.
 
 The publisher verifies the candidate identity and package hashes. The production environment reviewer must compare the record with the acceptance log and reject incomplete or failed qualification. A change to the candidate bytes requires a new RC.
 
