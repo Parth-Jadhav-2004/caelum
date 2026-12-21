@@ -37,7 +37,7 @@ impl Menu {
 }
 
 impl Workspace {
-    fn model_in_use(&self, id: &str) -> bool {
+    pub(super) fn model_in_use(&self, id: &str) -> bool {
         (self.cfg.stt.engine == "local" || self.cfg.stt.fallback == "local")
             && self.cfg.stt.local_model == id
     }
@@ -55,6 +55,9 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.library.transferring(id) || self.library.loading.as_deref() == Some(id) {
+            return;
+        }
         if self.library.menu.as_ref().is_some_and(|m| m.id == id) {
             self.close_model_menu(w, cx);
             return;
