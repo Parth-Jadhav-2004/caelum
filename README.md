@@ -22,7 +22,7 @@ Offline and online speech recognition for **Linux x86-64** and **Windows x64**.
 
 </div>
 
-Choose one package for your system. Before running it, compare its SHA-256 with the matching filename in [SHA256SUMS](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.8/SHA256SUMS). The Windows installer is unsigned and may trigger SmartScreen. [Verify and install your package](docs/install.md)
+Choose one package for your system. Before running it, compare its SHA-256 with the **Signed SHA-256** shown for the same version and filename on the [Caelum download page](https://caelum.parthjadhav.dev/). If the signed value is missing or the hashes differ, stop. The Windows installer is unsigned and may trigger SmartScreen. [Verify and install your package](docs/install.md)
 
 Check for updates in **Settings → System**. See how dictation works in the [interactive demo](https://caelum.parthjadhav.dev/#demo).
 
