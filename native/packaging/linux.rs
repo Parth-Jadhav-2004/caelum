@@ -40,14 +40,11 @@ fn destination(path: &Path) -> Result<PathBuf> {
         Path::new("opt/caelum/bin").join(name)
     } else if path.starts_with("share") {
         Path::new("usr").join(path)
-    } else if path.starts_with("licenses") || path == Path::new("LICENSE") {
-        Path::new("usr/share/licenses/caelum").join(path)
     } else {
-        ensure!(
-            path == Path::new("THIRD_PARTY_NOTICES.md"),
-            "Unexpected Linux file."
-        );
-        Path::new("usr/share/doc/caelum").join(path)
+        let name = path
+            .strip_prefix("licenses")
+            .context("Unexpected Linux file.")?;
+        Path::new("usr/share/licenses/caelum").join(name)
     })
 }
 
@@ -139,7 +136,7 @@ fn payload<W: Write>(
     link(
         archive,
         "usr/share/doc/caelum/copyright",
-        "../../licenses/caelum/LICENSE",
+        "../../licenses/caelum/LICENSE.txt",
         epoch,
     )?;
     Ok(())
@@ -520,7 +517,9 @@ mod tests {
         fs::create_dir_all(stage.join("lib/caelum"))?;
         fs::write(stage.join("lib/caelum/caelum"), b"binary")?;
         fs::write(stage.join("lib/caelum/libfoo.so"), b"runtime")?;
-        fs::write(stage.join("LICENSE"), b"license")?;
+        fs::create_dir(stage.join("licenses"))?;
+        fs::write(stage.join("licenses/LICENSE.txt"), b"license")?;
+        fs::write(stage.join("licenses/THIRD_PARTY_NOTICES.txt"), b"notices")?;
         let name = deb("debian-12", &stage, temp.path(), 2049, 12)?;
         let bytes = fs::read(temp.path().join(name))?;
         assert!(bytes.starts_with(b"!<arch>\n"));
@@ -566,7 +565,16 @@ mod tests {
                     entries[Path::new("opt/caelum/bin/libfoo.so")],
                     (0o644, None)
                 );
-                assert!(entries.contains_key(Path::new("usr/share/licenses/caelum/LICENSE")));
+                let licenses = Path::new("usr/share/licenses/caelum");
+                for name in ["LICENSE.txt", "THIRD_PARTY_NOTICES.txt"] {
+                    assert!(entries.contains_key(&licenses.join(name)));
+                }
+                assert_eq!(
+                    entries[Path::new("usr/share/doc/caelum/copyright")]
+                        .1
+                        .as_deref(),
+                    Some(Path::new("../../licenses/caelum/LICENSE.txt"))
+                );
                 for name in COMMANDS {
                     assert_eq!(
                         entries[&Path::new("usr/bin").join(name)].1.as_deref(),

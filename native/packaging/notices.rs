@@ -12,10 +12,10 @@ pub fn collect(
 ) -> Result<()> {
     let dir = stage.join("licenses");
     fs::create_dir_all(&dir)?;
-    fs::copy(repo.join("LICENSE"), stage.join("LICENSE"))?;
+    fs::copy(repo.join("LICENSE"), dir.join("LICENSE.txt"))?;
     fs::copy(
         repo.join("THIRD_PARTY_NOTICES.md"),
-        stage.join("THIRD_PARTY_NOTICES.md"),
+        dir.join("THIRD_PARTY_NOTICES.txt"),
     )?;
     for path in [
         "public/licenses/Inter-OFL-1.1.txt",

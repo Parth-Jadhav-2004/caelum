@@ -16,6 +16,8 @@ If the hashes differ, stop. If they match and you trust the source, you can choo
 
 **What changed**
 
+- Open **Settings → About** to read the Caelum license and third-party notices offline. The installer keeps both documents in the licenses folder.
+- The sidebar keeps the full release candidate version on one line.
 - Right-click the Windows tray icon to open the menu and choose Quit Caelum, even when the icon shows a warning.
 - The Caelum website now shows dictation in three example apps and includes setup guides for Windows and Linux.
 - The Rust and GPUI desktop runs without a webview or Python runtime.
