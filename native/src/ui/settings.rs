@@ -144,16 +144,9 @@ impl Workspace {
         ] {
             let expanded = self.expanded == Some(id);
             let action = if expanded { "Hide" } else { "View" };
-            let toggle = button(
-                p,
-                cx,
-                id,
-                action,
-                Tone::NeutralOn(p.bg),
-                Cmd::Expand(id),
-            )
-            .aria_label(format!("{action} {label}"))
-            .aria_expanded(expanded);
+            let toggle = button(p, cx, id, action, Tone::NeutralOn(p.bg), Cmd::Expand(id))
+                .aria_label(format!("{action} {label}"))
+                .aria_expanded(expanded);
             page = page.child(self.setting(label, "", toggle, true));
             if expanded {
                 let paragraphs = document.replace("\r\n", "\n");

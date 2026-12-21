@@ -570,7 +570,9 @@ mod tests {
                     assert!(entries.contains_key(&licenses.join(name)));
                 }
                 assert_eq!(
-                    entries[Path::new("usr/share/doc/caelum/copyright")].1.as_deref(),
+                    entries[Path::new("usr/share/doc/caelum/copyright")]
+                        .1
+                        .as_deref(),
                     Some(Path::new("../../licenses/caelum/LICENSE.txt"))
                 );
                 for name in COMMANDS {
