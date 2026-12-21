@@ -22,18 +22,20 @@ fn key_plan(text: &str, first: u8, width: usize, symbols: &[u32]) -> Option<Vec<
             row.iter()
                 .take(2)
                 .enumerate()
-                .map(move |(level, &sym)| (sym, (index, level == 1)))
+                .filter_map(move |(level, &sym)| {
+                    // Decode both legacy and Unicode keysyms. Skip action keys
+                    // and the keypad, whose output depends on Num Lock.
+                    if (0xfe00..=0xffff).contains(&sym) {
+                        return None;
+                    }
+                    let ch = xkeysym::Keysym::new(sym).key_char()?;
+                    Some((ch, (index, level == 1)))
+                })
         })
         .collect::<std::collections::HashMap<_, _>>();
     text.chars()
         .map(|ch| {
-            let code = u32::from(ch);
-            let sym = if code <= 0xff {
-                code
-            } else {
-                0x01000000 | code
-            };
-            let &(index, shift) = keys.get(&sym)?;
+            let &(index, shift) = keys.get(&ch)?;
             Some((first.checked_add(u8::try_from(index).ok()?)?, shift))
         })
         .collect()
@@ -363,6 +365,28 @@ pub fn desktop() -> Box<dyn Desktop> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn keyboard_plan_decodes_legacy_and_unicode_layouts() {
+        for map in [
+            [0x06c1, 0x06e1, 0x07e1, 0x07c1, 0x20ac, 0],
+            [
+                0x01000430, 0x01000410, 0x010003b1, 0x01000391, 0x010020ac, 0,
+            ],
+        ] {
+            assert_eq!(
+                key_plan("аАαΑ€", 8, 2, &map),
+                Some(vec![
+                    (8, false),
+                    (8, true),
+                    (9, false),
+                    (9, true),
+                    (10, false)
+                ])
+            );
+            assert!(key_plan("аα!", 8, 2, &map).is_none());
+        }
+        assert!(key_plan("1", 8, 2, &[0xffb1, 0]).is_none());
+    }
     #[test]
     fn keyboard_plan_never_types_an_unsupported_prefix_or_control() {
         let map = [97, 65, 32, 0, 49, 33];
