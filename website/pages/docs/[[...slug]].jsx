@@ -2,6 +2,7 @@ import { stableVersion, nativeDesktop } from "../../Download";
 import Head from "next/head";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { guideInfo } from "../../Download";
 import MarkdownIt from "markdown-it";
 import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 import { siteOrigin, sections, docUrl, repo, newTab } from "../../navigation";
@@ -28,6 +29,12 @@ export async function getStaticProps({ params }) {
     /* turbopackIgnore: true */ path.resolve("..", file),
     "utf8",
   );
+  if (slug === "windows" && !guideInfo.installer) {
+    source = "# Install on Windows\n\nNo verified Windows installer is available for this release.";
+  }
+  if (file.startsWith("website/guides/")) {
+    source = source.replace(/{{(appImage|installer|microphoneTab)}}/g, (_, key) => guideInfo[key]);
+  }
   if (slug === "changelog") {
     const start = source.split("\n").findIndex(line => line.trim() === "## " + stableVersion);
     source = start < 0

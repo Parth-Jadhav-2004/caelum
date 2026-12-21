@@ -23,9 +23,15 @@ resolver = importlib.import_module("resolve_candidate")
 rustup_bootstrap = importlib.import_module("rustup_bootstrap")
 
 
-def test_arch_recipe_rejects_stale_release():
+@pytest.fixture
+def arch_recipe():
+    return (Path(__file__).resolve().parents[1] / "packaging/arch/PKGBUILD").read_text()
+
+
+def test_arch_recipe_rejects_stale_release(arch_recipe):
     check = importlib.import_module("check_arch_source").check
-    recipe = "pkgver=0.5.9\n_commit=" + "a" * 40
+    recipe = re.sub(r"^_commit=.*$", "_commit=" + "a" * 40, arch_recipe, flags=re.MULTILINE)
+    recipe = re.sub(r"^pkgver=.*$", "pkgver=0.5.9", recipe, flags=re.MULTILINE)
     check(recipe, "a" * 40, "0.5.9")
     with pytest.raises(ValueError, match="_commit"):
         check(recipe, "b" * 40, "0.5.9")
@@ -33,13 +39,23 @@ def test_arch_recipe_rejects_stale_release():
         check(recipe, "a" * 40, "0.6.0")
 
 
-def test_arch_recipe_pins_reviewed_commit():
-    recipe = (Path(__file__).resolve().parents[1] / "packaging/arch/PKGBUILD").read_text()
-    commit = re.search(r"^_commit=([0-9a-f]{40})$", recipe, re.MULTILINE)
-
-    assert commit
-    assert 'source=("git+$url.git#commit=$_commit")' in recipe
-    assert "#tag=" not in recipe
+def test_arch_recipe_binds_source(arch_recipe):
+    check = importlib.import_module("check_arch_source").check
+    sha = re.search(r"^_commit=(.+)$", arch_recipe, re.MULTILINE)[1]
+    version = re.search(r"^pkgver=(.+)$", arch_recipe, re.MULTILINE)[1]
+    check(arch_recipe, sha, version)
+    source = 'source=("git+$url.git#commit=$_commit")'
+    without_source = arch_recipe.replace(source, "")
+    for recipe in (
+        arch_recipe.replace(source, source.replace("$_commit", "b" * 40)),
+        without_source,
+        arch_recipe + '\n  source=("other")',
+        source + "\n" + without_source,
+    ):
+        with pytest.raises(ValueError, match="source"):
+            check(recipe, sha, version)
+    with pytest.raises(ValueError, match="url"):
+        check(arch_recipe.replace("github.com", "example.org"), sha, version)
 
 
 @pytest.fixture
@@ -384,6 +400,35 @@ def test_production_reuses_manual_dev_run_only_for_identical_merge_tree(tmp_path
     responses["commits/main"]["commit"]["tree"]["sha"] = "changed"
     with pytest.raises(ValueError, match="exact candidate tree"):
         resolver.main()
+
+
+def test_qualification_draft_requires_reviewed_bytes_and_manual_evidence(release_candidate, tmp_path):
+    assets, identity, _ = release_candidate
+    output = tmp_path / "qualification.json"
+    args = assets, identity["sha"], identity["run_id"], identity["run_attempt"]
+    with pytest.raises(ValueError, match="RC number"):
+        preview.draft_qualification(*args, "2", output)
+    preview.draft_qualification(*args, "1", output)
+    manifest = json.loads((assets / "candidate.json").read_text())
+    record = json.loads(output.read_text())
+    assert record["packages"] == {
+        name: hashlib.sha256((assets / name).read_bytes()).hexdigest()
+        for name in set(candidate.package_names(identity["version"]).values())
+        | candidate.desktop_assets(identity["version"])
+    }
+    assert record["windows"] == record["linux"] == record["limitations"] == ""
+    with pytest.raises(ValueError, match="Missing qualification"):
+        preview.check_qualification(manifest, output.read_text())
+    record.update(windows="W1", linux="L1", limitations="none")
+    preview.check_qualification(manifest, json.dumps(record))
+    output.write_text(json.dumps(record))
+    with pytest.raises(FileExistsError):
+        preview.draft_qualification(*args, "1", output)
+    assert json.loads(output.read_text()) == record
+    (assets / next(iter(record["packages"]))).write_bytes(b"altered")
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        preview.draft_qualification(*args, "1", tmp_path / "altered.json")
+    assert not (tmp_path / "altered.json").exists()
 
 
 def test_qualification_matches_reviewed_packages_and_run():

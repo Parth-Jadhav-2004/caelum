@@ -1,10 +1,10 @@
 import { newTab } from "./navigation";
 import { Primitive } from "@radix-ui/react-primitive";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Select from "@radix-ui/react-select";
 import { Download, ChevronDown, X, Copy, Check } from "lucide-react";
-import { validateRelease } from "./release";
+import { desktopGuide, validateRelease } from "./release";
 import { packageChoices, unsupportedPlatform } from "./downloads";
 import manifest from "./release.json";
 
@@ -17,9 +17,8 @@ function readRelease() {
 }
 const release = readRelease();
 export const stableVersion = release?.version;
-const [major, minor, patch] = (stableVersion || "0.0.0").split(".").map(Number);
-// The native desktop cutover is scheduled for 0.5.9.
-export const nativeDesktop = major > 0 || minor > 5 || (minor === 5 && patch >= 9);
+export const guideInfo = desktopGuide(release);
+export const { nativeDesktop } = guideInfo;
 function CopyLine({ label, value }) {
   const [state, set] = useState("");
   async function copy() {
@@ -44,19 +43,22 @@ function CopyLine({ label, value }) {
 }
 
 function Packages() {
-  const platform = [navigator.platform, navigator.userAgent];
-  const matches = release ? packageChoices(release.packages, ...platform) : [];
-
-  const [item, set] = useState(matches[0]);
+  const data = navigator.userAgentData;
+  const [hints, setHints] = useState(data?.getHighEntropyValues ? null : undefined);
+  useEffect(() => {
+    if (!data?.getHighEntropyValues) return;
+    data.getHighEntropyValues(["architecture", "bitness"]).then(setHints, () => setHints(null));
+  }, [data]);
+  const platform = [navigator.platform, navigator.userAgent, hints];
+  const unsupported = unsupportedPlatform(...platform);
+  const [selected, set] = useState();
+  const item = selected ?? packageChoices(release.packages, ...platform)[0];
   return (
     <>
       <Dialog.Description>
-        {unsupportedPlatform(...platform)
-          ? "No build for " + unsupportedPlatform(...platform) + ". "
-          : ""}
+        {unsupported ? "No build for " + unsupported + ". " : ""}
         Caelum {release.version} supports x86-64 Windows and Linux. Match your
-        distribution and version. AppImage needs an Ubuntu 24.04-compatible
-        system with WebKitGTK 4.1 and PortAudio.{" "}
+        distribution and version. {guideInfo.appImage}{" "}
         <a href={item?.manager === "exe" ? "/docs/windows/" : item ? "/docs/linux/" : "/docs/"}>Installation guide</a>
       </Dialog.Description>
       <Select.Root
@@ -88,6 +90,15 @@ function Packages() {
             {item.file} · {(item.size / 1048576).toFixed(1)} MiB
           </p>
           <CopyLine value={item.sha256} label="Signed SHA-256" />
+          {item.manager === "exe" && (
+            <p>
+              The Windows installer is unsigned, so SmartScreen may warn you.
+              Check the file’s SHA-256 against{" "}
+              <a href={release.checksumsUrl} {...newTab}>SHA256SUMS</a> before
+              opening it. Only if the hash matches and you trust the source,
+              choose <strong>More info</strong> then <strong>Run anyway</strong>.
+            </p>
+          )}
           {item.command && (
             <CopyLine value={item.command} label="Install command" />
           )}

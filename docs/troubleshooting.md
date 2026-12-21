@@ -2,7 +2,7 @@
 
 | Symptom | What to try |
 | --- | --- |
-| The mic test is silent | In **Settings → General**, select the input that moves the OS input meter. Check mute and microphone permissions. Reconnect the device and run the local mic test again. |
+| The mic test is silent | In **Settings → Advanced**, select the input that moves the OS input meter. Check mute and microphone permissions. Reconnect the device and run the local mic test again. |
 | Holding the shortcut does nothing | Try **Record** and **Finish recording** on Home. On a portal desktop, grant the shortcut request. Restart the service after changing its binding. |
 | The words appear on Home but not in the field | Start with the shortcut in the destination field and return to that same field within 60 seconds after transcription finishes. Reopening an editor can create a different field. On Linux, use an editor with AT-SPI editable text support and clear any selection. Open **View transcript** on Home to recover an undelivered result. |
 | Local transcription is unavailable | In **Models**, check the model’s download status, free memory and CPU support. On x86-64 the local engine requires AVX2. |
