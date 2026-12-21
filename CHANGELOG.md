@@ -2,19 +2,28 @@
 
 Release notes, newest first.
 
-## Unreleased
-
-- Right-click the Windows tray icon to open the menu and choose Quit Caelum, even when the icon shows a warning.
-
 ## 0.5.9
 
+Back up your settings and history before upgrading.
+
+**Windows installation**
+
+The installer is unsigned, so SmartScreen may warn you. In the download folder, run
+`Get-FileHash -Algorithm SHA256 .\caelum-0.5.9-x64-setup.exe` in PowerShell.
+Compare the hash with the entry for that filename in this release’s `SHA256SUMS`.
+If the hashes differ, stop. If they match and you trust the source, you can choose
+**More info** then **Run anyway** if SmartScreen offers it.
+
+**What changed**
+
+- Right-click the Windows tray icon to open the menu and choose Quit Caelum, even when the icon shows a warning.
 - The Caelum website now shows dictation in three example apps and includes setup guides for Windows and Linux.
 - The Rust and GPUI desktop runs without a webview or Python runtime.
 - Click the shortcut keys on Home to record a new combination. Escape cancels the change.
 - The draggable recording pill appears only during dictation and shows the latest microphone levels.
 - Switching between online and local transcription takes effect immediately. A new recording can replace a pending retry once the microphone opens.
 - Local models recheck available memory at release if it ran low during recording. Home keeps the failure reason visible after a retry expires.
-- Caelum inserts directly into supported Windows and Linux fields without using the clipboard. Only saved rows in History offer **Copy transcript**. The formatted paste switch is gone. Some editors and Linux terminals that relied on paste now require viewing the transcript on Home.
+- Caelum inserts directly into supported Windows and Linux fields without using the clipboard. Only saved rows in History offer **Copy transcript**. The formatted paste switch is gone. If an editor or terminal relied on paste and insertion fails, choose **View transcript** on Home.
 - Return to the original field within 60 seconds after transcription finishes to insert your text. Escape cancels the wait.
 - Clear spoken lists format automatically even when online cleanup is disabled.
 - Open a History entry to use **Remember this correction**. Home no longer shows a delivery notice after successful insertion.
