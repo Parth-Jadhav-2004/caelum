@@ -8,6 +8,28 @@ pub(super) fn bytes(n: u64) -> String {
     }
 }
 impl Library {
+    pub(super) fn transferring(&self, id: &str) -> bool {
+        self.active.as_ref().is_some_and(|job| job.id == id)
+            || self.queue.iter().any(|queued| queued == id)
+    }
+
+    pub(super) fn select_installed(
+        &mut self,
+        profile: &Profile,
+        stt: &crate::config::Speech,
+        id: &str,
+    ) -> Result<()> {
+        ensure!(
+            self.installed.get(id) == Some(&true) && !self.transferring(id),
+            "Wait for this model to finish downloading."
+        );
+        // Supersede automatic activation even if we exit during decoder validation.
+        self.save_download_choice(profile, stt, None)?;
+        self.pending = Some(id.into());
+        self.activate_local = stt.engine != "local";
+        Ok(())
+    }
+
     fn discard_download(&mut self, profile: &Profile, m: &models::Model) -> Result<()> {
         m.cancel(profile)?;
         self.partial.remove(&m.id);
@@ -59,6 +81,8 @@ impl Workspace {
     }
 
     pub(super) fn refresh_models(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.library.refresh_id += 1;
+        let refresh_id = self.library.refresh_id;
         let p = self.profile.clone();
         background(
             w,
@@ -84,7 +108,10 @@ impl Workspace {
                     available,
                 ))
             },
-            |v, result, w, cx| {
+            move |v, result, w, cx| {
+                if refresh_id != v.library.refresh_id {
+                    return;
+                }
                 if let Ok((installed, needs_check, partial, storage, available)) = result {
                     v.library.installed = installed;
                     v.library.needs_check = needs_check;
@@ -208,6 +235,21 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let m = models::find(id).context("Unknown model.")?;
+        if matches!(
+            verb,
+            "menu" | "ask-remove" | "remove" | "verify" | "download" | "use"
+        ) {
+            ensure!(
+                !self.library.transferring(id) && self.library.loading.as_deref() != Some(id),
+                "Wait for this model to finish."
+            );
+        }
+        if matches!(verb, "ask-remove" | "remove") {
+            ensure!(
+                !self.model_in_use(id),
+                "Select another speech model before removing this one."
+            );
+        }
         ensure!(
             !m.retired() || !matches!(verb, "choose" | "download" | "use"),
             "This model is retired. Choose another model."
@@ -245,9 +287,8 @@ impl Workspace {
             }
             "download" => {
                 ensure!(
-                    !self.library.queue.contains(&m.id)
-                        && self.library.active.as_ref().is_none_or(|a| a.id != id),
-                    "Download already queued."
+                    self.busy.is_none(),
+                    "Wait for the current operation to finish."
                 );
                 // Save a just-changed speech mode before recording the new selection.
                 self.flush(w, cx)?;
@@ -290,8 +331,8 @@ impl Workspace {
                     "Retry or discard the last recording before switching models."
                 );
                 self.flush(w, cx)?;
-                self.library.pending = Some(id.into());
-                self.library.activate_local = self.cfg.stt.engine != "local";
+                self.library
+                    .select_installed(&self.profile, &self.cfg.stt, id)?;
                 self.try_pending_model(w, cx);
             }
             "remove" | "verify" => {
@@ -364,6 +405,7 @@ impl Workspace {
         };
         if !self.can_switch_model()
             || self.library.loading.is_some()
+            || self.library.transferring(&id)
             || self.library.installed.get(&id) != Some(&true)
         {
             return;
@@ -382,14 +424,18 @@ impl Workspace {
         speech.local_model = id.clone();
         self.library.loading = Some(id.clone());
         let engine = self.engine.clone();
+        let profile = self.profile.clone();
         background(
             w,
             cx,
             move || {
+                let files = models::find(&speech.local_model)
+                    .context("Unknown model.")?
+                    .read_lock(&profile)?;
                 engine
                     .local
                     .prepare(&speech, Arc::new(AtomicBool::new(false)))?;
-                Ok(())
+                Ok(files)
             },
             move |v, r, w, cx| {
                 v.library.loading = None;
@@ -406,7 +452,7 @@ impl Workspace {
                 }
                 v.library.pending = None;
                 v.library.activate_local = false;
-                match r.and_then(|()| {
+                match r.and_then(|_files| {
                     let mut cfg = v.cfg.clone();
                     if activate_local {
                         cfg.stt.engine = "local".into();
@@ -465,6 +511,39 @@ mod tests {
     use super::{Config, Library, Profile, Result, models};
 
     #[test]
+    fn manual_choice_supersedes_download_without_stopping_it() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let profile = Profile::open(Some(dir.path().to_owned()))?;
+        let stt = Config::default().stt;
+        let mut library = Library::default();
+        let download = "parakeet-v3";
+        let manual = "parakeet-v2";
+        library.save_download_choice(&profile, &stt, Some(download))?;
+        library.queue.push_back(download.into());
+        library.installed.insert(manual.into(), true);
+        // A refresh can observe the new receipt before the transfer callback runs.
+        library.installed.insert(download.into(), true);
+        assert_eq!(
+            library
+                .model_progress(models::find(download).unwrap())
+                .unwrap()
+                .status,
+            "Queued"
+        );
+        assert!(library.select_installed(&profile, &stt, download).is_err());
+        assert_eq!(
+            models::pending_selection(&profile)?.as_deref(),
+            Some(download)
+        );
+        library.select_installed(&profile, &stt, manual)?;
+        assert!(library.transferring(download));
+        assert_eq!(library.pending.as_deref(), Some(manual));
+        assert!(library.activate_local);
+        assert_eq!(models::pending_selection(&profile)?, None);
+        Ok(())
+    }
+
+    #[test]
     fn discard_failed_download_clears_state_only_after_removing_files() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let profile = Profile::open(Some(dir.path().to_owned()))?;
@@ -475,8 +554,7 @@ mod tests {
         let mut library = Library::default();
         library.partial.insert(m.id.clone(), m.partial(&profile));
         library.errors.insert(m.id.clone(), "Interrupted".into());
-        let lock = std::fs::File::create(profile.data.join("models/.lock"))?;
-        fs2::FileExt::lock_exclusive(&lock)?;
+        let lock = m.read_lock(&profile)?;
         assert!(library.discard_download(&profile, m).is_err());
         assert!(library.failed_partial(m));
         drop(lock);
