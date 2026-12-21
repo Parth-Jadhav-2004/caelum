@@ -131,6 +131,11 @@ fn device(input: &Option<Microphone>) -> Result<Device> {
             });
             index.and_then(|i| available.into_iter().nth(i))
         }
+        // Windows v0.5.8 stored a PortAudio index across host APIs and outputs.
+        // The same ordinal in CPAL's input list can select a different microphone.
+        #[cfg(windows)]
+        Some(Microphone::Id(_)) => bail!("Reselect your microphone in Settings after upgrading."),
+        #[cfg(not(windows))]
         Some(Microphone::Id(id)) => host.input_devices()?.nth(usize::try_from(*id)?),
         _ => host.default_input_device(),
     }
@@ -475,6 +480,15 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn legacy_portaudio_indices_require_reselection() {
+        for id in [0, 1, 42] {
+            let err = check_device(&Some(Microphone::Id(id))).unwrap_err();
+            assert!(err.to_string().contains("Reselect your microphone"));
+        }
+    }
+
     #[test]
     fn prefer_mono_pcm_without_retrying_the_default() {
         use SampleFormat::{F32, I16};
