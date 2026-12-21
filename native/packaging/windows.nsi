@@ -184,6 +184,11 @@ Section "Caelum" Main
         Abort
       ${EndIf}
     ${EndIf}
+    ; Earlier native packages installed these two notices at the root.
+    ${If} ${FileExists} "$INSTDIR\caelum-native.install"
+      Delete "$INSTDIR\LICENSE"
+      Delete "$INSTDIR\THIRD_PARTY_NOTICES.md"
+    ${EndIf}
     FileOpen $0 "$INSTDIR\caelum-native.install" w
     FileWrite $0 "${VERSION}$\r$\n"
     FileClose $0

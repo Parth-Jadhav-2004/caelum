@@ -108,6 +108,7 @@ enum Tab {
     Appearance,
     Advanced,
     Updates,
+    About,
 }
 impl Tab {
     fn label(self) -> &'static str {
@@ -117,6 +118,7 @@ impl Tab {
             Self::Appearance => "Appearance",
             Self::Advanced => "Advanced",
             Self::Updates => "System",
+            Self::About => "About",
         }
     }
 }

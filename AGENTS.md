@@ -4,6 +4,8 @@ Branch from `dev` and target changes there. Update this guide when a change move
 
 ## Rust and GPUI desktop
 
+Settings > About shows the build version, Caelum license and third-party notices offline. Package both documents as text files in the licenses directory.
+
 Allow temporary focus loss. Revalidate the original field before insertion. If it is away when transcription finishes, wait up to 60 seconds with only the finished text, then show the undelivered result on Home. Escape and lock cancel the wait. Never retry after dispatch.
 
 Never read, write, clear or restore the clipboard for dictation on Windows or Linux. Insert only into the verified original field. On Windows, use a single UI Automation value write for simple text in verified empty Chromium edits. Preserve existing drafts and selections with the keyboard path when a whole-field write is unsuitable. Never fall back to typing after a value write. Format clear spoken lists automatically and preserve layout in supported editors. Keep undelivered text on Home. Only an explicit Copy action on a saved transcript row in History may write its full text to the clipboard. Keep automatic delivery, retry and undelivered results clipboard-free. Do not add paste shortcuts or a formatting toggle.
