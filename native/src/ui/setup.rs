@@ -186,7 +186,7 @@ impl Workspace {
             (
                 "local",
                 "Local",
-                "Download a model once and dictate offline. Audio stays on this computer with Cloud fallback off.",
+                "Download once and dictate offline without a key. Audio stays on this computer with Cloud fallback off.",
             ),
         ] {
             let selected = self.draft.stt.engine == id;
@@ -403,7 +403,7 @@ impl Workspace {
                 .child(text(self.microphone_label("System default"),14.,p.ink).flex_1().truncate())
                 .child(self.disclosure("setup-mic","Change mic",cx)))
             .when(open,|d|d.child(self.microphone_select(cx)))
-            .when(!self.shell.mic_passed && !self.phase.busy(),|d| d.child(note("If the meter stays still, allow microphone access in system settings or try another microphone.",p)))
+            .when(!self.shell.mic_passed && !self.phase.busy(),|d| d.child(note("Allow microphone access in system settings. After connecting a microphone, reopen Change mic to refresh the list.",p)))
     }
     fn setup_practice(&self, cx: &Context<Self>) -> Div {
         let p = self.p;

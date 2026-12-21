@@ -9,6 +9,20 @@ pub(super) struct Menu {
     scroll: ScrollHandle,
 }
 
+impl Menu {
+    // A scan can finish after the user has started navigating the menu.
+    fn refresh_options(&mut self, options: Vec<(String, String)>) -> bool {
+        let highlighted = &self.options[self.selected].0;
+        let Some(index) = options.iter().position(|(id, _)| id == highlighted) else {
+            return false;
+        };
+        self.options = options;
+        self.selected = index;
+        self.scroll.scroll_to_item(index);
+        true
+    }
+}
+
 pub(super) fn format_hotkey(value: &str) -> String {
     let mut keys: Vec<_> = value.split('+').map(str::trim).collect();
     // Earlier captures saved the platform modifier first.
@@ -312,7 +326,7 @@ impl Workspace {
             None => default.into(),
         }
     }
-    pub(super) fn microphone_select(&self, cx: &Context<Self>) -> Div {
+    fn microphone_options(&self) -> (String, Vec<(String, String)>) {
         let value = match &self.draft.app.microphone {
             Some(Microphone::Name(name)) => name.clone(),
             Some(Microphone::Id(value)) => value.to_string(),
@@ -323,6 +337,20 @@ impl Workspace {
         if !options.iter().any(|(v, _)| v == &value) {
             options.push((value.clone(), format!("{value} (configured, not detected)")));
         }
+        (value, options)
+    }
+    pub(super) fn update_devices(&mut self, devices: Vec<audio::InputDevice>) {
+        self.devices = devices;
+        let (_, options) = self.microphone_options();
+        if let Some(menu) = &mut self.shell.menu
+            && menu.key == "mic"
+            && !menu.refresh_options(options)
+        {
+            self.shell.menu = None;
+        }
+    }
+    pub(super) fn microphone_select(&self, cx: &Context<Self>) -> Div {
+        let (value, options) = self.microphone_options();
         self.select("mic", "Microphone", &value, options, cx)
     }
     pub(super) fn shortcut_button(&self, large: bool, cx: &Context<Self>) -> Stateful<Div> {
@@ -587,7 +615,23 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{Modifiers, modifiers, shortcut_keys};
+    use super::{Menu, Modifiers, ScrollHandle, modifiers, shortcut_keys};
+
+    #[test]
+    fn microphone_refresh_keeps_keyboard_selection_by_device_id() {
+        let option = |id: &str| (id.to_owned(), id.to_owned());
+        let mut menu = Menu {
+            key: "mic",
+            options: vec![option(""), option("usb")],
+            selected: 1,
+            keyboard: true,
+            scroll: ScrollHandle::new(),
+        };
+        assert!(menu.refresh_options(vec![option(""), option("new"), option("usb")]));
+        assert_eq!(menu.selected, 2);
+        assert!(!menu.refresh_options(vec![option(""), option("new")]));
+    }
+
     #[test]
     fn control_precedes_platform_for_new_and_saved_shortcuts() {
         let held = Modifiers {

@@ -2,6 +2,17 @@ use super::*;
 use chrono::DateTime;
 use std::cell::Cell;
 
+fn insertion_help(entry: &Entry, activity: &activity::Activity) -> Option<&'static str> {
+    if entry.copied == 0 {
+        return None;
+    }
+    Some(if activity.saved_transcript(&entry.id).is_some() {
+        "Text wasn’t inserted. Open History and choose Copy transcript on the saved row."
+    } else {
+        "Text wasn’t inserted. Select View transcript. Before dictating again, click in an editable field."
+    })
+}
+
 const ROW_HEIGHT: f32 = 88.;
 const ROW_GAP: f32 = 12.;
 const DAY_GAP: f32 = 32.;
@@ -269,6 +280,12 @@ impl Workspace {
             && self.phase == Phase::Idle
         {
             return value.clone();
+        }
+        if self.phase == Phase::Idle
+            && let Some(entry) = &self.latest
+            && let Some(help) = insertion_help(entry, &self.activity)
+        {
+            return help.into();
         }
         let cfg = &self.cfg.stt;
         match self.phase {
@@ -1022,4 +1039,34 @@ fn delete_cmd(id: Option<String>) -> Cmd {
         "This permanently deletes local transcripts. Exports and lifetime word totals remain.",
         Box::new(Cmd::Delete(id)),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn insertion_help_only_suggests_copy_for_current_saved_results() {
+        let mut activity = activity::Activity::default();
+        let mut entry = Entry {
+            id: "last".into(),
+            copied: 1,
+            ..Default::default()
+        };
+        assert!(!insertion_help(&entry, &activity).unwrap().contains("Copy"));
+        activity.rows = Some(vec![Entry {
+            id: entry.id.clone(),
+            ..Default::default()
+        }]);
+        assert!(
+            insertion_help(&entry, &activity)
+                .unwrap()
+                .contains("Copy transcript")
+        );
+        entry.copied = 0;
+        assert!(insertion_help(&entry, &activity).is_none());
+        entry.copied = 1;
+        activity.begin();
+        assert!(!insertion_help(&entry, &activity).unwrap().contains("Copy"));
+    }
 }
