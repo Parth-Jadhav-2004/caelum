@@ -1,10 +1,23 @@
 import { stableVersion, nativeDesktop } from "../../Download";
-import Head from "next/head";
+import PageHead from "../../PageHead";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import MarkdownIt from "markdown-it";
 import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 import { siteOrigin, sections, docUrl, repo, newTab } from "../../navigation";
+
+const descriptions = {
+  "": "Set up Caelum, choose a speech engine and dictate into your first text field.",
+  windows: "Download and verify the Caelum installer, set up voice dictation and try your first shortcut on Windows.",
+  linux: "Choose a Caelum package for your Linux distribution, verify the download and set up voice dictation.",
+  troubleshooting: "Resolve common problems with Caelum shortcuts, microphones and transcription.",
+  about: "Learn how Caelum brings voice dictation to Windows and Linux.",
+  changelog: "See what changed in the latest stable release of Caelum.",
+  privacy: "Learn where Caelum processes audio and stores your settings and transcripts.",
+  security: "Find out how to report a security vulnerability in Caelum.",
+  license: "Read the license terms for using and distributing Caelum.",
+  notices: "Review third-party software and license notices for Caelum.",
+};
 
 const pages = sections.flatMap(([, links]) => links);
 
@@ -72,14 +85,11 @@ export default function Documentation({ slug, label, html }) {
     next = pages[i + 1];
   return (
     <div className="docs">
-      <Head>
-        <title>{label} | Caelum Docs</title>
-        <link rel="icon" href="/mark.svg" />
-        <link
-          rel="canonical"
-          href={siteOrigin + docUrl(slug)}
-        />
-      </Head>
+      <PageHead
+        title={label + " | Caelum Docs"}
+        description={descriptions[slug]}
+        canonical={siteOrigin + docUrl(slug)}
+      />
       <header className="docsHeader">
         <a className="brand" href="/">
           <img src="/mark.svg" alt="" />

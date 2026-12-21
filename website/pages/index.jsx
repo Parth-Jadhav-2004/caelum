@@ -1,60 +1,23 @@
 import { siteOrigin, repo, newTab } from "../navigation";
 import { Primitive } from "@radix-ui/react-primitive";
 import valley from "../media/valley.webp";
+import PageHead from "../PageHead";
 import Head from "next/head";
 import Landing from "../app";
-
-const previewImage = siteOrigin + "/og.png?v=2";
 
 export default function Home() {
   return (
     <>
+      <PageHead
+        title="Caelum — Voice dictation for Windows and Linux"
+        description="Caelum is open-source voice dictation for your desktop. See a spoken thought become a draft."
+        socialDescription="Desktop dictation for the way you think. Watch a thought become a note."
+        canonical={siteOrigin + "/"}
+      />
       <Head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#000000" />
-        <title>Caelum — Voice dictation for Windows and Linux</title>
-        <meta
-          name="description"
-          content="Caelum is open-source voice dictation for your desktop. See a spoken thought become a draft."
-        />
-        <link
-          rel="canonical"
-          href={siteOrigin + "/"}
-        />
-        <meta
-          name="twitter:title"
-          content="Caelum — Voice dictation for Windows and Linux"
-        />
-        <meta
-          name="twitter:description"
-          content="Desktop dictation for the way you think. Watch a thought become a note."
-        />
-        <meta
-          property="og:url"
-          content={siteOrigin + "/"}
-        />
-        <meta property="og:type" content="website" />
-        <meta
-          property="og:title"
-          content="Caelum — Voice dictation for Windows and Linux"
-        />
-        <meta
-          property="og:description"
-          content="Desktop dictation for the way you think. Watch a thought become a note."
-        />
-        <meta property="og:image" content={previewImage} />
-        <meta
-          property="og:image:alt"
-          content="Caelum voice dictation over a monochrome river valley."
-        />
-        <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:image" content={previewImage} />
-        <meta
-          name="twitter:image:alt"
-          content="Caelum voice dictation over a monochrome river valley."
-        />
-        <link rel="icon" href="/mark.svg" />
         <link rel="preload" as="image" href={valley.src} />
       </Head>
       <Landing />
