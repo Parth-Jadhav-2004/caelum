@@ -546,59 +546,59 @@ fn field(top: usize, generation: u64, initial: bool) -> Option<Field> {
     None
 }
 
-fn blank_composer(range: &[u16], value: &[u16], empty_paragraph: bool) -> bool {
-    range == value && (range.is_empty() || (range == [10] && empty_paragraph))
+// Whole-field writes can leave a rich editor's internal selection at the start.
+// Let the editor handle a single keyboard batch, including the first dictation.
+fn supports_value_write(process: &str, class: &str) -> bool {
+    !["T3 Code.exe", "T3 Code (Beta).exe"]
+        .iter()
+        .any(|name| process.eq_ignore_ascii_case(name))
+        && !class.split_ascii_whitespace().any(|s| s == "ProseMirror")
 }
 
-// A blank Tiptap paragraph in Chromium exposes its trailing <br> as one LF.
-// Don't treat a newline in a plain text area or a selection as a placeholder.
-fn empty_paragraph(
-    el: &IUIAutomationElement,
-    text: &IUIAutomationTextPattern,
-    range: &IUIAutomationTextRange,
-) -> Option<bool> {
+fn process_name(pid: u32) -> Option<String> {
+    use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::*};
+
     unsafe {
-        let class = String::from_utf16(&el.CurrentClassName().ok()?).ok()?;
-        if !class.split_ascii_whitespace().any(|s| s == "ProseMirror") {
-            return Some(false);
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return None;
         }
-        let selections = text.GetSelection().ok()?;
-        if selections.Length().ok()? != 1 {
-            return Some(false);
+        let mut path = [0u16; 1024];
+        let mut len = path.len() as u32;
+        let ok =
+            QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut len);
+        CloseHandle(handle);
+        if ok == 0 {
+            return None;
         }
-        let caret = selections.GetElement(0).ok()?;
-        let start = TextPatternRangeEndpoint_Start;
+        let path = String::from_utf16(&path[..len as usize]).ok()?;
         Some(
-            caret.CompareEndpoints(start, range, start).ok()? == 0
-                && caret
-                    .CompareEndpoints(TextPatternRangeEndpoint_End, range, start)
-                    .ok()?
-                    == 0,
+            std::path::Path::new(&path)
+                .file_name()?
+                .to_str()?
+                .to_owned(),
         )
     }
 }
 
 // SetValue replaces the entire field. Require both text and value providers
 // to agree that the focused Chromium edit contains no draft or embedded items.
-fn empty_editor(el: &IUIAutomationElement) -> Option<IUIAutomationValuePattern> {
+fn empty_editor(el: &IUIAutomationElement, process: &str) -> Option<IUIAutomationValuePattern> {
     unsafe {
-        if el.CurrentControlType().ok()? != UIA_EditControlTypeId
+        let class = String::from_utf16(&el.CurrentClassName().ok()?).ok()?;
+        if !supports_value_write(process, &class)
+            || el.CurrentControlType().ok()? != UIA_EditControlTypeId
             || !el.CurrentHasKeyboardFocus().ok()?.as_bool()
         {
             return None;
         }
         let text: IUIAutomationTextPattern = el.GetCurrentPatternAs(UIA_TextPatternId).ok()?;
         let range = text.DocumentRange().ok()?;
-        let prefix = range.GetText(2).ok()?;
-        let placeholder =
-            !prefix.is_empty() && *prefix == [10] && empty_paragraph(el, &text, &range)?;
-        if (!prefix.is_empty() && !placeholder) || range.GetChildren().ok()?.Length().ok()? != 0 {
+        if !range.GetText(1).ok()?.is_empty() || range.GetChildren().ok()?.Length().ok()? != 0 {
             return None;
         }
         let value: IUIAutomationValuePattern = el.GetCurrentPatternAs(UIA_ValuePatternId).ok()?;
-        if value.CurrentIsReadOnly().ok()?.as_bool()
-            || !blank_composer(&prefix, &value.CurrentValue().ok()?, placeholder)
-        {
+        if value.CurrentIsReadOnly().ok()?.as_bool() || !value.CurrentValue().ok()?.is_empty() {
             return None;
         }
         Some(value)
@@ -634,7 +634,10 @@ fn recheck(focus: &Focus, generation: u64, original: &[i32], content: &str) -> R
         if found.id != original {
             return;
         }
-        if candidate && let Some(editor) = empty_editor(&found.element) {
+        if candidate
+            && let Some(process) = process_name(focus.pid)
+            && let Some(editor) = empty_editor(&found.element, &process)
+        {
             if !focus.ready(generation) || tx.send(true).is_err() {
                 return;
             }
@@ -646,7 +649,7 @@ fn recheck(focus: &Focus, generation: u64, original: &[i32], content: &str) -> R
             let outcome = write_once(
                 || {
                     // A draft may have appeared while the session handed off the text.
-                    empty_editor(&found.element).is_some()
+                    empty_editor(&found.element, &process).is_some()
                         && focus.ready(generation)
                         && Instant::now() < deadline
                 },
@@ -742,17 +745,16 @@ mod tests {
     }
 
     #[test]
-    fn chromium_empty_paragraph_requires_agreement_and_a_collapsed_start_caret() {
-        let lf = &[10];
-        assert!(blank_composer(&[], &[], false));
-        assert!(blank_composer(lf, lf, true));
-        assert!(!blank_composer(lf, lf, false));
-        assert!(!blank_composer(lf, &[], true));
-        assert!(!blank_composer(&[], lf, true));
-        for draft in [" ", "\n\n", "\ntext", "text", "\r\n", "\u{200b}"] {
-            let units: Vec<_> = draft.encode_utf16().collect();
-            assert!(!blank_composer(&units, &units, true));
+    fn rich_composers_keep_the_keyboard_caret_even_when_empty() {
+        for process in ["T3 Code.exe", "T3 Code (Beta).exe", "t3 code.EXE"] {
+            assert!(!supports_value_write(process, ""));
         }
+        assert!(!supports_value_write(
+            "chrome.exe",
+            "tiptap ProseMirror focused"
+        ));
+        assert!(supports_value_write("chrome.exe", "plain"));
+        assert!(supports_value_write("msedge.exe", ""));
     }
 
     #[test]
