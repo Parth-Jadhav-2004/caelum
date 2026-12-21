@@ -149,7 +149,8 @@ impl Workspace {
         if let Some(m) = chosen {
             self.library.selected = Some(m.id.clone());
             if self.library.installed.get(&m.id) == Some(&true) {
-                self.library.pending = Some(m.id.clone());
+                self.library
+                    .select_installed(&self.profile, &self.cfg.stt, &m.id)?;
                 self.try_pending_model(w, cx);
             } else if self.library.active.as_ref().is_some_and(|a| a.id == m.id)
                 || self.library.queue.contains(&m.id)

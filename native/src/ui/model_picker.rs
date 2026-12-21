@@ -322,14 +322,16 @@ impl Library {
     }
 
     pub(super) fn model_progress(&self, m: &Model) -> Option<models::Download> {
-        if self.errors.contains_key(&m.id) || self.installed.get(&m.id) == Some(&true) {
-            return None;
-        }
+        // A concurrent scan may see the receipt before the transfer finishes.
         if let Some(a) = self.active.as_ref().filter(|a| a.id == m.id) {
             return (!a.cancel).then(|| a.progress.clone());
         }
         let received = self.partial.get(&m.id).copied().unwrap_or_default();
         let queued = self.queue.contains(&m.id);
+        if !queued && (self.errors.contains_key(&m.id) || self.installed.get(&m.id) == Some(&true))
+        {
+            return None;
+        }
         (queued || received > 0 || self.paused.contains(&m.id)).then_some(models::Download {
             status: if queued { "Queued" } else { "Paused" },
             received,
@@ -449,7 +451,7 @@ impl Workspace {
             .flex_shrink_0();
         let loading = self.library.loading.as_ref() == Some(id);
 
-        if loading && !ready {
+        if loading {
             return controls.child(note("Loading…", p).px(px(8.)));
         }
         if m.retired() && !ready {
@@ -487,8 +489,7 @@ impl Workspace {
         let id = &m.id;
         let installed = self.library.installed.get(id) == Some(&true);
         let needs_check = self.library.needs_check.contains(id);
-        let in_use = (self.cfg.stt.engine == "local" || self.cfg.stt.fallback == "local")
-            && self.cfg.stt.local_model == *id;
+        let in_use = self.model_in_use(id);
         let blocked = self.model_available(m);
         let selectable = blocked.is_none() && self.library.loading.is_none();
         let model = id.clone();
@@ -614,8 +615,8 @@ impl Workspace {
                     .child(title),
             )
             .child(self.preview_button(id, &m.label, Some(m), &preview, cx));
-        if progress.is_none() {
-            if needs_check {
+        if progress.is_none() && !self.library.transferring(id) {
+            if needs_check && self.library.loading.as_ref() != Some(id) {
                 row = row.child(
                     button(
                         p,
