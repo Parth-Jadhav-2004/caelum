@@ -27,17 +27,46 @@ Select Nightly again to review and install a newer published candidate.
 When a check finds a newer release, the app shows **New update available** with its
 version. **Review update** opens Settings → System with that version selected.
 You can dismiss the toast and return to the update controls later in the session.
-Turning off launch checks leaves manual checks available. Checking only fetches
-release metadata. Download and installation start when you confirm the version
-in Settings. The background dictation service never checks for updates.
+Turning off launch checks and automatic installation leaves manual checks available.
+Manual checks and channel changes refresh availability. The sidebar download icon
+can stage a verified package without installing it.
+
+### Windows
+
+With launch checks enabled, Caelum checks again every six hours. On Stable it
+downloads newer signed packages in the background. Choose **Update & restart**
+in the ready notification, or review the update in **Settings → System**.
+Automatic installation is opt-in and only runs on idle startup. Nightly and
+switches to older Stable versions always require confirmation.
+
+Caelum reserves the dictation session, verifies the signed manifest, length
+and SHA-256 again and starts the per-user installer with `/S`. Setup waits
+up to one minute for Caelum to exit and requires exclusive access to the
+session lock before replacing files. It restarts the app after success with
+the same settings file, including a relative `--config FILE` resolved from
+the original working directory.
+A fresh installation defaults to `%LOCALAPPDATA%\Programs\Caelum`. Updates
+stay in the registered user directory. For a machine-wide installation, have
+its administrator remove the old program first, keeping your profile, then
+use the per-user installer. Caelum never requests elevation or bypasses
+SmartScreen. Windows may warn or block unsigned executables.
+
+If setup fails or is cancelled, reopen Caelum and retry from Settings. The
+attempt marker prevents repeated automatic launches. A valid package in
+`%LOCALAPPDATA%\Caelum\updates\pending` can be reused offline. On the next
+launch Caelum checks the running version and signed build identity, including
+Stable promotions of identical candidate bytes. It keeps the applied package
+and signed metadata in the adjacent `installed` folder and moves the last
+one to `previous`. The previous installer is available after two successful
+in-app updates. Recovery is manual. Verify the saved package against fresh
+signed release metadata before using it for repair. An interrupted file
+replacement may require reinstalling. Older installers predating the restart
+handoff may require reopening Caelum.
+
+### Linux
 
 Omarchy uses the Arch package target when its system Python minor version matches
 the package. Other derivative distribution IDs are not automatically accepted.
-
-On Windows, choose **Open installer**. Caelum verifies the installer against the
-signed release manifest and exits when the installer opens. SmartScreen may prompt
-because the installer is not Authenticode-signed. Caelum checks the running version
-on next launch; if setup was cancelled, retry from Settings without downloading again.
 
 On Linux, choose **Update & restart** when an update is available to approve the download.
 **Cancel** closes the confirmation. Accepted downloads go to `$XDG_DATA_HOME/caelum/updates/pending`
@@ -149,6 +178,14 @@ sign/verify round trips, tampering, expiry, rollback rejection, download limits,
 HTTPS downgrade blocking, offline failures, staging, cancellation, privileged
 reverification, root-owned snapshots, and idle/busy daemon shutdown. No test
 performs a real privileged package installation.
+
+For Windows, record the two build IDs, installer hashes, Windows version,
+prompt count and resulting version on a fresh non-admin VM. Exercise the
+ready notification, a locked session, recording, processing, focus wait,
+retryable audio and a failed install followed by offline retry. Check synthetic
+settings, history, credentials and shortcut bindings before and after. Exercise
+manual recovery with the previous verified installer. Record any SmartScreen
+prompt as an unmet acceptance criterion.
 
 Before rollout, perform a two-version upgrade in clean VMs for every advertised
 distribution: accept/later/download/discard, cancel polkit, resume on next launch,
