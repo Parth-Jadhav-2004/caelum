@@ -1043,7 +1043,7 @@ fn delete_cmd(id: Option<String>) -> Cmd {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Entry, activity, insertion_help};
 
     #[test]
     fn insertion_help_only_suggests_copy_for_current_saved_results() {
