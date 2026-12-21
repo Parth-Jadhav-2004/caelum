@@ -452,7 +452,7 @@ impl Workspace {
         vstack()
             .child(self.setting(
                 "Automatically install updates",
-                "Verified releases only. Your system may request approval.",
+                if cfg!(windows) { "Install verified Stable updates on idle startup. Nightly requires confirmation." } else { "Verified releases only. Your system may request approval." },
                 toggle(
                     p,
                     cx,
@@ -771,7 +771,11 @@ impl Workspace {
         page = self.release_row(page, cx).when(!d.auto_install, |page| {
             page.child(self.setting(
                 "Check updates when Caelum opens",
-                "",
+                if cfg!(windows) {
+                    "Check again every six hours. Stable updates download automatically."
+                } else {
+                    ""
+                },
                 toggle(
                     p,
                     cx,

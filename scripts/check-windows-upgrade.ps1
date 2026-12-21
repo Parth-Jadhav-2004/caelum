@@ -50,6 +50,23 @@ $hashes = (Get-FileHash -LiteralPath $data).Hash -join ','
 
 Invoke-Installer $Installer '/S'
 Invoke-Installer $Installer '/S'
+# The updater must wait for exit and refuse replacement if another session wins.
+$fixture = Join-Path $env:RUNNER_TEMP 'update handoff'
+$queue = New-Item -ItemType Directory -Path "$fixture\updates\pending" -Force
+$queued = Join-Path $queue.FullName 'caelum-update.exe'
+Copy-Item -LiteralPath $Installer -Destination $queued
+$lock = [IO.File]::Open("$fixture\native.lock", 'OpenOrCreate', 'ReadWrite', 'None')
+try {
+    $parent = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile -Command "Start-Sleep -Seconds 6"'
+    $attempt = Start-Process $queued -WindowStyle Hidden -PassThru -ArgumentList "/S /UPDATEPID=$($parent.Id) /D=$legacy"
+    if ($attempt.WaitForExit(1500)) { throw 'Update did not wait for the running app' }
+    if (!$attempt.WaitForExit(90000) -or $attempt.ExitCode -ne 2) {
+        throw 'Update did not fail closed with another session active'
+    }
+    if (!(Test-Path -LiteralPath $queued)) { throw 'Failed update lost the retry package' }
+} finally {
+    $lock.Dispose()
+}
 $registration = Get-ItemProperty -LiteralPath $app
 if ($registration.DisplayName -ne 'Caelum' -or $registration.InstallLocation -ne $legacy) {
     throw 'Caelum did not upgrade in place'
