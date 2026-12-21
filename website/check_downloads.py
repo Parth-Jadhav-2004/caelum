@@ -1,4 +1,4 @@
-"""Run with uv run --with playwright python website/check_dialog.py after npm run build."""
+"""Run with uv run --with playwright python website/check_downloads.py after npm run build."""
 
 import json
 import os
@@ -53,15 +53,39 @@ def check():
         page = browser.new_page()
         page.goto(BASE + "/docs/")
         expect(page.get_by_text(f"Stable release · Caelum {manifest['version']}")).to_be_visible()
-        page.goto(BASE)
-        page.get_by_role("button", name=f"Download Caelum {manifest['version']}").first.click()
-        expect(page.get_by_role("dialog")).to_contain_text(f"Caelum {manifest['version']}")
         page.close()
 
-        browser.close()
+        for platform, agent, target in [
+            ("Win32", "Windows NT 10.0; Win64; x64", "windows"),
+            ("Linux x86_64", "Linux x86_64 Ubuntu/24.04", "ubuntu-2404"),
+        ]:
+            item = next((p for p in packages if p["id"] == target), None)
+            if not item:
+                continue
+            page = browser.new_page(user_agent=agent)
+            page.add_init_script(f"""
+                Object.defineProperty(navigator, "platform", {{value: "{platform}"}});
+                Object.defineProperty(navigator, "userAgentData", {{value: {{
+                    getHighEntropyValues: async () => ({{architecture: "x86", bitness: "64"}})
+                }}}});
+            """)
+            expected = manifest["checksumsUrl"].rsplit("/", 1)[0] + "/" + item["file"]
+            page.route("https://github.com/**", lambda route: route.fulfill(
+                headers={"Content-Disposition": "attachment; filename=test.bin"}, body="test"
+            ))
+            page.goto(BASE)
+            link = page.get_by_role("link", name="Download Caelum")
+            expect(link).to_have_attribute("href", expected)
+            if target == "windows":
+                expect(page.get_by_text("Unsigned installer.", exact=False)).to_be_visible()
+            with page.expect_download() as download:
+                link.click()
+            assert download.value.url == expected
+            expect(page.get_by_role("dialog")).to_have_count(0)
+            page.get_by_role("button", name="All packages and checksums").click()
+            expect(page.get_by_text(item["sha256"], exact=True)).to_be_visible()
+            page.close()
 
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel="msedge" if os.name == "nt" else None)
         # Windows on ARM can expose an x64 user agent under emulation.
         page = browser.new_page(user_agent="Windows NT 10.0; Win64; x64")
         page.add_init_script("""
@@ -71,27 +95,20 @@ def check():
             }});
         """)
         page.goto(BASE)
-        page.get_by_role("button", name="Download Caelum").first.click()
-        dialog = page.get_by_role("dialog")
-        picker = dialog.get_by_role("combobox")
-        expect(dialog).to_contain_text("No build for this processor")
-        expect(picker).to_have_text("Choose a package")
-        expect(dialog.get_by_role("link", name="Download")).to_have_count(0)
-        picker.press("Enter")
-        page.keyboard.press("Home")
-        page.keyboard.press("Enter")
+        expect(page.get_by_text("No build for this processor.", exact=False)).to_be_visible()
+        link = page.get_by_role("link", name="Download Caelum")
+        expect(link).to_have_count(0)
+        page.get_by_role("button", name="Choose a download").press("Enter")
+        picker = page.get_by_role("combobox")
+        expect(picker).to_have_value("")
+        picker.press("ArrowDown")
         for item in packages:
-            if item != packages[0]:
-                picker.click()
-                page.get_by_role("option", name=item["name"], exact=True).click()
-            expect(dialog.get_by_text(item["sha256"], exact=True)).to_be_visible()
-            link = dialog.get_by_role("link", name="Download")
+            picker.select_option(item["id"])
+            expect(page.get_by_text(item["sha256"], exact=True)).to_be_visible()
             expected = manifest["checksumsUrl"].rsplit("/", 1)[0] + "/" + item["file"]
             expect(link).to_have_attribute("href", expected)
             guide = "/docs/windows/" if item["manager"] == "exe" else "/docs/linux/"
-            expect(dialog.get_by_role("link", name="Installation guide")).to_have_attribute("href", guide)
-        page.keyboard.press("Escape")
-        expect(dialog).to_have_count(0)
+            expect(page.get_by_role("link", name="Installation guide")).to_have_attribute("href", guide)
         page.close()
 
         page = browser.new_page(user_agent="Linux")
@@ -100,13 +117,11 @@ def check():
             Object.defineProperty(navigator, "userAgentData", {value: undefined});
         """)
         page.goto(BASE)
-        page.get_by_role("button", name="Download Caelum").first.click()
-        dialog = page.get_by_role("dialog")
-        picker = dialog.get_by_role("combobox")
-        expect(picker).to_have_text("Choose a package")
-        expect(dialog.get_by_role("link", name="Download")).to_have_count(0)
-        picker.click()
-        expect(page.get_by_role("option")).to_have_count(len(packages))
+        page.get_by_role("button", name="Choose a download").click()
+        picker = page.get_by_role("combobox")
+        expect(picker).to_have_value("")
+        expect(page.get_by_role("link", name="Download Caelum")).to_have_count(0)
+        expect(picker.get_by_role("option")).to_have_count(len(packages) + 1)
 
         # The manifest is bundled at build time. Remove its inventory key
         # only in this browser, leaving the signed release and build intact.
@@ -120,10 +135,9 @@ def check():
 
         page.route("**/*.js", without_inventory)
         page.reload()
-        page.get_by_role("button", name="Download Caelum").first.click()
-        expect(dialog).to_contain_text("Verified downloads are unavailable.")
+        expect(page.get_by_text("Verified downloads are unavailable.")).to_be_visible()
         expect(picker).to_have_count(0)
-        expect(dialog.get_by_role("link")).to_have_count(0)
+        expect(page.get_by_role("link", name="Download Caelum")).to_have_count(0)
         browser.close()
 
 

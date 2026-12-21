@@ -4,7 +4,7 @@ Choose a package for your x86-64 distribution or use the portable AppImage. {{ap
 
 ## Choose a package
 
-Select **Download Caelum** on the [Caelum homepage](/). Choose the package that matches your distribution and version. If the menu cannot identify your distribution, select it manually.
+Check the distribution and version on the [Caelum homepage](/). If you see **Choose a download**, select your package first. Select **Download Caelum** to start the download.
 
 - **Ubuntu or Debian** uses a DEB package.
 - **Fedora** uses an RPM package.
@@ -19,7 +19,7 @@ In a terminal, open the download directory and run the following command with th
 sha256sum ./PACKAGE_FILENAME
 ~~~
 
-Compare the result with the signed SHA-256 value in the download dialog. If it matches, run the **Install command** shown for your package. For AppImage, that command makes the file executable and launches it.
+Compare the result with the signed SHA-256 value under **All packages and checksums**. If it matches, run the **Install command** shown for your package. For AppImage, that command makes the file executable and launches it.
 
 ## Set your shortcut
 
