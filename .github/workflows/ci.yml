@@ -85,6 +85,7 @@ jobs:
       - run: npm ci --prefix website
       - run: node --test website/release-check.mjs
       - run: npm run build --prefix website
+      - run: node --test website/share-check.mjs
 
   linux:
     name: GPUI / ubuntu-24.04
