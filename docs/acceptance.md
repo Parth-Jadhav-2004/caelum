@@ -58,6 +58,8 @@ Run live desktop checks in a disposable VM with a dedicated session, synthetic a
 
 ## Package smoke tests
 
+- In an X11 Chrome input, select “hello” with the caret at the end and dictate “world”. Confirm the selection collapses, the replacement appears once and Home shows no undelivered result.
+
 - On Ubuntu, hide Caelum with a working tray. Stop the StatusNotifierWatcher and verify the window reopens. Restore the watcher and check tray activation again.
 - Upgrade a disposable 0.5.8 installation through its signed updater. Verify that the original helper reports success and the installed build matches the signed manifest.
 

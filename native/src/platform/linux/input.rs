@@ -234,7 +234,8 @@ impl Target {
             return Ok(Delivery::Failed);
         };
         let root = c.query_tree(xid)?.reply()?.root;
-        let Some(before) = atspi::caret(field) else {
+        let terminal = self.window.terminal || matches!(self.focus, Probe::Keys(_, true));
+        let Some(before) = atspi::caret(field, terminal) else {
             return Ok(Delivery::Failed);
         };
         if locked()
@@ -268,7 +269,7 @@ impl Target {
         c.flush()?;
         for _ in 0..5 {
             thread::sleep(Duration::from_millis(30));
-            if atspi::caret(field).is_some_and(|after| after != before) {
+            if atspi::caret(field, terminal).is_some_and(|after| before.confirms_edit(&after)) {
                 return Ok(Delivery::Inserted);
             }
         }

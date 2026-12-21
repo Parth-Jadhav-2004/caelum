@@ -293,18 +293,38 @@ async fn application(
 }
 
 // A successful XSendEvent only confirms that X11 accepted the request.
-// Read numeric offsets, never the user's text, to detect ignored batches.
-pub(super) fn caret(field: &Field) -> Option<i32> {
+// Read only numeric caret and selection state, never the user's text.
+pub(super) struct Caret {
+    offset: i32,
+    selections: Option<i32>,
+}
+
+impl Caret {
+    pub(super) fn confirms_edit(&self, after: &Self) -> bool {
+        // Replacing a selection of equal length can leave the offset unchanged.
+        self.offset != after.offset || (self.selections == Some(1) && after.selections == Some(0))
+    }
+}
+
+pub(super) fn caret(field: &Field, terminal: bool) -> Option<Caret> {
     smol::block_on(timeout(350, async {
         let (bus, id) = connect().await?;
         ensure!(id == field.bus_id, "Accessibility bus changed.");
         let offset: i32 = property(&bus, &field.owner, &field.path, TEXT, "CaretOffset")
             .await?
             .try_into()?;
-        Ok(offset)
+        ensure!(offset >= 0, "No caret.");
+        // A terminal's selection is independent of its input cursor.
+        let selections = if terminal {
+            None
+        } else {
+            call(&bus, &field.owner, &field.path, TEXT, "GetNSelections", &())
+                .await
+                .ok()
+        };
+        Ok(Caret { offset, selections })
     }))
     .ok()
-    .filter(|offset| *offset >= 0)
 }
 
 pub(super) fn focused(pid: Option<u32>) -> Probe {
@@ -434,6 +454,25 @@ mod tests {
         assert!(!insertion_focus(&[0], &[1 << EDITABLE_STATE], || true));
         assert!(!insertion_focus(&[0], &[1 << FOCUSED], || true));
     }
+    #[test]
+    fn equal_length_replacement_requires_a_confirmed_selection_collapse() {
+        let at_end = |selections| Caret {
+            offset: 5,
+            selections,
+        };
+        let selected = at_end(Some(1));
+        let collapsed = at_end(Some(0));
+        assert!(selected.confirms_edit(&collapsed));
+        assert!(!selected.confirms_edit(&selected));
+        assert!(!collapsed.confirms_edit(&collapsed));
+        assert!(!selected.confirms_edit(&at_end(None)));
+        assert!(!at_end(None).confirms_edit(&collapsed));
+        assert!(collapsed.confirms_edit(&Caret {
+            offset: 6,
+            selections: None
+        }));
+    }
+
     #[test]
     fn only_focused_terminal_or_editable_entry_gets_direct_keys() {
         let text = [TEXT.to_owned()];
