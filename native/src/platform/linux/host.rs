@@ -6,11 +6,20 @@ use smol::{future::race, stream::StreamExt};
 use std::time::Instant;
 
 struct Tray {
+    ui: Inbox,
     state: TrayState,
     hotkey: String,
     control: Control,
 }
 impl ksni::Tray for Tray {
+    // ksni stays alive across watcher loss, so is_closed() alone misses it.
+    fn watcher_offline(&self, _: ksni::OfflineReason) -> bool {
+        let _ = self.ui.try_send(Event::Tray(false));
+        true
+    }
+    fn watcher_online(&self) {
+        let _ = self.ui.try_send(Event::Tray(true));
+    }
     fn id(&self) -> String {
         "io.caelum.Dictation".into()
     }
@@ -159,6 +168,7 @@ fn pump(
         None
     } else {
         Tray {
+            ui: ui.clone(),
             control: control.clone(),
             state: TrayState::default(),
             hotkey: cfg.hotkey.clone(),

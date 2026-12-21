@@ -4,6 +4,8 @@ Branch from `dev` and target changes there. Update this guide when a change move
 
 ## Rust and GPUI desktop
 
+On Linux, reopen hidden windows on StatusNotifierWatcher loss and allow tray hiding again after reconnection. Official Linux packages include the build record and public key under /opt/caelum/lib/caelum so the running 0.5.8 updater can confirm the upgrade.
+
 Settings > About shows the build version, Caelum license and third-party notices offline. Package both documents as text files in the licenses directory.
 
 Allow temporary focus loss. Revalidate the original field before insertion. If it is away when transcription finishes, wait up to 60 seconds with only the finished text, then show the undelivered result on Home. Escape and lock cancel the wait. Never retry after dispatch.
