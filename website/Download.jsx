@@ -88,6 +88,15 @@ function Packages() {
             {item.file} · {(item.size / 1048576).toFixed(1)} MiB
           </p>
           <CopyLine value={item.sha256} label="Signed SHA-256" />
+          {item.manager === "exe" && (
+            <p>
+              The Windows installer is unsigned, so SmartScreen may warn you.
+              Check the file’s SHA-256 against{" "}
+              <a href={release.checksumsUrl} {...newTab}>SHA256SUMS</a> before
+              opening it. Only if the hash matches and you trust the source,
+              choose <strong>More info</strong> then <strong>Run anyway</strong>.
+            </p>
+          )}
           {item.command && (
             <CopyLine value={item.command} label="Install command" />
           )}
