@@ -38,6 +38,8 @@ pub fn distribution(args: &[String]) -> Result<Option<&str>> {
 fn destination(path: &Path) -> Result<PathBuf> {
     Ok(if let Ok(name) = path.strip_prefix("lib/caelum") {
         Path::new("opt/caelum/bin").join(name)
+    } else if let Ok(name) = path.strip_prefix("legacy-update") {
+        Path::new("opt/caelum/lib/caelum").join(name)
     } else if path.starts_with("share") {
         Path::new("usr").join(path)
     } else {
@@ -375,7 +377,33 @@ fn appimage(root: &Path, work: &Path) -> Result<String> {
     Ok(name)
 }
 
+// The running 0.5.8 updater re-reads these files after the package manager
+// replaces it. Keep its build check working without shipping a Python runtime.
+fn legacy_update(stage: &Path, target: &str, build: &str, rc: Option<&str>) -> Result<()> {
+    let mut info = serde_json::json!({"version": VERSION, "build": build, "target": target});
+    if let Some(rc) = rc.filter(|s| !s.is_empty()) {
+        info["rc_number"] = rc.into();
+    }
+    let dir = stage.join("legacy-update");
+    fs::create_dir(&dir)?;
+    fs::write(dir.join("release.json"), serde_json::to_vec(&info)?)?;
+    fs::write(
+        dir.join("update-public.pem"),
+        include_bytes!("../assets/update-public.pem"),
+    )?;
+    Ok(())
+}
+
 pub fn build(target: &str, stage: &Path, work: &Path, size: u64, epoch: u64) -> Result<String> {
+    if target != "appimage" && env::var("CAELUM_RELEASE_TARGET").as_deref() == Ok(target) {
+        let build = env::var("CAELUM_BUILD_ID")?;
+        legacy_update(
+            stage,
+            target,
+            &build,
+            env::var("CAELUM_RC_NUMBER").ok().as_deref(),
+        )?;
+    }
     match target {
         "ubuntu-24.04" | "ubuntu-26.04" | "debian-12" => deb(target, stage, work, size, epoch),
         "arch" => arch(stage, work, size, epoch),
@@ -520,6 +548,13 @@ mod tests {
         fs::create_dir(stage.join("licenses"))?;
         fs::write(stage.join("licenses/LICENSE.txt"), b"license")?;
         fs::write(stage.join("licenses/THIRD_PARTY_NOTICES.txt"), b"notices")?;
+        legacy_update(&stage, "debian-12", "123.2", Some("13"))?;
+        let info: Value =
+            serde_json::from_slice(&fs::read(stage.join("legacy-update/release.json"))?)?;
+        assert_eq!(info["build"], "123.2");
+        assert_eq!(info["target"], "debian-12");
+        assert_eq!(info["version"], VERSION);
+        assert_eq!(info["rc_number"], "13");
         let name = deb("debian-12", &stage, temp.path(), 2049, 12)?;
         let bytes = fs::read(temp.path().join(name))?;
         assert!(bytes.starts_with(b"!<arch>\n"));
@@ -561,6 +596,12 @@ mod tests {
                 assert_eq!(entries[Path::new("opt/caelum/bin")], (0o755, None));
                 assert_eq!(entries[Path::new("usr/bin")], (0o755, None));
                 assert_eq!(entries[Path::new(EXECUTABLE)], (0o755, None));
+                for name in ["release.json", "update-public.pem"] {
+                    assert_eq!(
+                        entries[&Path::new("opt/caelum/lib/caelum").join(name)],
+                        (0o644, None)
+                    );
+                }
                 assert_eq!(
                     entries[Path::new("opt/caelum/bin/libfoo.so")],
                     (0o644, None)
