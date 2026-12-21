@@ -244,12 +244,10 @@ impl Target {
         {
             return Ok(Delivery::AwaitFocus);
         }
-        // Address the captured child directly. Never replay an uncertain batch.
+        // VTE's focus child selects no key events. A zero mask addresses the
+        // creating client directly without propagating to a window ancestor.
         for (detail, shift) in plan {
-            for (response_type, mask) in [
-                (KEY_PRESS_EVENT, EventMask::KEY_PRESS),
-                (KEY_RELEASE_EVENT, EventMask::KEY_RELEASE),
-            ] {
+            for response_type in [KEY_PRESS_EVENT, KEY_RELEASE_EVENT] {
                 let event = KeyPressEvent {
                     response_type,
                     detail,
@@ -263,7 +261,8 @@ impl Target {
                     same_screen: true,
                     ..Default::default()
                 };
-                c.send_event(false, xid, mask, event)?.ignore_error();
+                c.send_event(false, xid, EventMask::NO_EVENT, event)?
+                    .ignore_error();
             }
         }
         c.flush()?;
