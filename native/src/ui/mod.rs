@@ -253,6 +253,7 @@ struct Workspace {
     confirm: Option<Pending>,
     expanded: Option<&'static str>,
     devices: Vec<audio::InputDevice>,
+    device_scan: u64,
     dirty: bool,
     provider_checked: bool,
     fields: HashMap<&'static str, Entity<InputState>>,
@@ -344,6 +345,7 @@ impl Workspace {
             confirm: None,
             expanded: None,
             devices: Vec::new(),
+            device_scan: 0,
             dirty: false,
             provider_checked: false,
             fields: HashMap::new(),
@@ -735,9 +737,15 @@ impl Workspace {
         self.control.send(CaptureAction::TestShortcut(false));
     }
     fn refresh_devices(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        background(w, cx, audio::devices, |v, result, _, _| match result {
-            Ok(list) => v.devices = list,
-            Err(e) => v.error(e.to_string()),
+        self.device_scan += 1;
+        let scan = self.device_scan;
+        background(w, cx, audio::devices, move |v, result, _, _| {
+            if scan == v.device_scan {
+                match result {
+                    Ok(list) => v.update_devices(list),
+                    Err(e) => v.error(e.to_string()),
+                }
+            }
         });
     }
     fn refresh(&mut self, w: &mut Window, cx: &mut Context<Self>) {
