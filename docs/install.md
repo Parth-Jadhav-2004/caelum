@@ -1,14 +1,14 @@
 # Install Caelum
 
-Open the [Caelum download page](https://caelum.parthjadhav.dev/), choose your operating system, and download **one** package into an empty folder. The page publishes package names and SHA-256 hashes only after verifying Caelum's Ed25519-signed release metadata against the keys committed to the repository. Open a terminal in the download folder and compare your package with the page's **Signed SHA-256** value before running it.
+Open the [Caelum download page](https://caelum.parthjadhav.dev/), select **Download Caelum** and download **one** package into an empty folder. The [release inventory](../website/release.json) records SHA-256 hashes from authenticated release metadata. Find the exact release version and filename and use its `sha256` value. Stop if the version, filename or hash differs. Open a terminal in the download folder.
 
-**Windows x64:** In PowerShell, run the command below. Compare the hash with **Signed SHA-256** on the download page. If they match, open the installer. Windows SmartScreen may warn that the installer is unsigned. See [Windows setup](windows.md) for details.
+**Windows x64:** In PowerShell, run the command below. Compare the hash with the inventory value. If they match, open the installer. Windows SmartScreen may warn that the installer is unsigned. See [Windows setup](windows.md) for details.
 
 ```powershell
 Get-FileHash -Algorithm SHA256 .\caelum-*-x64-setup.exe
 ```
 
-**Linux x86-64:** Choose the package for your exact distribution and version. Hash the download first, then compare the result with **Signed SHA-256** on the download page:
+**Linux x86-64:** Choose the package for your exact distribution and version. Hash the download first, then compare the result with the inventory value:
 
 ```sh
 sha256sum ./YOUR_DOWNLOADED_PACKAGE
@@ -21,7 +21,7 @@ Run only the command for your download after its hash matches exactly:
 - **Arch Linux** (`.pkg.tar.zst`): `sudo pacman -U ./caelum-*.pkg.tar.zst`
 - **AppImage** (Ubuntu 24.04-compatible userspace with WebKitGTK 4.1 and PortAudio): `chmod +x ./caelum-*.AppImage`, then `./caelum-*.AppImage`. The native Hyprland overlay also needs GTK 4, gtk4-layer-shell, and their introspection typelibs.
 
-`SHA256SUMS` remains available as a convenience list, but a checksum downloaded beside a package is not independent authentication. Use the signed value shown on the download page as the trusted comparison.
+`SHA256SUMS` remains available as a convenience list, but a checksum downloaded beside a package is not independent authentication. Use the verified release inventory.
 
 
 Open Caelum from the app launcher and follow the [first dictation guide](user-guide.md). For updates, use **Settings → System**. See [update channels](updates.md) for package support and verification.

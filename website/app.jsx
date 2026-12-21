@@ -7,7 +7,7 @@ import {
   Plus,
   ChevronDown,
 } from "lucide-react";
-import Installer, { nativeDesktop, Packages, useDownload } from "./Download";
+import Installer, { nativeDesktop } from "./Download";
 import Scene from "./Scene";
 import Demo from "./Demo";
 
@@ -186,7 +186,6 @@ const footerGroups = [
   }),
 ];
 export default function App() {
-  const download = useDownload();
   return (
     <>
       <main>
@@ -225,7 +224,7 @@ export default function App() {
               <br />
               Free, open source, and yours to run offline.
             </p>
-            <Installer detected={download.detected}>
+            <Installer>
               <Primitive.a className="btn secondary" href="#demo">
                 <CirclePlay size={20} />
                 Watch demo
@@ -245,7 +244,6 @@ export default function App() {
         <FAQ />
       </main>
       <footer>
-        <Packages {...download} />
         <div className="footerMain">
           <div id="about">
             <Brand />

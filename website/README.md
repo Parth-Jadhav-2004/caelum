@@ -47,12 +47,11 @@ same repository-owned trust policy as the app, and accepts packages only when
 their exact names, sizes, and hashes are authenticated by that metadata. It also
 requires the convenience `SHA256SUMS` list and verifies each package URL with
 HTTP HEAD. Missing signed targets and packages returning 404 are omitted; invalid,
-expired, mismatched, or untrusted metadata aborts publication. Users compare their
-download with the signed hash displayed by the page.
+expired, mismatched, or untrusted metadata aborts publication. Keep hashes in the build inventory and out of the public interface.
 
 ## Product and design
 
-Edit the app previews and looping shortcut sequence in `Demo.jsx`, the online and offline model cards and FAQs in `app.jsx`, direct downloads and the inline package selector in `Download.jsx` and the river in `Scene.jsx`. The demo shows the meter while the keys are held, hides it on release and then inserts the example in the app field. It never accesses the microphone. Reduced motion shows the finished text.
+Edit the app previews and looping shortcut sequence in `Demo.jsx`, the online and offline model cards and FAQs in `app.jsx`, direct downloads and fallback package links in `Download.jsx` and the river in `Scene.jsx`. The demo shows the meter while the keys are held, hides it on release and then inserts the example in the app field. It never accesses the microphone. Reduced motion shows the finished text.
 
 ## Publication and qualification
 
@@ -73,7 +72,7 @@ On 2026-12-21 the public domain served `76e57d4` from `ci/route-pr-checks`. That
 ### Check and publish a site change
 
 1. Match the PR head SHA to the Vercel deployment. Check the GitHub job results separately. Website and public guide changes should build without desktop packaging. For README-only and desktop-only changes, inspect the ignored build log and the previous successful deployment on that branch. A first preview can build. Check a subsequent change with a known comparison commit for a skip. For mixed changes, check every affected job.
-2. On the preview, open Home and the guides, check production canonical URLs and follow each sitemap path on the preview host. Test keyboard package selection. Compare each download link and SHA-256 with the [verified inventory](#releases-and-downloads). To leave the checkout unchanged, append `--output <temporary-file>` to the generator command. The site bundles the inventory into JavaScript. There is no public /release.json endpoint.
+2. On the preview, open Home and the guides, check production canonical URLs and follow each sitemap path on the preview host. Test keyboard navigation of fallback package links. Compare each download link and SHA-256 with the [verified inventory](#releases-and-downloads). To leave the checkout unchanged, append `--output <temporary-file>` to the generator command. The site bundles the inventory into JavaScript. There is no public /release.json endpoint.
 3. Record the previous good production deployment ID. Promote the approved preview for a production rebuild. If identical bytes are required, stage a production build without assigning domains, test it and assign production to that deployment. Neither path needs a desktop candidate.
 4. Confirm the public alias resolves to the approved production deployment and commit. Repeat the checks signed out on the custom domain. Verify /robots.txt advertises the production sitemap and every sitemap URL responds successfully.
 

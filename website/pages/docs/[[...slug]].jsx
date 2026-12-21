@@ -9,8 +9,8 @@ import { siteOrigin, sections, docUrl, repo, newTab } from "../../navigation";
 
 const descriptions = {
   "": "Set up Caelum, choose a speech engine and dictate into your first text field.",
-  windows: "Download and verify the Caelum installer, set up voice dictation and try your first shortcut on Windows.",
-  linux: "Choose a Caelum package for your Linux distribution, verify the download and set up voice dictation.",
+  windows: "Download the Caelum installer, set up voice dictation and try your first shortcut on Windows.",
+  linux: "Choose a Caelum package for your Linux distribution and set up voice dictation.",
   troubleshooting: "Resolve common problems with Caelum shortcuts, microphones and transcription.",
   about: "Learn how Caelum brings voice dictation to Windows and Linux.",
   changelog: "See what changed in the latest stable release of Caelum.",
@@ -43,16 +43,23 @@ export async function getStaticProps({ params }) {
     "utf8",
   );
   if (slug === "windows" && !guideInfo.installer) {
-    source = "# Install on Windows\n\nNo verified Windows installer is available for this release.";
+    source = "# Install on Windows\n\nNo Windows installer is available for this release.";
   }
   if (file.startsWith("website/guides/")) {
     source = source.replace(/{{(appImage|installer|microphoneTab)}}/g, (_, key) => guideInfo[key]);
+  }
+  if (slug === "notices") {
+    source = source.replace("SHA-256, licence", "licence")
+      .replace(/; SHA-256:\s*`[a-f0-9]{64}`/g, "");
   }
   if (slug === "changelog") {
     const start = source.split("\n").findIndex(line => line.trim() === "## " + stableVersion);
     source = start < 0
       ? "# Changelog\n\nRelease notes are unavailable for this version."
-      : "# Changelog\n\n" + source.split("\n").slice(start).join("\n");
+      : "# Changelog\n\n" + source.split("\n").slice(start).join("\n")
+          .split(/(?:\r?\n){2,}/).filter(block => !/SHA-?256|checksum|signing key|verification key/i.test(block)).join("\n\n")
+          .replace(/\*\*Windows installation\*\*[\s\S]*?(?=\*\*What changed\*\*)/, "")
+          + "\n\n[Full release notes](" + repo + "/releases)";
   }
   const md = new MarkdownIt({ html: false });
   md.renderer.rules.link_open = (tokens, idx, options, env, renderer) => {
