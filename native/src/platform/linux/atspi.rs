@@ -294,15 +294,31 @@ async fn application(
 
 // A successful XSendEvent only confirms that X11 accepted the request.
 // Read only numeric caret and selection state, never the user's text.
-pub(super) struct Caret {
-    offset: i32,
-    selections: Option<i32>,
+pub(super) enum Caret {
+    Terminal(i32),
+    Entry { start: i32, end: i32, count: i32 },
 }
 
 impl Caret {
-    pub(super) fn confirms_edit(&self, after: &Self) -> bool {
-        // Replacing a selection of equal length can leave the offset unchanged.
-        self.offset != after.offset || (self.selections == Some(1) && after.selections == Some(0))
+    pub(super) fn confirms_edit(&self, after: &Self, added: i32) -> bool {
+        match (self, after) {
+            // Terminal offsets follow the screen grid and can wrap or scroll.
+            (Self::Terminal(a), Self::Terminal(b)) => a != b,
+            (
+                Self::Entry { start, end, count },
+                Self::Entry {
+                    start: a,
+                    end: b,
+                    count: total,
+                },
+            ) => {
+                // A maxlength limit can collapse the selection after just a prefix.
+                a == b
+                    && start.checked_add(added) == Some(*a)
+                    && (count - (end - start)).checked_add(added) == Some(*total)
+            }
+            _ => false,
+        }
     }
 }
 
@@ -315,14 +331,28 @@ pub(super) fn caret(field: &Field, terminal: bool) -> Option<Caret> {
             .try_into()?;
         ensure!(offset >= 0, "No caret.");
         // A terminal's selection is independent of its input cursor.
-        let selections = if terminal {
-            None
+        if terminal {
+            return Ok(Caret::Terminal(offset));
+        }
+        let (owner, path) = (&field.owner, &field.path);
+        let count: i32 = property(&bus, owner, path, TEXT, "CharacterCount")
+            .await?
+            .try_into()?;
+        let selections: i32 = call(&bus, owner, path, TEXT, "GetNSelections", &()).await?;
+        ensure!(matches!(selections, 0 | 1), "Ambiguous selection.");
+        let (start, end) = if selections == 1 {
+            let (a, b): (i32, i32) =
+                call(&bus, owner, path, TEXT, "GetSelection", &(0i32,)).await?;
+            ensure!(
+                a != b && (offset == a || offset == b),
+                "Inconsistent selection."
+            );
+            (a.min(b), a.max(b))
         } else {
-            call(&bus, &field.owner, &field.path, TEXT, "GetNSelections", &())
-                .await
-                .ok()
+            (offset, offset)
         };
-        Ok(Caret { offset, selections })
+        ensure!(start >= 0 && end <= count, "Invalid text range.");
+        Ok(Caret::Entry { start, end, count })
     }))
     .ok()
 }
@@ -455,22 +485,21 @@ mod tests {
         assert!(!insertion_focus(&[0], &[1 << FOCUSED], || true));
     }
     #[test]
-    fn equal_length_replacement_requires_a_confirmed_selection_collapse() {
-        let at_end = |selections| Caret {
-            offset: 5,
-            selections,
-        };
-        let selected = at_end(Some(1));
-        let collapsed = at_end(Some(0));
-        assert!(selected.confirms_edit(&collapsed));
-        assert!(!selected.confirms_edit(&selected));
-        assert!(!collapsed.confirms_edit(&collapsed));
-        assert!(!selected.confirms_edit(&at_end(None)));
-        assert!(!at_end(None).confirms_edit(&collapsed));
-        assert!(collapsed.confirms_edit(&Caret {
-            offset: 6,
-            selections: None
-        }));
+    fn entry_requires_the_full_batch_after_replacing_any_selection() {
+        let entry = |start, end, count| Caret::Entry { start, end, count };
+        let empty = entry(0, 0, 0);
+        let five = entry(5, 5, 5);
+        assert!(!empty.confirms_edit(&five, 11));
+        assert!(empty.confirms_edit(&entry(11, 11, 11), 11));
+        let selected = entry(0, 5, 5);
+        assert!(selected.confirms_edit(&five, 5));
+        assert!(!selected.confirms_edit(&selected, 5));
+        assert!(!selected.confirms_edit(&five, 11));
+        let middle = entry(2, 6, 9);
+        assert!(middle.confirms_edit(&entry(5, 5, 8), 3));
+        assert!(!middle.confirms_edit(&entry(5, 5, 9), 3));
+        assert!(!middle.confirms_edit(&entry(4, 4, 8), 3));
+        assert!(!five.confirms_edit(&five, i32::MAX));
     }
 
     #[test]

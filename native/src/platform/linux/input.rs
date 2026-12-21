@@ -247,6 +247,7 @@ impl Target {
         }
         // VTE's focus child selects no key events. A zero mask addresses the
         // creating client directly without propagating to a window ancestor.
+        let added = i32::try_from(plan.len())?;
         for (detail, shift) in plan {
             for response_type in [KEY_PRESS_EVENT, KEY_RELEASE_EVENT] {
                 let event = KeyPressEvent {
@@ -269,7 +270,9 @@ impl Target {
         c.flush()?;
         for _ in 0..5 {
             thread::sleep(Duration::from_millis(30));
-            if atspi::caret(field, terminal).is_some_and(|after| before.confirms_edit(&after)) {
+            if atspi::caret(field, terminal)
+                .is_some_and(|after| before.confirms_edit(&after, added))
+            {
                 return Ok(Delivery::Inserted);
             }
         }
