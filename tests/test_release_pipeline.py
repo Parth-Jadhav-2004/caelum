@@ -386,6 +386,35 @@ def test_production_reuses_manual_dev_run_only_for_identical_merge_tree(tmp_path
         resolver.main()
 
 
+def test_qualification_draft_requires_reviewed_bytes_and_manual_evidence(release_candidate, tmp_path):
+    assets, identity, _ = release_candidate
+    output = tmp_path / "qualification.json"
+    args = assets, identity["sha"], identity["run_id"], identity["run_attempt"]
+    with pytest.raises(ValueError, match="RC number"):
+        preview.draft_qualification(*args, "2", output)
+    preview.draft_qualification(*args, "1", output)
+    manifest = json.loads((assets / "candidate.json").read_text())
+    record = json.loads(output.read_text())
+    assert record["packages"] == {
+        name: hashlib.sha256((assets / name).read_bytes()).hexdigest()
+        for name in set(candidate.package_names(identity["version"]).values())
+        | candidate.desktop_assets(identity["version"])
+    }
+    assert record["windows"] == record["linux"] == record["limitations"] == ""
+    with pytest.raises(ValueError, match="Missing qualification"):
+        preview.check_qualification(manifest, output.read_text())
+    record.update(windows="W1", linux="L1", limitations="none")
+    preview.check_qualification(manifest, json.dumps(record))
+    output.write_text(json.dumps(record))
+    with pytest.raises(FileExistsError):
+        preview.draft_qualification(*args, "1", output)
+    assert json.loads(output.read_text()) == record
+    (assets / next(iter(record["packages"]))).write_bytes(b"altered")
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        preview.draft_qualification(*args, "1", tmp_path / "altered.json")
+    assert not (tmp_path / "altered.json").exists()
+
+
 def test_qualification_matches_reviewed_packages_and_run():
     manifest = {
         "version": "0.5.9", "run_id": "123", "run_attempt": "2", "rc_number": "1",

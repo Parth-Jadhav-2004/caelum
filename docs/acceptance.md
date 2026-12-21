@@ -76,8 +76,7 @@ Use a disposable account on Ubuntu GNOME Wayland, KDE Plasma Wayland, and one X1
 
 Before recording, agree on the synthetic phrase **“Start Caelum test number forty two and finish here.”** Require both boundary words, the name and number (digits or words), no missing content, and no invented words on silence. Report counts/pass/fail rather than retaining private speech. Repeat on a built-in and USB/Bluetooth mic, unplug/reconnect, switch away from a wrong input and retry. Complete the lifecycle list above, keyboard-only, screen reader and 200% scaling. Hyprland needs its own hold/release, HUD and original-window insertion test before showing it in launch media.
 
-For upgrades, seed disposable stable 0.4.2 settings and history, snapshot the VM, exercise signature/hash rejection and a correctly signed staged update through polkit, restart and verify preserved settings/history. Rehearse restoring the snapshot. Use a controlled staging trust setup for rehearsal, never the production signing secret on a test machine, and record which trust path was tested. A manual RC package install is not a signed updater test. Leave main gated if an authorized signed rehearsal is unavailable.
-
+Run the [signed upgrade and rollback rehearsal](#upgrade-from-signed-v058-and-roll-back) separately from clean installation. Keep any older profile migration checks separate.
 
 For channel-aware packages, seed an existing Stable profile with launch checks off.
 Check manually, opt into Nightly, install two numbered RCs of the same base
@@ -86,11 +85,29 @@ authorization or Windows Setup. Return to Stable with an RC staged and verify
 the RC can no longer be installed. Exercise promotion from both the accepted RC
 and a different RC, and confirm settings, history and the launch-check preference.
 
+## Exact RC session log
+
+Start clean on Windows 11 x64 and Ubuntu 24.04 x86-64 in disposable VMs. Record tester, date, OS build, desktop/session, RC tag, SHA, run, attempt, package name, SHA-256 and trust path. Compare the download with the verified signed manifest and the [qualification draft](releasing.md#promote-the-accepted-bytes-to-stable). Stop on any mismatch.
+
+Use one row per action per session, including the upgrade steps below. Record **passed**, **failed**, **unsupported** or **untested**, the observation, and a reference to a redacted screenshot or video where available. Keep keys, audio and transcripts out of evidence.
+
+| Action | Result | Observation or limitation | Evidence |
+| --- | --- | --- | --- |
+| | | | |
+
+- Install and launch, recording any SmartScreen prompt. Complete setup, deny microphone access and recover.
+- Interrupt, resume and cancel model downloads. Finish a download and dictate offline with networking disabled. Test Cloud separately with consent.
+- Hold to talk in an editor, browser and terminal. Test toggle mode, rebind the shortcut, drag and hide the pill, and dictate a list.
+- Close the target and check View transcript. Test History Copy and Remember this correction separately.
+- Check start at login after signing in again, tray Quit, update channel checks and uninstall.
+
 ## Upgrade from signed v0.5.8 and roll back
 
 Use disposable Windows and Linux desktops with empty homes and synthetic data. Record the OS, session, RC tag, source SHA, run, attempt, package name, SHA-256 and trust path for each result. Mark each check passed, unsupported, failed or untested. The v0.5.8 fixture tests settings and SQLite compatibility only.
 
 1. Verify the published stable package against signed metadata. Install it, set a custom shortcut and theme, save synthetic history, provision a model and record its receipt. Record only whether a disposable key is available. Snapshot the machine.
-2. Test the exact published Testing RC with the updater. Scope any rehearsal trust to the disposable machine. Verify a modified copy is rejected before installation. On Windows confirm the existing Caelum registration upgrades in place. On Linux record the supported package manager and package.
-3. Restart, verify the shortcut, settings, history, receipt, offline dictation and key availability. Check uninstall and retained data separately on a clone.
-4. Restore the snapshot, launch stable and repeat the data checks. Record failures and limitations with the RC evidence. Never downgrade a live profile in place.
+2. Select Nightly in v0.5.8 and stage the update. Match its tag and package hash to the reviewed RC before confirming installation. If discovery selects another RC or the installed key cannot verify it, stop and record the gap. A manual install cannot qualify the updater. Keep any controlled staging trust confined to a separate disposable rehearsal and never copy production signing secrets onto it.
+3. Clone the machine after staging. On the clone, change one byte of the queued package without changing its size, signed metadata or signature. The v0.5.8 queue is `%LOCALAPPDATA%\Caelum\updates\pending` or `${XDG_DATA_HOME:-$HOME/.local/share}/caelum/updates/pending`. Request installation through Caelum. Require rejection before installer handoff and verify stable still launches with the seeded data. Repeat on a fresh staged clone with only the detached signature altered. Discard both clones.
+4. On the untouched machine, confirm installation. On Windows check that the existing Caelum registration upgrades in place without a duplicate. On Ubuntu use the matching official .deb through polkit. Record authorization, package manager and installed version.
+5. Restart, verify the exact RC version, shortcut, settings, history, receipt, offline dictation and key availability. Check uninstall and retained data separately on a clone.
+6. Restore the pre-update snapshot, launch v0.5.8 and repeat the data checks. Record failures and limitations with the RC evidence. Never downgrade a live profile in place.
