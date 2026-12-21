@@ -229,12 +229,14 @@ h3 button[data-state="open"] svg {
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
-.downloads a,
-.package-toggle {
+.downloads summary {
+  cursor: pointer;
+}
+.downloads a {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-#packages {
+#packages[open] {
   margin-top: 14px;
   padding: 16px;
   background: #141414;

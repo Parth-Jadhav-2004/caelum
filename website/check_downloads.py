@@ -76,13 +76,13 @@ def check():
             page.goto(BASE)
             link = page.get_by_role("link", name="Download Caelum")
             expect(link).to_have_attribute("href", expected)
-            if target == "windows":
-                expect(page.get_by_text("Unsigned installer.", exact=False)).to_be_visible()
+            expect(link).to_have_text("Download Caelum")
+            expect(page.locator(".hero .downloads")).to_have_count(0)
             with page.expect_download() as download:
                 link.click()
             assert download.value.url == expected
             expect(page.get_by_role("dialog")).to_have_count(0)
-            page.get_by_role("button", name="All packages and checksums").click()
+            page.locator("#packages summary").click()
             expect(page.get_by_text(item["sha256"], exact=True)).to_be_visible()
             page.close()
 
@@ -95,18 +95,18 @@ def check():
             }});
         """)
         page.goto(BASE)
-        expect(page.get_by_text("No build for this processor.", exact=False)).to_be_visible()
         link = page.get_by_role("link", name="Download Caelum")
         expect(link).to_have_count(0)
-        page.get_by_role("button", name="Choose a download").press("Enter")
+        page.get_by_role("button", name="Download Caelum").press("Enter")
         picker = page.get_by_role("combobox")
         expect(picker).to_have_value("")
+        expect(page.get_by_text("No build for this processor.", exact=False)).to_be_visible()
         picker.press("ArrowDown")
         for item in packages:
             picker.select_option(item["id"])
             expect(page.get_by_text(item["sha256"], exact=True)).to_be_visible()
             expected = manifest["checksumsUrl"].rsplit("/", 1)[0] + "/" + item["file"]
-            expect(link).to_have_attribute("href", expected)
+            expect(page.locator("#packages a[download]")).to_have_attribute("href", expected)
             guide = "/docs/windows/" if item["manager"] == "exe" else "/docs/linux/"
             expect(page.get_by_role("link", name="Installation guide")).to_have_attribute("href", guide)
         page.close()
@@ -117,7 +117,7 @@ def check():
             Object.defineProperty(navigator, "userAgentData", {value: undefined});
         """)
         page.goto(BASE)
-        page.get_by_role("button", name="Choose a download").click()
+        page.get_by_role("button", name="Download Caelum").click()
         picker = page.get_by_role("combobox")
         expect(picker).to_have_value("")
         expect(page.get_by_role("link", name="Download Caelum")).to_have_count(0)

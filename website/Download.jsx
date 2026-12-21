@@ -1,4 +1,3 @@
-import { newTab } from "./navigation";
 import { Primitive } from "@radix-ui/react-primitive";
 import React, { useEffect, useState } from "react";
 import { Download, Copy } from "lucide-react";
@@ -61,74 +60,67 @@ function usePlatform() {
   return platform;
 }
 
-export default function Installer({ children }) {
+export function useDownload() {
   const platform = usePlatform();
-  const [expanded, setExpanded] = useState(false);
-  const [selection, setSelection] = useState(null);
   const matches = platform && release ? packageChoices(release.packages, ...platform) : [];
-  const detected = matches.length === 1 ? matches[0] : null;
-  const item = selection === null ? detected : release?.packages.find(p => p.id === selection);
-  const unsupported = platform && unsupportedPlatform(...platform);
-  const toggle = (
-    <button
-      className={item ? "package-toggle" : "btn primary"}
-      aria-controls="packages"
-      aria-expanded={expanded}
-      onClick={() => {
-        if (!item) setSelection("");
-        setExpanded(!expanded);
-      }}
-    >
-      {!item && <Download size={19} />}
-      {item ? "All packages and checksums" : "Choose a download"}
-    </button>
-  );
+  return {
+    detected: matches.length === 1 ? matches[0] : null,
+    unsupported: platform && unsupportedPlatform(...platform),
+  };
+}
+
+export default function Installer({ detected, children }) {
+  function choosePackage() {
+    const panel = document.getElementById("packages");
+    panel.open = true;
+    panel.querySelector("select").focus({ preventScroll: true });
+    panel.scrollIntoView({ block: "center" });
+  }
   return (
-    <>
-      <div className="actions">
-        {!release ? (
-          <span role="status">Verified downloads are unavailable.</span>
-        ) : item ? (
-          <a className="btn primary" href={item.url} download={item.file}>
-            <Download size={19} />
-            Download Caelum {stableVersion}
-          </a>
-        ) : toggle}
-        {children}
-      </div>
-      {release && (
-        <div className="downloads">
-          {item ? (
-            <div>{item.name} ? {(item.size / 1048576).toFixed(1)} MiB ? {toggle}</div>
-          ) : (
-            <div>{unsupported ? "No build for " + unsupported + ". " : ""}For x86-64 Windows and Linux</div>
-          )}
-          {item?.manager === "exe" && (
-            <div>Unsigned installer. SmartScreen may warn you. Verify the{" "}
-              <a href={release.checksumsUrl} {...newTab}>SHA-256</a> before opening.{" "}
-              <a href="/docs/windows/">Windows guide</a>
-            </div>
-          )}
-          <div id="packages" hidden={!expanded}>
-            <label>
-              Package for x86-64
-              <select value={item?.id || ""} onChange={e => setSelection(e.target.value)}>
-                <option value="" disabled>Choose a package</option>
-                {release.packages.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </label>
-            {item?.manager !== "exe" && guideInfo.appImage}{" "}
-            <a href={item?.manager === "exe" ? "/docs/windows/" : item ? "/docs/linux/" : "/docs/"}>Installation guide</a>
-            {item && (
-              <div key={item.id}>
-                <div>{item.file}</div>
-                <CopyLine value={item.sha256} label="Signed SHA-256" />
-                {item.command && <CopyLine value={item.command} label="Install command" />}
-              </div>
-            )}
-          </div>
+    <div className="actions">
+      {!release ? (
+        <span role="status">Verified downloads are unavailable.</span>
+      ) : detected ? (
+        <a className="btn primary" href={detected.url} download={detected.file}>
+          <Download size={19} /> Download Caelum
+        </a>
+      ) : (
+        <button className="btn primary" aria-controls="packages" onClick={choosePackage}>
+          <Download size={19} /> Download Caelum
+        </button>
+      )}
+      {children}
+    </div>
+  );
+}
+
+export function Packages({ detected, unsupported }) {
+  const [selection, setSelection] = useState(null);
+  if (!release) return null;
+  const item = selection === null ? detected : release.packages.find(p => p.id === selection);
+  return (
+    <details id="packages" className="downloads">
+      <summary>All packages and checksums</summary>
+      {unsupported && <div>No build for {unsupported}.</div>}
+      <label>
+        Package for x86-64
+        <select value={item?.id || ""} onChange={e => setSelection(e.target.value)}>
+          <option value="" disabled>Choose a package</option>
+          {release.packages.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </label>
+      {item?.manager === "exe"
+        ? "The unsigned installer may trigger SmartScreen. "
+        : guideInfo.appImage + " "}
+      <a href={item?.manager === "exe" ? "/docs/windows/" : item ? "/docs/linux/" : "/docs/"}>Installation guide</a>
+      {item && (
+        <div key={item.id}>
+          <div>{item.file}</div>
+          <CopyLine value={item.sha256} label="Signed SHA-256" />
+          {item.command && <CopyLine value={item.command} label="Install command" />}
+          <a href={item.url} download={item.file}><Download size={16} /> Download {item.name}</a>
         </div>
       )}
-    </>
+    </details>
   );
 }

@@ -4,8 +4,8 @@ Use the Windows x64 installer. For on-device transcription, your processor also 
 
 ## Download and verify
 
-1. Select **Download Caelum** on the [Caelum homepage](/) to start the download. If you see **Choose a download**, select **Windows x64** first.
-2. Open **All packages and checksums** to see the signed SHA-256 value.
+1. Select **Download Caelum** on the [Caelum homepage](/) to start the download. If a package list opens, select **Windows x64** and download the installer.
+2. Open **All packages and checksums** in the homepage footer to see the signed SHA-256 value.
 3. Open PowerShell in your downloads folder. Check that the filename below matches your installer.
 
 ~~~powershell
