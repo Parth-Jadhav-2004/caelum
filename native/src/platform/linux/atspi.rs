@@ -18,6 +18,8 @@ const FOCUSED: u32 = 12;
 const READ_ONLY: u32 = 43;
 const PASSWORD: u32 = 40;
 const TERMINAL: u32 = 60;
+const ENTRY: u32 = 79;
+const SECTION: u32 = 85;
 const WINDOWS: [u32; 3] = [16, 23, 69];
 
 type Object = (String, OwnedObjectPath);
@@ -36,6 +38,7 @@ pub(super) enum Probe {
     Unknown,
     Blocked,
     Edit(Field),
+    Keys(Field, bool),
 }
 fn combine(probes: impl Iterator<Item = Probe>) -> Probe {
     let mut candidates = probes.filter(|p| p != &Probe::Unknown);
@@ -62,15 +65,23 @@ fn classify(
     password: bool,
     terminal: bool,
 ) -> Probe {
-    if password
-        || terminal
-        || matches!(role, PASSWORD | TERMINAL)
-        || !eligible(flags)
-        || !interfaces.iter().any(|s| s == EDITABLE)
-    {
+    if password || role == PASSWORD || state(flags, READ_ONLY) || !state(flags, FOCUSED) {
         return Probe::Blocked;
     }
-    Probe::Edit(field)
+    let text = interfaces.iter().any(|s| s == TEXT);
+    if role == TERMINAL && text {
+        return Probe::Keys(field, true);
+    }
+    if terminal || !eligible(flags) {
+        return Probe::Blocked;
+    }
+    if interfaces.iter().any(|s| s == EDITABLE) {
+        Probe::Edit(field)
+    } else if role == ENTRY && text {
+        Probe::Keys(field, false)
+    } else {
+        Probe::Blocked
+    }
 }
 async fn connect() -> Result<(Connection, String)> {
     let session = Connection::session().await?;
@@ -106,7 +117,8 @@ async fn collection(
     root: &str,
     focused_pid: bool,
 ) -> Result<Probe> {
-    // Match at most two objects. More than one means focus is ambiguous.
+    // Chromium can also report a noneditable toolbar section as focused.
+    // Request a third result so a second field cannot be silently truncated.
     let rule = (
         vec![1i32 << FOCUSED, 0],
         1i32,
@@ -124,18 +136,32 @@ async fn collection(
         root,
         "org.a11y.atspi.Collection",
         "GetMatches",
-        &(rule, 1u32, 2i32, true),
+        &(rule, 1u32, 3i32, true),
     )
     .await?;
-    if matches.len() > 1 {
+    if matches.len() > 2 || matches.iter().any(|(name, _)| name != owner) {
         return Ok(Probe::Blocked);
     }
-    let Some((name, path)) = matches.into_iter().next() else {
+    let mut matches = matches;
+    if matches.len() == 2 {
+        if !focused_pid {
+            return Ok(Probe::Blocked);
+        }
+        for index in 0..2 {
+            let path = &matches[index].1;
+            let role: u32 = call(bus, owner, path, ACCESSIBLE, "GetRole", &()).await?;
+            if role == SECTION && !state(&flags(bus, owner, path).await?, EDITABLE_STATE) {
+                matches.remove(index);
+                break;
+            }
+        }
+        if matches.len() != 1 {
+            return Ok(Probe::Blocked);
+        }
+    }
+    let Some((_, path)) = matches.pop() else {
         return Ok(Probe::Unknown);
     };
-    if name != owner {
-        return Ok(Probe::Blocked);
-    }
     let mut cursor = path.clone();
     let mut terminal = false;
     let mut password = false;
@@ -149,7 +175,8 @@ async fn collection(
         password |= kind == PASSWORD;
         if WINDOWS.contains(&kind) {
             // Chromium sometimes omits ACTIVE even for the compositor's active PID.
-            if !focused_pid && !state(&flags(bus, owner, &cursor).await?, ACTIVE) {
+            let active = state(&flags(bus, owner, &cursor).await?, ACTIVE);
+            if !focused_pid && !active {
                 return Ok(Probe::Unknown);
             }
             if password {
@@ -164,14 +191,11 @@ async fn collection(
             let current = flags(bus, owner, &path).await?;
             let interfaces: Vec<String> =
                 call(bus, owner, &path, ACCESSIBLE, "GetInterfaces", &()).await?;
-            return Ok(classify(
-                field,
-                role,
-                &current,
-                &interfaces,
-                false,
-                terminal,
-            ));
+            let probe = classify(field, role, &current, &interfaces, false, terminal);
+            if matches!(probe, Probe::Keys(..)) && !active {
+                return Ok(Probe::Blocked);
+            }
+            return Ok(probe);
         }
         let parent: Object = property(bus, owner, &cursor, ACCESSIBLE, "Parent")
             .await?
@@ -263,9 +287,24 @@ async fn application(
         return Ok(Probe::Unknown);
     }
     match collection(&bus, &id, &owner, &root, pid.is_some()).await {
-        Ok(probe) => Ok(probe),
         Err(_) => cache(&bus, &id, &owner).await,
+        Ok(probe) => Ok(probe),
     }
+}
+
+// A successful XSendEvent only confirms that X11 accepted the request.
+// Read numeric offsets, never the user's text, to detect ignored batches.
+pub(super) fn caret(field: &Field) -> Option<i32> {
+    smol::block_on(timeout(350, async {
+        let (bus, id) = connect().await?;
+        ensure!(id == field.bus_id, "Accessibility bus changed.");
+        let offset: i32 = property(&bus, &field.owner, &field.path, TEXT, "CaretOffset")
+            .await?
+            .try_into()?;
+        Ok(offset)
+    }))
+    .ok()
+    .filter(|offset| *offset >= 0)
 }
 
 pub(super) fn focused(pid: Option<u32>) -> Probe {
@@ -394,6 +433,32 @@ mod tests {
         assert!(insertion_focus(&[1 << ACTIVE], &edit, || false));
         assert!(!insertion_focus(&[0], &[1 << EDITABLE_STATE], || true));
         assert!(!insertion_focus(&[0], &[1 << FOCUSED], || true));
+    }
+    #[test]
+    fn only_focused_terminal_or_editable_entry_gets_direct_keys() {
+        let text = [TEXT.to_owned()];
+        let focus = [1 << FOCUSED, 0];
+        let edit = [1 << FOCUSED | 1 << EDITABLE_STATE, 0];
+        assert_eq!(
+            classify(field(), TERMINAL, &focus, &text, false, true),
+            Probe::Keys(field(), true)
+        );
+        assert_eq!(
+            classify(field(), ENTRY, &edit, &text, false, false),
+            Probe::Keys(field(), false)
+        );
+        assert_eq!(
+            classify(field(), ENTRY, &focus, &text, false, false),
+            Probe::Blocked
+        );
+        assert_eq!(
+            classify(field(), TERMINAL, &focus, &text, true, true),
+            Probe::Blocked
+        );
+        assert_eq!(
+            classify(field(), PASSWORD, &edit, &text, false, false),
+            Probe::Blocked
+        );
     }
     #[test]
     fn only_current_editable_fields_can_receive_text() {

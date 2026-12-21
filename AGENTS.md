@@ -4,6 +4,8 @@ Branch from `dev` and target changes there. Update this guide when a change move
 
 ## Rust and GPUI desktop
 
+On X11, text-only terminal and editable entry objects may receive printable key events addressed to the original focused XID after verifying PID and AT-SPI identity. Never replay a dispatched batch or send terminal control characters.
+
 On Linux, reopen hidden windows on StatusNotifierWatcher loss and allow tray hiding again after reconnection. Official Linux packages include the build record and public key under /opt/caelum/lib/caelum so the running 0.5.8 updater can confirm the upgrade.
 
 Settings > About shows the build version, Caelum license and third-party notices offline. Package both documents as text files in the licenses directory.
