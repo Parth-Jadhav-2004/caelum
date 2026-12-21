@@ -461,8 +461,37 @@ impl Workspace {
             }
         })
         .detach();
-        if view.progress.complete && !view.profile.isolated && updates::supported() {
-            view.check_pending(release::Check::Startup, window, cx);
+        if !view.profile.isolated && updates::supported() {
+            if view.progress.complete {
+                view.check_pending(release::Check::Startup, window, cx);
+            }
+            // Finishing or skipping setup keeps this workspace alive.
+            if cfg!(windows) {
+                cx.spawn_in(window, async move |this, cx| {
+                    loop {
+                        cx.background_executor()
+                            .timer(Duration::from_secs(6 * 3600))
+                            .await;
+                        if this
+                            .update_in(cx, |v, w, cx| {
+                                if v.progress.complete
+                                    && v.invalid.is_none()
+                                    && v.busy.is_none()
+                                    && !v.dirty
+                                    && !v.pending
+                                    && (v.cfg.desktop.check_updates || v.cfg.desktop.auto_install)
+                                {
+                                    v.check_pending(release::Check::Periodic, w, cx);
+                                }
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+            }
         }
         if view.invalid.is_some() || !view.progress.complete {
             view.show(window, cx);

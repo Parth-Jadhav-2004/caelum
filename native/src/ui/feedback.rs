@@ -9,6 +9,7 @@ pub(super) enum Action {
     DismissError,
     DismissUpdate,
     ReviewUpdate,
+    RestartUpdate,
 }
 #[derive(Clone, Copy)]
 enum ErrorToast {
@@ -126,6 +127,19 @@ impl Workspace {
             Action::DismissError => self.feedback.popup = None,
             Action::ShowError => self.error_toast(ErrorToast::Details, cx),
             Action::DismissUpdate => self.feedback.update_dismissed = true,
+            Action::RestartUpdate => {
+                if let Some(update) = &self.update
+                    && self.pending
+                    && !update.rollback
+                    && self.cfg.desktop.update_channel == "stable"
+                {
+                    self.dispatch(
+                        Cmd::Update(release::Action::Install(update.version.clone())),
+                        w,
+                        cx,
+                    );
+                }
+            }
             Action::ReviewUpdate => {
                 self.feedback.update_dismissed = true;
                 self.go(Page::Settings, w, cx);
@@ -250,7 +264,17 @@ impl Workspace {
                 title,
                 Some(body),
                 Some(Icon::Info),
-                Some(("Review update", Action::ReviewUpdate)),
+                Some(
+                    if cfg!(windows)
+                        && self.pending
+                        && !update.rollback
+                        && self.cfg.desktop.update_channel == "stable"
+                    {
+                        ("Update & restart", Action::RestartUpdate)
+                    } else {
+                        ("Review update", Action::ReviewUpdate)
+                    },
+                ),
                 Action::DismissUpdate,
             )
         };
