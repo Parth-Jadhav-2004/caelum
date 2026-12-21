@@ -52,7 +52,7 @@ download with the signed hash displayed by the page.
 
 ## Product and design
 
-Edit the app previews and looping shortcut sequence in `Demo.jsx`, the online and offline model cards and FAQs in `app.jsx`, the download dialog in `Download.jsx` and the river in `Scene.jsx`. The demo shows the meter while the keys are held, hides it on release and then inserts the example in the app field. It never accesses the microphone. Reduced motion shows the finished text.
+Edit the app previews and looping shortcut sequence in `Demo.jsx`, the online and offline model cards and FAQs in `app.jsx`, direct downloads and the inline package selector in `Download.jsx` and the river in `Scene.jsx`. The demo shows the meter while the keys are held, hides it on release and then inserts the example in the app field. It never accesses the microphone. Reduced motion shows the finished text.
 
 ## Publication and qualification
 

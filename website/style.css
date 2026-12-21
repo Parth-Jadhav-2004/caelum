@@ -183,8 +183,7 @@ h2 {
   font-size: clamp(48px, 5vw, 86px);
   letter-spacing: -0.065em;
 }
-.faq p,
-.modal p {
+.faq p {
   font-size: 17px;
   color: var(--muted);
   max-width: 380px;
@@ -200,13 +199,6 @@ h2 {
   padding: 12px;
 }
 
-.modal,
-.options {
-  background: #141414;
-  border: 1px solid var(--line);
-  padding: 32px;
-  border-radius: 24px;
-}
 .faq {
   align-items: start;
 }
@@ -229,64 +221,38 @@ h3 button[data-state="open"] svg {
   margin-top: 0;
 }
 
-.shade,
-.modal,
-.options {
-  z-index: 3;
-}
-.shade {
-  position: fixed;
-  inset: 0;
-  background: #000000c9;
-}
-.modal {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(465px, 94%);
-  max-height: 92dvh;
-  overflow: auto;
-}
-.modal h2 {
-  font-size: 30px;
-  letter-spacing: -0.045em;
-}
-.modal > button:first-child {
-  position: absolute;
-  right: 24px;
-  top: 24px;
-  padding: 6px;
-}
-.modal p {
+.downloads {
+  margin-top: 16px;
+  width: min(100%, 490px);
+  color: var(--muted);
   font-size: 14px;
-  margin: 14px 0;
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
-.select,
-.options [role="option"],
+.downloads a,
+.package-toggle {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#packages {
+  margin-top: 14px;
+  padding: 16px;
+  background: #141414;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+#packages select {
+  display: block;
+  width: 100%;
+  margin: 6px 0 12px;
+  padding: 10px;
+  font: inherit;
+  border-radius: 8px;
+}
 .copy div {
   display: flex;
-  width: 100%;
   justify-content: space-between;
   align-items: center;
-  padding: 12px;
-  border-radius: 10px;
-}
-.select {
-  border: 1px solid var(--line);
-}
-.options {
-  padding: 6px;
-  width: var(--radix-select-trigger-width);
-  max-height: var(--radix-select-content-available-height);
-  overflow: auto;
-  border-radius: 14px;
-}
-.options [data-highlighted] {
-  background: #303030;
-  outline: none;
-  cursor: pointer;
 }
 .copy {
   font-size: 14px;
@@ -307,9 +273,6 @@ code {
   overflow-wrap: anywhere;
   user-select: all;
   line-height: 1.5;
-}
-.modal .btn {
-  width: 100%;
 }
 @media (max-width: 1000px) {
   .wrap {
@@ -367,21 +330,11 @@ code {
     margin-top: 14px;
   }
 
-  .modal {
-    padding: 20px;
-  }
-  .modal > button:first-child {
-    top: 12px;
-    right: 12px;
-  }
 }
 @media (max-width: 360px) {
   .tabs button {
     padding: 10px 6px;
     font-size: 13px;
-  }
-  .modal h2 {
-    font-size: 23px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
