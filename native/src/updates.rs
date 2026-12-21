@@ -490,6 +490,70 @@ fn load(path: &Path, channel: &str, version: Option<&str>) -> Result<Option<Upda
         version,
     )
 }
+#[cfg(any(windows, test))]
+fn installed_build(
+    running: &Version,
+    build: Option<&str>,
+    offered: &Version,
+    expected: &str,
+) -> bool {
+    if expected.is_empty() {
+        return running == offered;
+    }
+    build == Some(expected)
+        && (running.major, running.minor, running.patch)
+            == (offered.major, offered.minor, offered.patch)
+        && (offered.pre.is_empty() || running == offered)
+}
+
+#[cfg(windows)]
+fn archive_installed(path: &Path, channel: &str) -> Result<()> {
+    let root = path.parent().context("Missing update directory.")?;
+    private_dir(root)?;
+    let manifest = verify(
+        &metadata(&path.join("update.json"), 65536)?,
+        &metadata(&path.join("update.json.sig"), 4096)?,
+        channel,
+        chrono::Utc::now().timestamp(),
+        TRUST,
+        NIGHTLY,
+    )?;
+    ensure!(
+        installed_build(
+            &current()?,
+            BUILD,
+            &version(&manifest.version)?,
+            &manifest.build
+        ),
+        "The running build differs from the queued update. Check the installed version."
+    );
+    let asset = manifest
+        .assets
+        .get(compatible()?)
+        .context("Missing Windows installer.")?;
+    validate(asset, "windows-x64")?;
+    package(&path.join(&asset.name), asset)?;
+    rotate_installers(root, path)
+}
+
+// Never treat an archive as authority to install an older release. Keep the
+// previous package even after the replacement starts successfully.
+#[cfg(any(windows, test))]
+fn rotate_installers(root: &Path, path: &Path) -> Result<()> {
+    let installed = root.join("installed");
+    let previous = root.join("previous");
+    if installed.try_exists()? {
+        private_dir(&installed)?;
+        if previous.try_exists()? {
+            private_dir(&previous)?;
+            fs::remove_dir_all(&previous)?;
+        }
+        fs::rename(&installed, previous)?;
+    }
+    fs::rename(path, installed)?;
+    Ok(())
+}
+
 pub fn pending(profile: &Profile, channel: &str) -> Result<Option<Update>> {
     let path = pending_path(profile);
     if !path.try_exists()? {
@@ -520,6 +584,11 @@ pub fn pending(profile: &Profile, channel: &str) -> Result<Option<Update>> {
     if let Some(update) = &update {
         package(&path.join(&update.asset.name), &update.asset)?;
     } else {
+        #[cfg(windows)]
+        if path.join("attempted").try_exists()? {
+            archive_installed(&path, channel)?;
+            return Ok(None);
+        }
         discard(profile)?;
     }
     Ok(update)
@@ -537,6 +606,21 @@ pub fn discard(profile: &Profile) -> Result<()> {
     Ok(())
 }
 pub fn stage(profile: &Profile, channel: &str, update: &Update) -> Result<Update> {
+    let (update, staged) = download(profile, channel, update)?;
+    publish(profile, staged)?;
+    Ok(update)
+}
+
+pub(crate) fn publish(profile: &Profile, staged: tempfile::TempDir) -> Result<()> {
+    fs::rename(staged.path(), pending_path(profile))?;
+    Ok(())
+}
+
+pub(crate) fn download(
+    profile: &Profile,
+    channel: &str,
+    update: &Update,
+) -> Result<(Update, tempfile::TempDir)> {
     let update = resolve(
         update.raw.clone(),
         update.signature.clone(),
@@ -572,10 +656,35 @@ pub fn stage(profile: &Profile, channel: &str, update: &Update) -> Result<Update
     fs::write(staged.path().join("channel"), channel)?;
     fs::write(staged.path().join("update.json"), &update.raw)?;
     fs::write(staged.path().join("update.json.sig"), &update.signature)?;
-    fs::rename(staged.path(), path)?;
-    Ok(update)
+    Ok((update, staged))
 }
-pub fn apply(profile: &Profile, channel: &str, version: &str) -> Result<()> {
+#[cfg(windows)]
+pub struct Installer {
+    command: Command,
+    attempted: PathBuf,
+    _lock: File,
+}
+
+#[cfg(windows)]
+impl Installer {
+    pub fn launch(mut self) -> Result<()> {
+        let attempted = self.attempted;
+        // An interrupted attempt must require an explicit retry, even when
+        // automatic installation is enabled.
+        if !attempted.try_exists()? {
+            File::create_new(attempted)?;
+        }
+        self.command
+            .spawn()
+            .context("Windows could not open the installer. It is still queued.")?;
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub type Installer = ();
+
+pub fn apply(profile: &Profile, channel: &str, version: &str) -> Result<Installer> {
     ensure!(
         !profile.isolated,
         "Updates are disabled in isolated profiles."
@@ -591,13 +700,30 @@ pub fn apply(profile: &Profile, channel: &str, version: &str) -> Result<()> {
         // Deny writes and replacement between the final hash and CreateProcess.
         let _lock = File::options().read(true).share_mode(1).open(&file)?;
         package(&file, &update.asset)?;
-        Command::new(file)
+        use std::os::windows::process::CommandExt;
+        let exe = std::env::current_exe()?;
+        let dir = exe.parent().context("Missing installation directory.")?;
+        ensure!(
+            dir.join("caelum-native.install").is_file(),
+            "Use the registered Windows installation to update."
+        );
+        // NSIS requires an unquoted /D as the final argument, including spaces.
+        let mut destination = std::ffi::OsString::from("/D=");
+        destination.push(dir);
+        let mut command = Command::new(file);
+        command
+            .arg("/S")
+            .arg(format!("/UPDATEPID={}", std::process::id()))
+            .raw_arg(destination)
             .current_dir(path.parent().unwrap())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .context("Windows could not open the installer. It is still queued.")?;
+            .stderr(Stdio::null());
+        Ok(Installer {
+            command,
+            attempted: path.join("attempted"),
+            _lock,
+        })
     }
     #[cfg(target_os = "linux")]
     {
@@ -612,9 +738,8 @@ pub fn apply(profile: &Profile, channel: &str, version: &str) -> Result<()> {
             status.success(),
             "Installation cancelled or unsuccessful. Try again from Settings."
         );
-        discard(profile)?;
+        discard(profile)
     }
-    Ok(())
 }
 #[cfg(target_os = "linux")]
 pub fn install_verified(path: &Path, channel: &str, version: &str) -> Result<()> {
@@ -708,6 +833,64 @@ mod tests {
                 .into_bytes();
         (trust, pem, raw, sig, bundle)
     }
+    #[test]
+    fn recovery_retains_only_the_last_two_applied_packages() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let pending = root.path().join("pending");
+        for build in ["first", "second", "third"] {
+            fs::create_dir(&pending)?;
+            fs::write(pending.join("fixture"), build)?;
+            rotate_installers(root.path(), &pending)?;
+            assert!(!pending.exists());
+        }
+        assert_eq!(fs::read(root.path().join("installed/fixture"))?, b"third");
+        assert_eq!(fs::read(root.path().join("previous/fixture"))?, b"second");
+        assert_eq!(fs::read_dir(root.path())?.count(), 2);
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn failed_launch_marks_the_attempt_and_keeps_the_queue() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let attempted = root.path().join("attempted");
+        let queued = root.path().join("fixture");
+        fs::write(&queued, b"verified fixture")?;
+        for _ in 0..2 {
+            let installer = Installer {
+                command: Command::new(root.path().join("missing.exe")),
+                attempted: attempted.clone(),
+                _lock: File::open(&queued)?,
+            };
+            assert!(installer.launch().is_err());
+            assert!(attempted.is_file());
+            assert_eq!(fs::read(&queued)?, b"verified fixture");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn installed_build_distinguishes_promotions_from_other_candidates() {
+        let rc = version("1.2.3-rc.2").unwrap();
+        let stable = version("1.2.3").unwrap();
+        assert!(installed_build(&rc, Some("42"), &stable, "42"));
+        assert!(!installed_build(&rc, Some("43"), &stable, "42"));
+        assert!(!installed_build(&rc, None, &stable, ""));
+        assert!(!installed_build(
+            &rc,
+            Some("42"),
+            &version("1.2.4").unwrap(),
+            "42"
+        ));
+        assert!(!installed_build(
+            &rc,
+            Some("42"),
+            &version("1.2.3-rc.1").unwrap(),
+            "42"
+        ));
+        assert!(installed_build(&stable, None, &stable, ""));
+    }
+
     #[test]
     fn updater_uses_the_workflow_candidate_number() {
         let installed = current().unwrap();

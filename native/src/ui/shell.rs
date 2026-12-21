@@ -558,7 +558,6 @@ impl Workspace {
     fn confirmation(&self, ask: &Pending, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.p;
         let action = match ask.cmd {
-            Cmd::Update(release::Action::Install(_)) if cfg!(windows) => "Open installer",
             Cmd::Update(release::Action::Install(_)) => "Update & restart",
             Cmd::Control(CaptureAction::StopService) => "Discard and stop",
             Cmd::Delete(_) | Cmd::DropRule(_) => "Delete",

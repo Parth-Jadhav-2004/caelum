@@ -909,6 +909,18 @@ mod tests {
         assert!(session.reserve_installer().is_none());
         assert!(session.task.is_some());
         session.dismiss();
+        for phase in [
+            Phase::Starting,
+            Phase::Listening,
+            Phase::Processing,
+            Phase::Refining,
+            Phase::WaitingForFocus,
+            Phase::Retry,
+        ] {
+            session.phase = phase;
+            assert!(session.reserve_installer().is_none());
+        }
+        session.phase = Phase::Idle;
         let permit = session.reserve_installer().unwrap();
         assert!(session.reserve_installer().is_none());
         session.act(Action::Start);
