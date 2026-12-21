@@ -322,18 +322,22 @@ impl Workspace {
                 .iter()
                 .find(|d| d.id == *name)
                 .map_or_else(|| name.clone(), |d| d.label.clone()),
+            Some(Microphone::Id(_)) if cfg!(windows) => "Reselect microphone".into(),
             Some(Microphone::Id(id)) => id.to_string(),
             None => default.into(),
         }
     }
     fn microphone_options(&self) -> (String, Vec<(String, String)>) {
+        let mut options = vec![(String::new(), "System default".to_string())];
+        options.extend(self.devices.iter().map(|d| (d.id.clone(), d.label.clone())));
         let value = match &self.draft.app.microphone {
             Some(Microphone::Name(name)) => name.clone(),
+            Some(Microphone::Id(_)) if cfg!(windows) => {
+                return ("Reselect microphone".into(), options);
+            }
             Some(Microphone::Id(value)) => value.to_string(),
             None => String::new(),
         };
-        let mut options = vec![(String::new(), "System default".to_string())];
-        options.extend(self.devices.iter().map(|d| (d.id.clone(), d.label.clone())));
         if !options.iter().any(|(v, _)| v == &value) {
             options.push((value.clone(), format!("{value} (configured, not detected)")));
         }
