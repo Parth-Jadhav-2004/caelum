@@ -8,6 +8,8 @@ On X11, text-only terminal and editable entry objects may receive printable key 
 
 On Linux, reopen hidden windows on StatusNotifierWatcher loss and allow tray hiding again after reconnection. Official Linux packages include the build record and public key under /opt/caelum/lib/caelum so the running 0.5.8 updater can confirm the upgrade.
 
+On Windows, require microphone reselection for legacy numeric PortAudio inputs. Never map those indices to CPAL devices or silently fall back to the default input.
+
 Settings > About shows the build version, Caelum license and third-party notices offline. Package both documents as text files in the licenses directory.
 
 Allow temporary focus loss. Revalidate the original field before insertion. If it is away when transcription finishes, wait up to 60 seconds with only the finished text, then show the undelivered result on Home. Escape and lock cancel the wait. Never retry after dispatch.

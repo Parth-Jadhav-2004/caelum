@@ -8,6 +8,8 @@ Back up your settings and history before upgrading.
 
 **Windows installation**
 
+If you chose a specific microphone in 0.5.8, select it again in Settings and test it before dictating. Caelum cannot safely match the previous device number to the new audio system. System default users can continue without this step.
+
 The installer is unsigned, so SmartScreen may warn you. In the download folder, run
 `Get-FileHash -Algorithm SHA256 .\caelum-0.5.9-x64-setup.exe` in PowerShell.
 Compare the hash with the entry for that filename in this release’s `SHA256SUMS`.
