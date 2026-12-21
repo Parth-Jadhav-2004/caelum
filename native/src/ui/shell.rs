@@ -477,7 +477,7 @@ impl Workspace {
                     .child(
                         button(p, cx, "help", "Help", Tone::QuietOn(p.rail), Cmd::Help)
                             .when(mobile, |d| d.track_focus(&self.overlay[8]))
-                            .px(px(12.))
+                            .px(px(6.))
                             .h(px(32.)),
                     )
                     .child(space())
@@ -491,7 +491,7 @@ impl Workspace {
                             Cmd::Update(action),
                         )
                         .size(px(30.))
-                        .mr(px(8.))
+                        .mr(px(4.))
                         .when(mobile, |d| d.track_focus(&self.overlay[9]))
                         .when(self.update.is_some(), |d| {
                             d.bg(p.wash).text_color(p.primary).shadow(vec![
@@ -501,7 +501,11 @@ impl Workspace {
                             ])
                         }),
                     )
-                    .child(note(crate::updates::embedded_version(), p)),
+                    .child(
+                        text(crate::updates::embedded_version(), 12., p.quiet)
+                            .whitespace_nowrap()
+                            .flex_shrink_0(),
+                    ),
             )
         })
     }
