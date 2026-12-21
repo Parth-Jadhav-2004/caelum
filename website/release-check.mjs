@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { validateRelease } from "./release.js";
+import { desktopGuide, validateRelease } from "./release.js";
 import { menuChoices, packageChoices, unsupportedPlatform } from "./downloads.js";
 const manifest = JSON.parse(
   readFileSync(new URL("./release.json", import.meta.url)),
@@ -133,5 +133,32 @@ test("known unsupported platforms are named without recommending an installer", 
   ]) {
     assert.equal(unsupportedPlatform(platform, agent), expected);
     assert.deepEqual(packageChoices(selectionPackages, platform, agent), []);
+  }
+});
+
+test("only the stable inventory switches the desktop guides at 0.5.9", () => {
+  function guide(version) {
+    const base = "https://github.com/Parth-Jadhav-2004/caelum/releases";
+    return desktopGuide(validateRelease({
+      version,
+      releaseUrl: base + "/tag/v" + version,
+      checksumsUrl: base + "/download/v" + version + "/SHA256SUMS",
+      packages: [{
+        id: "windows", manager: "exe", name: "Windows x64",
+        file: `caelum-${version}-x64-setup.exe`, size: 123, sha256: "a".repeat(64),
+      }],
+    }));
+  }
+  const stable = guide("0.5.8");
+  assert.equal(stable.nativeDesktop, false);
+  assert.equal(stable.microphoneTab, "General");
+  assert.match(stable.appImage, /WebKitGTK/);
+  assert.equal(stable.installer, "caelum-0.5.8-x64-setup.exe");
+  for (const version of ["0.5.9", "0.5.10", "0.6.0", "1.0.0"]) {
+    const native = guide(version);
+    assert.equal(native.nativeDesktop, true);
+    assert.equal(native.microphoneTab, "Advanced");
+    assert.doesNotMatch(native.appImage, /WebKitGTK/);
+    assert.equal(native.installer, `caelum-${version}-x64-setup.exe`);
   }
 });

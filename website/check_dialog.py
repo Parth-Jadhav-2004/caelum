@@ -33,11 +33,32 @@ def check():
         notes = response.read().decode()
         assert "## Unreleased" not in notes
         assert f"<h2>{manifest['version']}</h2>" in notes
+    installer = next((p["file"] for p in packages if p["manager"] == "exe"), None)
+    with urlopen(BASE + "/docs/windows/") as response:
+        windows = response.read().decode()
+        assert (installer or "No verified Windows installer") in windows
+    with urlopen(BASE + "/docs/") as response:
+        guide = response.read().decode()
     if manifest["version"] == "0.5.8":
         with urlopen(BASE + "/docs/privacy/") as response:
             assert "Automatic pasting replaces the system clipboard" in response.read().decode()
-        with urlopen(BASE + "/docs/") as response:
-            assert "Settings &gt; Transcription" in response.read().decode()
+        assert "Settings &gt; Transcription &gt; Manage keys" in guide
+    elif manifest["version"] == "0.5.9":
+        assert "Models &gt; Manage keys" in guide
+        assert "Settings &gt; Application" in guide
+        assert "Copy transcript" in guide
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="msedge" if os.name == "nt" else None)
+        page = browser.new_page()
+        page.goto(BASE + "/docs/")
+        expect(page.get_by_text(f"Stable release · Caelum {manifest['version']}")).to_be_visible()
+        page.goto(BASE)
+        page.get_by_role("button", name=f"Download Caelum {manifest['version']}").first.click()
+        expect(page.get_by_role("dialog")).to_contain_text(f"Caelum {manifest['version']}")
+        page.close()
+
+        browser.close()
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="msedge" if os.name == "nt" else None)

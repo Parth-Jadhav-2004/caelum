@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Select from "@radix-ui/react-select";
 import { Download, ChevronDown, X, Copy, Check } from "lucide-react";
-import { validateRelease } from "./release";
+import { desktopGuide, validateRelease } from "./release";
 import { packageChoices, unsupportedPlatform } from "./downloads";
 import manifest from "./release.json";
 
@@ -17,9 +17,8 @@ function readRelease() {
 }
 const release = readRelease();
 export const stableVersion = release?.version;
-const [major, minor, patch] = (stableVersion || "0.0.0").split(".").map(Number);
-// The native desktop cutover is scheduled for 0.5.9.
-export const nativeDesktop = major > 0 || minor > 5 || (minor === 5 && patch >= 9);
+export const guideInfo = desktopGuide(release);
+export const { nativeDesktop } = guideInfo;
 function CopyLine({ label, value }) {
   const [state, set] = useState("");
   async function copy() {
@@ -55,8 +54,7 @@ function Packages() {
           ? "No build for " + unsupportedPlatform(...platform) + ". "
           : ""}
         Caelum {release.version} supports x86-64 Windows and Linux. Match your
-        distribution and version. AppImage needs an Ubuntu 24.04-compatible
-        system with WebKitGTK 4.1 and PortAudio.{" "}
+        distribution and version. {guideInfo.appImage}{" "}
         <a href={item?.manager === "exe" ? "/docs/windows/" : item ? "/docs/linux/" : "/docs/"}>Installation guide</a>
       </Dialog.Description>
       <Select.Root
