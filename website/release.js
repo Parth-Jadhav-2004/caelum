@@ -1,5 +1,19 @@
 // The generated manifest is the only source of release versions and package names.
 const repository = "https://github.com/Parth-Jadhav-2004/caelum";
+// Keep the public guides on the published desktop until the 0.5.9 cutover.
+export function desktopGuide(release) {
+  const [major, minor, patch] = (release?.version ?? "0.0.0").split(".").map(Number);
+  const nativeDesktop = major > 0 || minor > 5 || (minor === 5 && patch >= 9);
+  return {
+    nativeDesktop,
+    installer: release?.packages.find(item => item.manager === "exe")?.file,
+    microphoneTab: nativeDesktop ? "Advanced" : "General",
+    appImage: nativeDesktop
+      ? "AppImage needs an Ubuntu 24.04-compatible system."
+      : "AppImage needs an Ubuntu 24.04-compatible system with WebKitGTK 4.1 and PortAudio.",
+  };
+}
+
 export function validateRelease(data) {
   if (
     !data ||
