@@ -1,6 +1,6 @@
 import { newTab } from "./navigation";
 import { Primitive } from "@radix-ui/react-primitive";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Select from "@radix-ui/react-select";
 import { Download, ChevronDown, X, Copy, Check } from "lucide-react";
@@ -43,16 +43,20 @@ function CopyLine({ label, value }) {
 }
 
 function Packages() {
-  const platform = [navigator.platform, navigator.userAgent];
-  const matches = release ? packageChoices(release.packages, ...platform) : [];
-
-  const [item, set] = useState(matches[0]);
+  const data = navigator.userAgentData;
+  const [hints, setHints] = useState(data?.getHighEntropyValues ? null : undefined);
+  useEffect(() => {
+    if (!data?.getHighEntropyValues) return;
+    data.getHighEntropyValues(["architecture", "bitness"]).then(setHints, () => setHints(null));
+  }, [data]);
+  const platform = [navigator.platform, navigator.userAgent, hints];
+  const unsupported = unsupportedPlatform(...platform);
+  const [selected, set] = useState();
+  const item = selected ?? packageChoices(release.packages, ...platform)[0];
   return (
     <>
       <Dialog.Description>
-        {unsupportedPlatform(...platform)
-          ? "No build for " + unsupportedPlatform(...platform) + ". "
-          : ""}
+        {unsupported ? "No build for " + unsupported + ". " : ""}
         Caelum {release.version} supports x86-64 Windows and Linux. Match your
         distribution and version. {guideInfo.appImage}{" "}
         <a href={item?.manager === "exe" ? "/docs/windows/" : item ? "/docs/linux/" : "/docs/"}>Installation guide</a>

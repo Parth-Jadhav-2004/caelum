@@ -30,6 +30,8 @@ for (const [platform, agent, expected] of [
   ["Win32", "Windows NT 10.0; Win64; x64", "windows"],
   ["Win32", "Windows NT 10.0", null],
   ["Win32", "Windows NT 10.0; ARM64; x64", null],
+  ["Win32", "Linux x86_64 Ubuntu/24.04", null],
+  ["Linux x86_64", "Windows NT 10.0", null],
   ["Linux aarch64", "Ubuntu/24.04", null],
   ["Linux", "Ubuntu/24.04", null],
   ["Linux x86_64", "Fedora/42", null],
@@ -50,6 +52,21 @@ for (const [platform, agent, expected] of [
     assert.deepEqual(ordered.map(p => p.id), [...expectedIds, ...otherIds]);
   });
 }
+
+test("client hints must confirm x64 even when the Windows UA reports x64", () => {
+  const agent = "Windows NT 10.0; Win64; x64";
+  const choices = hints => packageChoices(selectionPackages, "Win32", agent, hints);
+  for (const hints of [null, {}, { architecture: "x86" }, { architecture: "x86", bitness: "32" },
+    { architecture: "arm", bitness: "64" }]) {
+    assert.deepEqual(choices(hints), []);
+  }
+  assert.equal(choices({ architecture: "x86", bitness: "64" })[0].id, "windows");
+});
+
+test("missing exact targets never fall back to another package", () => {
+  const partial = selectionPackages.filter(p => p.id !== "ubuntu-2404");
+  assert.deepEqual(packageChoices(partial, "Linux x86_64", "Ubuntu/24.04"), []);
+});
 
 test("every published package has a matching version, architecture, URL and install command", () => {
   const release = validateRelease(manifest);

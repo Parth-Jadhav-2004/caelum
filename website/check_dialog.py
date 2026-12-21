@@ -62,17 +62,25 @@ def check():
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="msedge" if os.name == "nt" else None)
-        page = browser.new_page(user_agent="Linux aarch64 Ubuntu/22.04")
+        # Windows on ARM can expose an x64 user agent under emulation.
+        page = browser.new_page(user_agent="Windows NT 10.0; Win64; x64")
+        page.add_init_script("""
+            Object.defineProperty(navigator, "platform", {value: "Win32"});
+            Object.defineProperty(navigator, "userAgentData", {value: {
+                getHighEntropyValues: async () => ({architecture: "arm", bitness: "64"})
+            }});
+        """)
         page.goto(BASE)
         page.get_by_role("button", name="Download Caelum").first.click()
         dialog = page.get_by_role("dialog")
         picker = dialog.get_by_role("combobox")
+        expect(dialog).to_contain_text("No build for this processor")
         expect(picker).to_have_text("Choose a package")
         expect(dialog.get_by_role("link", name="Download")).to_have_count(0)
         picker.press("Enter")
         page.keyboard.press("Home")
         page.keyboard.press("Enter")
-        for item in (packages[0], packages[-1]):
+        for item in packages:
             if item != packages[0]:
                 picker.click()
                 page.get_by_role("option", name=item["name"], exact=True).click()
@@ -84,6 +92,38 @@ def check():
             expect(dialog.get_by_role("link", name="Installation guide")).to_have_attribute("href", guide)
         page.keyboard.press("Escape")
         expect(dialog).to_have_count(0)
+        page.close()
+
+        page = browser.new_page(user_agent="Linux")
+        page.add_init_script("""
+            Object.defineProperty(navigator, "platform", {value: "Linux"});
+            Object.defineProperty(navigator, "userAgentData", {value: undefined});
+        """)
+        page.goto(BASE)
+        page.get_by_role("button", name="Download Caelum").first.click()
+        dialog = page.get_by_role("dialog")
+        picker = dialog.get_by_role("combobox")
+        expect(picker).to_have_text("Choose a package")
+        expect(dialog.get_by_role("link", name="Download")).to_have_count(0)
+        picker.click()
+        expect(page.get_by_role("option")).to_have_count(len(packages))
+
+        # The manifest is bundled at build time. Remove its inventory key
+        # only in this browser, leaving the signed release and build intact.
+        def without_inventory(route):
+            response = route.fetch()
+            body = response.body()
+            before, marker, after = body.partition(manifest["checksumsUrl"].encode())
+            if marker:
+                after = after.replace(b"packages", b"missingInventory", 1)
+            route.fulfill(response=response, body=before + marker + after)
+
+        page.route("**/*.js", without_inventory)
+        page.reload()
+        page.get_by_role("button", name="Download Caelum").first.click()
+        expect(dialog).to_contain_text("Verified downloads are unavailable.")
+        expect(picker).to_have_count(0)
+        expect(dialog.get_by_role("link")).to_have_count(0)
         browser.close()
 
 
