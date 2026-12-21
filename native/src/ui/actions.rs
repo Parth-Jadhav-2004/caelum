@@ -524,6 +524,9 @@ impl Workspace {
             Cmd::Toggle(key) => self.toggle(key, w, cx)?,
             Cmd::Expand(key) => {
                 self.expanded = (self.expanded != Some(key)).then_some(key);
+                if self.expanded == Some("setup-mic") {
+                    self.refresh_devices(w, cx);
+                }
             }
             Cmd::ListenShortcut | Cmd::ListenAlternate => {
                 self.shell.alternate = matches!(cmd, Cmd::ListenAlternate);

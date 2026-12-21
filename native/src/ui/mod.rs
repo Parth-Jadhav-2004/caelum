@@ -253,6 +253,7 @@ struct Workspace {
     confirm: Option<Pending>,
     expanded: Option<&'static str>,
     devices: Vec<audio::InputDevice>,
+    device_scan: u64,
     dirty: bool,
     provider_checked: bool,
     fields: HashMap<&'static str, Entity<InputState>>,
@@ -344,6 +345,7 @@ impl Workspace {
             confirm: None,
             expanded: None,
             devices: Vec::new(),
+            device_scan: 0,
             dirty: false,
             provider_checked: false,
             fields: HashMap::new(),
@@ -459,8 +461,37 @@ impl Workspace {
             }
         })
         .detach();
-        if view.progress.complete && !view.profile.isolated && updates::supported() {
-            view.check_pending(release::Check::Startup, window, cx);
+        if !view.profile.isolated && updates::supported() {
+            if view.progress.complete {
+                view.check_pending(release::Check::Startup, window, cx);
+            }
+            // Finishing or skipping setup keeps this workspace alive.
+            if cfg!(windows) {
+                cx.spawn_in(window, async move |this, cx| {
+                    loop {
+                        cx.background_executor()
+                            .timer(Duration::from_secs(6 * 3600))
+                            .await;
+                        if this
+                            .update_in(cx, |v, w, cx| {
+                                if v.progress.complete
+                                    && v.invalid.is_none()
+                                    && v.busy.is_none()
+                                    && !v.dirty
+                                    && !v.pending
+                                    && (v.cfg.desktop.check_updates || v.cfg.desktop.auto_install)
+                                {
+                                    v.check_pending(release::Check::Periodic, w, cx);
+                                }
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+            }
         }
         if view.invalid.is_some() || !view.progress.complete {
             view.show(window, cx);
@@ -706,9 +737,15 @@ impl Workspace {
         self.control.send(CaptureAction::TestShortcut(false));
     }
     fn refresh_devices(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        background(w, cx, audio::devices, |v, result, _, _| match result {
-            Ok(list) => v.devices = list,
-            Err(e) => v.error(e.to_string()),
+        self.device_scan += 1;
+        let scan = self.device_scan;
+        background(w, cx, audio::devices, move |v, result, _, _| {
+            if scan == v.device_scan {
+                match result {
+                    Ok(list) => v.update_devices(list),
+                    Err(e) => v.error(e.to_string()),
+                }
+            }
         });
     }
     fn refresh(&mut self, w: &mut Window, cx: &mut Context<Self>) {

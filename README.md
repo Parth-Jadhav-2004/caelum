@@ -12,7 +12,17 @@ Offline and online speech recognition for **Linux x86-64** and **Windows x64**.
 
 ## Install
 
-[Download Caelum](https://caelum.parthjadhav.dev/) and choose the Windows installer or the package for your Linux distribution. Before running it, compare its hash with the **Signed SHA-256** shown on the download page. [Verify and install your package](docs/install.md)
+<div align="center">
+
+**Download Caelum 0.5.8 for Windows x64 or Linux x86-64**
+
+[![Download Windows x64 (EXE)](docs/media/downloads/windows-x64.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.8/caelum-0.5.8-x64-setup.exe) [![Download Linux AppImage](docs/media/downloads/linux.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.8/caelum-0.5.8-x86_64.AppImage) [![Download Arch Linux (pkg.tar.zst)](docs/media/downloads/arch-linux.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.8/caelum-0.5.8-1-x86_64.pkg.tar.zst)
+
+[![Download Ubuntu 24.04 (DEB)](docs/media/downloads/ubuntu-24.04.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.8/caelum_0.5.8-1_ubuntu-24.04_amd64.deb) [![Download Ubuntu 26.04 (DEB)](docs/media/downloads/ubuntu-26.04.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.8/caelum_0.5.8-1_ubuntu-26.04_amd64.deb) [![Download Debian 12 (DEB)](docs/media/downloads/debian-12.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.8/caelum_0.5.8-1_debian-12_amd64.deb) [![Download Fedora 43 (RPM)](docs/media/downloads/fedora-43.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.8/caelum-0.5.8-1.fedora43.x86_64.rpm)
+
+</div>
+
+Choose one package for your system. Before running it, compare its SHA-256 with the **Signed SHA-256** shown for the same version and filename on the [Caelum download page](https://caelum.parthjadhav.dev/). If the signed value is missing or the hashes differ, stop. The Windows installer is unsigned and may trigger SmartScreen. [Verify and install your package](docs/install.md)
 
 Check for updates in **Settings → System**. See how dictation works in the [interactive demo](https://caelum.parthjadhav.dev/#demo).
 

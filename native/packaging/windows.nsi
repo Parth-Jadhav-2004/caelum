@@ -32,6 +32,8 @@ VIAddVersionKey "LegalCopyright" "Caelum contributors"
 Var Portable
 Var Existing
 Var Preview
+Var UpdatePID
+Var SessionLock
 Function .onInit
   SetShellVarContext current
   SetRegView 64
@@ -54,6 +56,39 @@ Function .onInit
   ${If} $0 == '"'
   ${AndIf} $1 == '"'
     StrCpy $Existing $Existing -1 1
+  ${EndIf}
+  ${GetParameters} $0
+  ${GetOptions} $0 "/UPDATEPID=" $UpdatePID
+  ${If} $UpdatePID != ""
+    ; /D is the running executable's directory. Never redirect an in-app
+    ; upgrade to a different registration or create a second installation.
+    ${If} $Existing != $INSTDIR
+    ${OrIfNot} ${FileExists} "$INSTDIR\caelum-native.install"
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+    System::Call 'kernel32::OpenProcess(i 0x100000, i 0, i $UpdatePID) p.r1 ?e'
+    Pop $2
+    ${If} $1 P<> 0
+      System::Call 'kernel32::WaitForSingleObject(p r1, i 60000) i.r2'
+      System::Call 'kernel32::CloseHandle(p r1)'
+      ${If} $2 != 0
+        SetErrorLevel 2
+        Abort
+      ${EndIf}
+    ${ElseIf} $2 != 87
+      ; ERROR_INVALID_PARAMETER means the parent has already exited.
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+    ; Exclude a concurrent desktop launch throughout replacement. The
+    ; verified installer runs from data\updates\pending.
+    System::Call 'kernel32::CreateFileW(w "$EXEDIR\..\..\native.lock", i 0xC0000000, i 0, p 0, i 3, i 0, p 0) p.r1'
+    ${If} $1 P= -1
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+    StrCpy $SessionLock $1
   ${EndIf}
   ReadRegStr $Preview HKCU "${PREVIEW}" "InstallLocation"
   ${If} $Existing == ""
@@ -170,6 +205,13 @@ Section "Caelum" Main
     ${EndIf}
   ${EndIf}
 SectionEnd
+
+Function .onInstSuccess
+  ${If} $SessionLock != ""
+    System::Call 'kernel32::CloseHandle(p $SessionLock)'
+    Exec '"$INSTDIR\caelum.exe" --restart-after-update'
+  ${EndIf}
+FunctionEnd
 
 Section "Uninstall"
   SetShellVarContext current
