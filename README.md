@@ -14,15 +14,15 @@ Offline and online speech recognition for **Linux x86-64** and **Windows x64**.
 
 <div align="center">
 
-**Download Caelum 0.5.8 for Windows x64 or Linux x86-64**
+**Download Caelum 0.5.9 for Windows x64 or Linux x86-64**
 
-[![Download Windows x64 (EXE)](docs/media/downloads/windows-x64.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.8/caelum-0.5.8-x64-setup.exe) [![Download Linux AppImage](docs/media/downloads/linux.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.8/caelum-0.5.8-x86_64.AppImage) [![Download Arch Linux (pkg.tar.zst)](docs/media/downloads/arch-linux.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.8/caelum-0.5.8-1-x86_64.pkg.tar.zst)
+[![Download Windows x64 (EXE)](docs/media/downloads/windows-x64.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.9/caelum-0.5.9-x64-setup.exe) [![Download Linux AppImage](docs/media/downloads/linux.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.9/caelum-0.5.9-x86_64.AppImage) [![Download Arch Linux (pkg.tar.zst)](docs/media/downloads/arch-linux.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.9/caelum-0.5.9-1-x86_64.pkg.tar.zst)
 
-[![Download Ubuntu 24.04 (DEB)](docs/media/downloads/ubuntu-24.04.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.8/caelum_0.5.8-1_ubuntu-24.04_amd64.deb) [![Download Ubuntu 26.04 (DEB)](docs/media/downloads/ubuntu-26.04.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.8/caelum_0.5.8-1_ubuntu-26.04_amd64.deb) [![Download Debian 12 (DEB)](docs/media/downloads/debian-12.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.8/caelum_0.5.8-1_debian-12_amd64.deb) [![Download Fedora 43 (RPM)](docs/media/downloads/fedora-43.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.8/caelum-0.5.8-1.fedora43.x86_64.rpm)
+[![Download Ubuntu 24.04 (DEB)](docs/media/downloads/ubuntu-24.04.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.9/caelum_0.5.9-1_ubuntu-24.04_amd64.deb) [![Download Ubuntu 26.04 (DEB)](docs/media/downloads/ubuntu-26.04.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.9/caelum_0.5.9-1_ubuntu-26.04_amd64.deb) [![Download Debian 12 (DEB)](docs/media/downloads/debian-12.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.9/caelum_0.5.9-1_debian-12_amd64.deb) [![Download Fedora 43 (RPM)](docs/media/downloads/fedora-43.svg)](https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.9/caelum-0.5.9-1.fedora43.x86_64.rpm)
 
 </div>
 
-Choose one package for your system. Before running it, compare its SHA-256 with the **Signed SHA-256** shown for the same version and filename on the [Caelum download page](https://caelum.parthjadhav.dev/). If the signed value is missing or the hashes differ, stop. The Windows installer is unsigned and may trigger SmartScreen. [Verify and install your package](docs/install.md)
+Choose one package for your system. Before running it, compare its SHA-256 with the [verified 0.5.9 hashes](docs/install.md#verified-hashes-for-059). Stop if the filename is missing or the hashes differ. The Windows installer is unsigned and may trigger SmartScreen. [Verify and install your package](docs/install.md)
 
 Check for updates in **Settings → System**. See how dictation works in the [interactive demo](https://caelum.parthjadhav.dev/#demo).
 
@@ -44,7 +44,7 @@ Open Caelum from your app launcher, choose a speech mode, and follow setup to te
 
 ## Privacy and history
 
-Caelum holds recordings in memory and saves final transcripts to an unencrypted local history database by default. Turn off **Save dictation history** in **Settings → Privacy & data** to stop saving new entries. The upcoming native desktop inserts directly without using the clipboard. Only **Copy transcript** in History writes saved text to the clipboard. Stable v0.5.8 can use the clipboard for insertion. Unencrypted exports can survive history deletion. [Privacy and retention](docs/privacy.md)
+Caelum holds recordings in memory and saves final transcripts to an unencrypted local history database by default. Turn off **Save dictation history** in **Settings → Privacy & data** to stop saving new entries. Caelum 0.5.9 inserts directly without using the clipboard. Only **Copy transcript** in History writes saved text to the clipboard. Unencrypted exports can survive history deletion. [Privacy and retention](docs/privacy.md)
 
 ## Help
 
@@ -52,7 +52,7 @@ See [Troubleshooting](docs/troubleshooting.md) for microphone, shortcut and dict
 
 ## Contributing
 
-Try the [Rust and GPUI preview](docs/gpui-port.md) and review the [verification results](docs/gpui-validation.md) for package sizes, speech comparisons and desktop coverage.
+Read the [Rust and GPUI build guide](docs/gpui-port.md) and review the [verification results](docs/gpui-validation.md) for package sizes, speech comparisons and desktop coverage.
 
 [Contribution guide](CONTRIBUTING.md) · [Release notes](CHANGELOG.md) · [Private security reporting](SECURITY.md)
 
