@@ -138,6 +138,24 @@ impl Profile {
         let _ = open_checked(&self.settings, true)?;
         atomic_write(&self.settings, text.as_bytes())
     }
+    #[cfg(any(feature = "desktop", test))]
+    pub(crate) fn save_desktop_settings(
+        &self,
+        previous: &Config,
+        next: &Config,
+        progress: &Progress,
+    ) -> Result<()> {
+        self.save(next)?;
+        if (!progress.complete || self.uses_custom_config())
+            && let Err(error) = self.save_progress(progress, next)
+        {
+            self.save(previous).context(
+                "Settings were saved, but setup could not be updated. Reload your settings.",
+            )?;
+            return Err(error);
+        }
+        Ok(())
+    }
     pub fn reset_invalid(&self) -> Result<PathBuf> {
         let data = self.read_settings()?.context("Settings file is missing.")?;
         ensure!(
@@ -639,6 +657,33 @@ mod tests {
         assert!(profile.progress(&cfg).unwrap().complete);
         cfg.stt.base_url = "https://attacker.example/v1".into();
         assert!(!profile.progress(&cfg).unwrap().complete);
+    }
+    #[test]
+    fn custom_setup_survives_desktop_edits_but_rejects_external_changes() {
+        let root = tempfile::tempdir().unwrap();
+        let mut profile = Profile::open(Some(root.path().join("app"))).unwrap();
+        profile
+            .use_config(&root.path().join("shared.toml"))
+            .unwrap();
+        let previous = Config::default();
+        let complete = Progress {
+            complete: true,
+            stage: 4,
+            ..Default::default()
+        };
+        profile.save_progress(&complete, &previous).unwrap();
+        let mut next = previous.clone();
+        next.stt.vocabulary = "Caelum".into();
+        profile
+            .save_desktop_settings(&previous, &next, &complete)
+            .unwrap();
+        let mut saved = profile.load().unwrap();
+        assert_eq!(saved.stt.vocabulary, "Caelum");
+        assert!(profile.progress(&saved).unwrap().complete);
+
+        saved.stt.base_url = "https://changed.example/v1".into();
+        profile.save(&saved).unwrap();
+        assert!(!profile.progress(&profile.load().unwrap()).unwrap().complete);
     }
     #[test]
     fn progress_does_not_carry_over_a_changed_device() {

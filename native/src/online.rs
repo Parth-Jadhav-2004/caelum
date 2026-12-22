@@ -350,8 +350,7 @@ impl Online {
     fn send(
         &self,
         req: RequestBuilder,
-        key_name: &str,
-        base_url: &str,
+        (key_name, base_url): (&str, &str),
         deadline: Instant,
         limit: u64,
         stop: &AtomicBool,
@@ -442,8 +441,7 @@ impl Online {
             let req = self.client.get(format!("{base}/{path}"));
             let (body, status, _) = self.send(
                 req,
-                key,
-                base,
+                (key, base),
                 Instant::now() + Duration::from_secs(10),
                 limit,
                 &AtomicBool::new(false),
@@ -565,8 +563,7 @@ impl Online {
             let req = self.client.post(&url).multipart(form.part("file", file));
             let (body, status, retry) = self.send(
                 req,
-                &cfg.key_env,
-                &cfg.base_url,
+                (&cfg.key_env, &cfg.base_url),
                 deadline,
                 4 * MIB,
                 stop,
@@ -638,7 +635,7 @@ impl Online {
             ))
             .json(&request);
         let (body, status, _) =
-            self.send(req, &cfg.key_env, &cfg.base_url, deadline, MIB, stop, 0)?;
+            self.send(req, (&cfg.key_env, &cfg.base_url), deadline, MIB, stop, 0)?;
         if !(200..300).contains(&status) {
             return Err(Failure::response(status, &body));
         }
