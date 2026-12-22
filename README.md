@@ -22,7 +22,7 @@ Offline and online speech recognition for **Linux x86-64** and **Windows x64**.
 
 </div>
 
-Choose one package for your system. Before running it, compare its SHA-256 with the **Signed SHA-256** shown for the same version and filename on the [Caelum download page](https://caelum.parthjadhav.dev/). If the signed value is missing or the hashes differ, stop. The Windows installer is unsigned and may trigger SmartScreen. [Verify and install your package](docs/install.md)
+Choose one package for your system. Before running it, compare its SHA-256 with the [verified 0.5.9 hashes](docs/install.md#verified-hashes-for-059). Stop if the filename is missing or the hashes differ. The Windows installer is unsigned and may trigger SmartScreen. [Verify and install your package](docs/install.md)
 
 Check for updates in **Settings → System**. See how dictation works in the [interactive demo](https://caelum.parthjadhav.dev/#demo).
 
@@ -52,7 +52,7 @@ See [Troubleshooting](docs/troubleshooting.md) for microphone, shortcut and dict
 
 ## Contributing
 
-Try the [Rust and GPUI preview](docs/gpui-port.md) and review the [verification results](docs/gpui-validation.md) for package sizes, speech comparisons and desktop coverage.
+Read the [Rust and GPUI build guide](docs/gpui-port.md) and review the [verification results](docs/gpui-validation.md) for package sizes, speech comparisons and desktop coverage.
 
 [Contribution guide](CONTRIBUTING.md) · [Release notes](CHANGELOG.md) · [Private security reporting](SECURITY.md)
 
