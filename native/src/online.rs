@@ -350,7 +350,7 @@ impl Online {
     fn send(
         &self,
         req: RequestBuilder,
-        key_name: &str,
+        (key_name, base_url): (&str, &str),
         deadline: Instant,
         limit: u64,
         stop: &AtomicBool,
@@ -361,7 +361,7 @@ impl Online {
         let key = if let Some(value) = self.trial.as_ref().and_then(|keys| keys.get(key_name)) {
             value
         } else {
-            saved = credentials::lookup(&self.profile, key_name)
+            saved = credentials::lookup_for(&self.profile, key_name, base_url)
                 .map_err(|_| Failure::KeyStore)?
                 .ok_or(Failure::MissingKey)?;
             &saved
@@ -441,7 +441,7 @@ impl Online {
             let req = self.client.get(format!("{base}/{path}"));
             let (body, status, _) = self.send(
                 req,
-                key,
+                (key, base),
                 Instant::now() + Duration::from_secs(10),
                 limit,
                 &AtomicBool::new(false),
@@ -503,7 +503,14 @@ impl Online {
         check(stop)?;
         if let Some(keys) = trial.trial.as_ref() {
             for (name, value) in keys.iter() {
-                credentials::save(&self.profile, name, value).map_err(|_| Failure::KeyStore)?;
+                let base_urls = [
+                    (name == &s.key_env).then_some(s.base_url.as_str()),
+                    (!c.model.is_empty() && name == &c.key_env).then_some(c.base_url.as_str()),
+                ]
+                .into_iter()
+                .flatten();
+                credentials::save_for(&self.profile, name, value, base_urls)
+                    .map_err(|_| Failure::KeyStore)?;
             }
         }
         Ok(())
@@ -556,7 +563,7 @@ impl Online {
             let req = self.client.post(&url).multipart(form.part("file", file));
             let (body, status, retry) = self.send(
                 req,
-                &cfg.key_env,
+                (&cfg.key_env, &cfg.base_url),
                 deadline,
                 4 * MIB,
                 stop,
@@ -627,7 +634,8 @@ impl Online {
                 cfg.base_url.trim_end_matches('/')
             ))
             .json(&request);
-        let (body, status, _) = self.send(req, &cfg.key_env, deadline, MIB, stop, 0)?;
+        let (body, status, _) =
+            self.send(req, (&cfg.key_env, &cfg.base_url), deadline, MIB, stop, 0)?;
         if !(200..300).contains(&status) {
             return Err(Failure::response(status, &body));
         }

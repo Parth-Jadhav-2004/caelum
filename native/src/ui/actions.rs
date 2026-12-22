@@ -76,15 +76,8 @@ impl Workspace {
         if !progress.complete {
             progress.invalidate(&self.cfg, &next);
         }
-        self.profile.save(&next)?;
-        if !progress.complete
-            && let Err(error) = self.profile.save_progress(&progress, &next)
-        {
-            self.profile.save(&self.cfg).context(
-                "Settings were saved, but setup could not be updated. Reload your settings.",
-            )?;
-            return Err(error);
-        }
+        self.profile
+            .save_desktop_settings(&self.cfg, &next, &progress)?;
         if (self.cfg.stt.engine != next.stt.engine
             || self.cfg.stt.local_model != next.stt.local_model)
             && (next.stt.engine == "online" || !next.stt.local_model.is_empty())
