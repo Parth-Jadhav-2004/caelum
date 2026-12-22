@@ -108,6 +108,7 @@ enum Tab {
     Appearance,
     Advanced,
     Updates,
+    About,
 }
 impl Tab {
     fn label(self) -> &'static str {
@@ -117,6 +118,7 @@ impl Tab {
             Self::Appearance => "Appearance",
             Self::Advanced => "Advanced",
             Self::Updates => "System",
+            Self::About => "About",
         }
     }
 }
@@ -187,6 +189,7 @@ struct Transfer {
 }
 #[derive(Default)]
 struct Library {
+    refresh_id: u64,
     installed: BTreeMap<String, bool>,
     needs_check: BTreeSet<String>,
     partial: BTreeMap<String, u64>,

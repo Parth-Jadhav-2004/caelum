@@ -85,6 +85,7 @@ impl Workspace {
             Tab::Application,
             Tab::Updates,
             Tab::Advanced,
+            Tab::About,
         ] {
             let label = tab.label();
             let button = button(
@@ -118,7 +119,55 @@ impl Workspace {
             Tab::Appearance => self.appearance(cx),
             Tab::Advanced => self.advanced(cx),
             Tab::Updates => self.updates(cx),
+            Tab::About => self.about(cx),
         }
+    }
+    fn about(&self, cx: &Context<Self>) -> Div {
+        let p = self.p;
+        let mut page = vstack().child(self.setting(
+            "Caelum",
+            "",
+            note(crate::updates::embedded_version(), p),
+            false,
+        ));
+        for (id, label, document) in [
+            (
+                "app-license",
+                "Caelum license",
+                include_str!("../../../LICENSE"),
+            ),
+            (
+                "third-party-notices",
+                "Third-party notices",
+                include_str!("../../../THIRD_PARTY_NOTICES.md"),
+            ),
+        ] {
+            let expanded = self.expanded == Some(id);
+            let action = if expanded { "Hide" } else { "View" };
+            let toggle = button(p, cx, id, action, Tone::NeutralOn(p.bg), Cmd::Expand(id))
+                .aria_label(format!("{action} {label}"))
+                .aria_expanded(expanded);
+            page = page.child(self.setting(label, "", toggle, true));
+            if expanded {
+                let paragraphs = document.replace("\r\n", "\n");
+                for block in paragraphs.trim().split("\n\n") {
+                    let heading = block.starts_with('#');
+                    let body = block.trim_start_matches('#').trim().replace('`', "");
+                    let body = if body.starts_with("- ") {
+                        body
+                    } else {
+                        body.replace('\n', " ")
+                    };
+                    page = page.child(
+                        text(body, 14., p.ink)
+                            .flex_shrink_0()
+                            .pb(px(10.))
+                            .when(heading, |d| d.font_weight(FontWeight::MEDIUM)),
+                    );
+                }
+            }
+        }
+        page
     }
     fn shortcuts(&self, cx: &Context<Self>) -> Div {
         let p = self.p;

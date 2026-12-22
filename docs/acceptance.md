@@ -58,6 +58,12 @@ Run live desktop checks in a disposable VM with a dedicated session, synthetic a
 
 ## Package smoke tests
 
+- In an X11 Chrome input, select “hello” with the caret at the end and dictate “world”. Confirm the selection collapses, the replacement appears once and Home shows no undelivered result.
+- In an empty X11 Chrome input with `maxlength="5"`, dictate “hello world”. Confirm only “hello” appears, Home retains the full transcript and Caelum never retries automatically.
+
+- On Ubuntu, hide Caelum with a working tray. Stop the StatusNotifierWatcher and verify the window reopens. Restore the watcher and check tray activation again.
+- Upgrade a disposable 0.5.8 installation through its signed updater. Verify that the original helper reports success and the installed build matches the signed manifest.
+
 Run [the offline Linux smoke test](gpui-port.md) against each installed package with isolated profiles, including a minimal system without fonts. Test Windows installation and removal in a disposable session.
 
 ## Candidate promotion
@@ -68,7 +74,7 @@ the candidate run/SHA and manual results before attesting qualification in the
 promotion workflow. Published tags/assets cannot be replaced by that workflow.
 
 - [ ] In a disposable desktop session, seed the clipboard with a synthetic marker. Monitor ownership and change events through dictation, focus loss, retry and failed delivery. Verify no writes, even temporary ones. Check automatic list formatting in a multiline editor.
-- [ ] In a disposable Windows VM, dictate a synthetic 30-word sentence into an empty Chromium text area and a private T3 Code composer. Check for a single visible update, then type at the caret and confirm the draft survives a redraw. Repeat with existing text and a selection. Verify surrounding text survives, focus changes prevent misdelivery and a delayed acknowledgement never duplicates the sentence.
+- [ ] In a disposable Windows VM, dictate a synthetic 30-word sentence into an empty Chromium text area and a private T3 Code composer. Without moving the caret, dictate a second sentence and type a character. Verify both follow the first sentence in order, exactly once, after a redraw. Repeat with existing text and a selection. Verify surrounding text survives, focus changes prevent misdelivery and a delayed acknowledgement never duplicates the sentence.
 
 ### Portable first insertion — record once per real session
 

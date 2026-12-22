@@ -49,7 +49,18 @@ $data = @("$legacy\history.sqlite3", "$legacy\models\fixture")
 $hashes = (Get-FileHash -LiteralPath $data).Hash -join ','
 
 Invoke-Installer $Installer '/S'
+$notices = @{ 'LICENSE' = 'LICENSE.txt'; 'THIRD_PARTY_NOTICES.md' = 'THIRD_PARTY_NOTICES.txt' }
+foreach ($name in $notices.Keys) {
+    if (Test-Path -LiteralPath "$legacy\$name") { throw "Unexpected root notice $name" }
+    Copy-Item -LiteralPath "$legacy\licenses\$($notices[$name])" -Destination "$legacy\$name"
+}
 Invoke-Installer $Installer '/S'
+foreach ($name in $notices.Keys) {
+    if (Test-Path -LiteralPath "$legacy\$name") { throw "Upgrade left $name in the root" }
+    $installed = Get-FileHash -LiteralPath "$legacy\licenses\$($notices[$name])"
+    $source = Get-FileHash -LiteralPath "$PSScriptRoot\..\$name"
+    if ($installed.Hash -ne $source.Hash) { throw "Changed license content for $name" }
+}
 # The updater must wait for exit and refuse replacement if another session wins.
 $fixture = Join-Path $env:RUNNER_TEMP 'update handoff'
 $queue = New-Item -ItemType Directory -Path "$fixture\updates\pending" -Force

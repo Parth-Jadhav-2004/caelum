@@ -18,7 +18,7 @@ required-features = ["package"]
 [features]
 package = ["dep:zip", "dep:flate2"]
 default = ["desktop", "local", "portable-whisper"]
-desktop = ["dep:image", "dep:gpui", "dep:gpui_platform", "dep:gpui-component", "dep:gpui-base", "dep:gpui-kit-assets", "dep:raw-window-handle", "dep:ksni", "dep:ashpd", "dep:zbus", "dep:x11rb"]
+desktop = ["dep:image", "dep:gpui", "dep:gpui_platform", "dep:gpui-component", "dep:gpui-base", "dep:gpui-kit-assets", "dep:raw-window-handle", "dep:ksni", "dep:ashpd", "dep:zbus", "dep:x11rb", "dep:xkeysym"]
 local = ["dep:sherpa-onnx", "dep:transcribe-cpp", "dep:zip", "dep:libloading", "dep:ort-sys"]
 vulkan = ["local", "transcribe-cpp/vulkan"]
 whisper = ["local", "dep:ct2rs-sys", "dep:rustfft", "dep:tokenizers", "dep:flate2"]
@@ -83,6 +83,7 @@ ksni = { version = "0.3", default-features = false, features = ["blocking", "asy
 smol = "2"
 zbus = { version = "5", optional = true }
 x11rb = { version = "0.14", features = ["randr", "shape"], optional = true }
+xkeysym = { version = "0.2.1", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [

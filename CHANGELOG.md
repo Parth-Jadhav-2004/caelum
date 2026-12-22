@@ -8,6 +8,8 @@ Back up your settings and history before upgrading.
 
 **Windows installation**
 
+If you chose a specific microphone in 0.5.8, select it again in Settings and test it before dictating. Caelum cannot safely match the previous device number to the new audio system. System default users can continue without this step.
+
 The installer is unsigned, so SmartScreen may warn you. In the download folder, run
 `Get-FileHash -Algorithm SHA256 .\caelum-0.5.9-x64-setup.exe` in PowerShell.
 Compare the hash with the entry for that filename in this release’s `SHA256SUMS`.
@@ -16,6 +18,8 @@ If the hashes differ, stop. If they match and you trust the source, you can choo
 
 **What changed**
 
+- Open **Settings → About** to read the Caelum license and third-party notices offline. The installer keeps both documents in the licenses folder.
+- The sidebar keeps the full release candidate version on one line.
 - Right-click the Windows tray icon to open the menu and choose Quit Caelum, even when the icon shows a warning.
 - The Caelum website now shows dictation in three example apps and includes setup guides for Windows and Linux.
 - The Rust and GPUI desktop runs without a webview or Python runtime.

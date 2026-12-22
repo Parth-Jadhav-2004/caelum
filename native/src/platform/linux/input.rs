@@ -6,7 +6,40 @@ use super::{
 use crate::session::{Delivery, Desktop, Destination, Media};
 use serde_json::Value;
 use std::{env, sync::mpsc};
+use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+
+// Preflight the entire string. Do not remap global keys, synthesize shortcuts,
+// or send a partial prefix when the current keyboard cannot type a character.
+fn key_plan(text: &str, first: u8, width: usize, symbols: &[u32]) -> Option<Vec<(u8, bool)>> {
+    if width == 0 || !printable(text) {
+        return None;
+    }
+    let keys = symbols
+        .chunks_exact(width)
+        .enumerate()
+        .flat_map(|(index, row)| {
+            row.iter()
+                .take(2)
+                .enumerate()
+                .filter_map(move |(level, &sym)| {
+                    // Decode both legacy and Unicode keysyms. Skip action keys
+                    // and the keypad, whose output depends on Num Lock.
+                    if (0xfe00..=0xffff).contains(&sym) {
+                        return None;
+                    }
+                    let ch = xkeysym::Keysym::new(sym).key_char()?;
+                    Some((ch, (index, level == 1)))
+                })
+        })
+        .collect::<std::collections::HashMap<_, _>>();
+    text.chars()
+        .map(|ch| {
+            let &(index, shift) = keys.get(&ch)?;
+            Some((first.checked_add(u8::try_from(index).ok()?)?, shift))
+        })
+        .collect()
+}
 
 pub(super) fn valid_address(address: &str) -> bool {
     address
@@ -186,13 +219,85 @@ struct Target {
     lookup: Option<thread::JoinHandle<Probe>>,
     focus: Probe,
 }
+impl Target {
+    fn type_x11(&self, field: &atspi::Field, text: &str) -> Result<Delivery> {
+        use x11rb::protocol::xproto::{
+            EventMask, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, KeyButMask, KeyPressEvent,
+        };
+        let Surface::X11(xid) = self.window.surface else {
+            return Ok(Delivery::Failed);
+        };
+        ensure!(self.window.pid.is_some(), "Unknown input owner.");
+        let (c, _) = x11rb::connect(None)?;
+        let first = c.setup().min_keycode;
+        let count = c.setup().max_keycode - first + 1;
+        let map = c.get_keyboard_mapping(first, count)?.reply()?;
+        let Some(plan) = key_plan(text, first, map.keysyms_per_keycode.into(), &map.keysyms) else {
+            return Ok(Delivery::Failed);
+        };
+        let root = c.query_tree(xid)?.reply()?.root;
+        let terminal = self.window.terminal || matches!(self.focus, Probe::Keys(_, true));
+        let Some(before) = atspi::caret(field, terminal) else {
+            return Ok(Delivery::Failed);
+        };
+        if locked()
+            || !self.window.current()
+            || atspi::focused(self.window.pid) != self.focus
+            || c.get_input_focus()?.reply()?.focus != xid
+        {
+            return Ok(Delivery::AwaitFocus);
+        }
+        // VTE's focus child selects no key events. A zero mask addresses the
+        // creating client directly without propagating to a window ancestor.
+        let added = i32::try_from(plan.len())?;
+        for (detail, shift) in plan {
+            for response_type in [KEY_PRESS_EVENT, KEY_RELEASE_EVENT] {
+                let event = KeyPressEvent {
+                    response_type,
+                    detail,
+                    root,
+                    event: xid,
+                    state: if shift {
+                        KeyButMask::SHIFT
+                    } else {
+                        KeyButMask::default()
+                    },
+                    same_screen: true,
+                    ..Default::default()
+                };
+                c.send_event(false, xid, EventMask::NO_EVENT, event)?
+                    .ignore_error();
+            }
+        }
+        c.flush()?;
+        for _ in 0..5 {
+            thread::sleep(Duration::from_millis(30));
+            if atspi::caret(field, terminal)
+                .is_some_and(|after| before.confirms_edit(&after, added))
+            {
+                return Ok(Delivery::Inserted);
+            }
+        }
+        Ok(Delivery::Failed)
+    }
+}
 impl Destination for Target {
     fn insert(&mut self, text: &str) -> Delivery {
         if let Some(lookup) = self.lookup.take() {
             self.focus = lookup.join().unwrap_or(Probe::Blocked);
         }
-        let Probe::Edit(field) = &self.focus else {
-            return Delivery::Failed;
+        let field = match &self.focus {
+            Probe::Edit(field) => field,
+            Probe::Keys(field, terminal) => {
+                let Some(line) = insertion_text(text, true) else {
+                    return Delivery::Failed;
+                };
+                if !terminal && !self.window.terminal && line != text {
+                    return Delivery::Failed;
+                }
+                return self.type_x11(field, &line).unwrap_or(Delivery::Failed);
+            }
+            _ => return Delivery::Failed,
         };
         let Some(content) = insertion_text(text, self.window.terminal) else {
             return Delivery::Failed;
@@ -260,6 +365,39 @@ pub fn desktop() -> Box<dyn Desktop> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn keyboard_plan_decodes_legacy_and_unicode_layouts() {
+        for map in [
+            [0x06c1, 0x06e1, 0x07e1, 0x07c1, 0x20ac, 0],
+            [
+                0x01000430, 0x01000410, 0x010003b1, 0x01000391, 0x010020ac, 0,
+            ],
+        ] {
+            assert_eq!(
+                key_plan("аАαΑ€", 8, 2, &map),
+                Some(vec![
+                    (8, false),
+                    (8, true),
+                    (9, false),
+                    (9, true),
+                    (10, false)
+                ])
+            );
+            assert!(key_plan("аα!", 8, 2, &map).is_none());
+        }
+        assert!(key_plan("1", 8, 2, &[0xffb1, 0]).is_none());
+    }
+    #[test]
+    fn keyboard_plan_never_types_an_unsupported_prefix_or_control() {
+        let map = [97, 65, 32, 0, 49, 33];
+        assert_eq!(
+            key_plan("Aa !", 8, 2, &map),
+            Some(vec![(8, true), (8, false), (9, false), (10, true)])
+        );
+        for text in ["a\n", "a\t", "a\r", "ab", "a\u{1b}"] {
+            assert!(key_plan(text, 8, 2, &map).is_none());
+        }
+    }
     #[test]
     fn captured_address_pid_and_terminal_must_match() {
         let mut active =

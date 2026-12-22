@@ -406,26 +406,49 @@ impl Model {
             .sum::<u64>();
         files.max(length(dir.join("archive.tar.bz2.part")))
     }
-    fn lock(&self, p: &Profile) -> Result<File> {
+    fn lock_file(p: &Profile, name: &str) -> Result<File> {
         let root = p.data.join("models");
         private_dir(&root)?;
-        let path = root.join(".lock");
+        let path = root.join(name);
         ensure!(!path.is_symlink(), "Invalid model lock file.");
-        let lock = OpenOptions::new()
+        Ok(OpenOptions::new()
             .create(true)
             .truncate(false)
             .read(true)
             .write(true)
-            .open(path)?;
+            .open(path)?)
+    }
+    // Keep locks outside both directories that installation can rename.
+    fn model_lock_file(&self, p: &Profile) -> Result<File> {
+        ensure!(find(&self.id).is_some(), "Unknown speech model.");
+        Self::lock_file(p, &format!(".{}.lock", self.id))
+    }
+    #[cfg(any(feature = "desktop", feature = "local", test))]
+    pub(crate) fn read_lock(&self, p: &Profile) -> Result<File> {
+        let lock = self.model_lock_file(p)?;
+        fs2::FileExt::try_lock_shared(&lock).context("This model is being updated.")?;
+        Ok(lock)
+    }
+    fn lock(&self, p: &Profile) -> Result<File> {
+        let lock = self.model_lock_file(p)?;
         fs2::FileExt::try_lock_exclusive(&lock).context("Another model operation is running.")?;
         Ok(lock)
     }
+    fn download_locks(&self, p: &Profile) -> Result<(File, File)> {
+        let slot = Self::lock_file(p, ".lock")?;
+        fs2::FileExt::try_lock_exclusive(&slot).context("Another download is running.")?;
+        Ok((slot, self.lock(p)?))
+    }
     pub fn remove(&self, p: &Profile, active: &str) -> Result<()> {
+        let _lock = self.lock(p)?;
+        // A different process may have selected this model since confirmation.
+        let speech = p.load()?.stt;
         ensure!(
-            active != self.id,
+            active != self.id
+                && !(speech.local_model == self.id
+                    && (speech.engine == "local" || speech.fallback == "local")),
             "Select another speech model before removing this one."
         );
-        let _lock = self.lock(p)?;
         let path = self.path(p);
         if path.exists() {
             self.verify_dir(&path, false)
@@ -481,7 +504,7 @@ impl Model {
             memory_mb().0 >= self.min_mem_total_mb,
             "This model needs more system memory."
         );
-        let _lock = self.lock(p)?;
+        let _locks = self.download_locks(p)?;
         let root = p.data.join("models/.download");
         private_dir(&root)?;
         let work = root.join(&self.id);
@@ -1004,11 +1027,45 @@ mod tests {
     }
 
     #[test]
+    fn transfer_excludes_only_its_model_and_other_downloads() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let open = || Profile::open(Some(root.path().to_owned()));
+        let p = open()?;
+        let other = open()?;
+        let a = find("parakeet-v3").unwrap();
+        let b = find("parakeet-v2").unwrap();
+        let transfer = a.download_locks(&p)?;
+        assert!(b.download_locks(&other).is_err());
+        assert!(a.verify(&other).is_err());
+        assert!(a.cancel(&other).is_err());
+        assert!(a.remove(&other, "").is_err());
+        assert!(a.read_lock(&other).is_err());
+        b.cancel(&other)?;
+        let reader = b.read_lock(&other)?;
+        let second = b.read_lock(&p)?;
+        assert!(b.remove(&p, "").is_err());
+        drop((reader, second));
+        let mut cfg = p.load()?;
+        cfg.stt.local_model = b.id.clone();
+        cfg.stt.fallback = "local".into();
+        p.save(&cfg)?;
+        assert!(b.remove(&other, "").is_err());
+        drop(transfer);
+        b.download_locks(&other)?;
+        Ok(())
+    }
+
+    #[test]
     fn verification_revokes_a_damaged_receipt_and_can_repair_it() -> Result<()> {
         let root = tempfile::tempdir()?;
         let p = Profile::open(Some(root.path().to_owned()))?;
         let mut raw: Value = serde_json::from_str(include_str!("../assets/model_catalog.json"))?;
         let mut model: Model = serde_json::from_value(raw["models"][0].take())?;
+        let other = catalog()
+            .iter()
+            .find(|m| m.id != model.id && !m.retired())
+            .unwrap();
+        let _transfer = other.download_locks(&p)?;
         model.files = vec![Weight {
             role: "model".into(),
             path: "test.bin".into(),
