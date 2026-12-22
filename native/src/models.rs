@@ -326,6 +326,11 @@ fn stats(dir: &Path, model: &Model) -> Result<Value> {
     Ok(result)
 }
 impl Model {
+    #[cfg(feature = "local")]
+    pub(crate) fn supports_cuda_worker(&self) -> bool {
+        self.runtime.starts_with("sherpa-") || self.runtime == "faster-whisper"
+    }
+
     // Keep pinned manifests for existing profiles, verification and safe removal.
     pub fn retired(&self) -> bool {
         matches!(
@@ -1128,6 +1133,8 @@ mod tests {
                 "whisper-small",
                 "whisper-large-v3",
                 "moonshine-base",
+                "miskal-en",
+                "miskal-en-lm",
             ]
         );
         for (m, original) in catalog().iter().zip(raw["models"].as_array().unwrap()) {
