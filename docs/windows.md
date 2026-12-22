@@ -2,7 +2,7 @@
 
 ## Install the stable release
 
-1. Open the [Caelum download page](https://parth-jadhav-2004.github.io/caelum/#download),
+1. Open the [Caelum download page](https://caelum.parthjadhav.dev/),
    choose Windows x64, and download the installer (`caelum-<version>-x64-setup.exe`).
    The page derives its **Signed SHA-256** value from Ed25519-authenticated release metadata.
 2. In the download folder, run `Get-FileHash` in PowerShell. This example uses
@@ -19,59 +19,22 @@
 
 ## Build on Windows
 
-For optional local GPU inference see [NVIDIA setup and verification](nvidia.md).
-
-The Windows and Linux apps share the React application, design tokens, navigation,
-onboarding, settings, history and model catalog. The dictation pipeline,
-JSON-lines contract, model validation and SQLite schema are shared.
-Windows desktop integration lives in `python/caelum/windows_desktop.py`.
-
-Install Node (see `.node-version`), Rust with the MSVC toolchain, Visual Studio
-C++ Build Tools and Windows SDK, WebView2, Python 3.11+ and `uv`. From the
-repository root in PowerShell:
-
-```powershell
-npm ci
-python scripts/build_windows_runtime.py
-src-tauri/windows-runtime/python.exe scripts/smoke_windows_engine.py
-npx --no-install tauri build --bundles nsis
-```
-
-The current-user installer is in `src-tauri/target/release/bundle/nsis`.
-Python, the microphone library and both local speech runtimes are bundled;
-speech models are downloaded separately through setup as on Linux. For
-interactive development after staging the runtime:
-
-```powershell
-uv sync --locked --python 3.12 --extra dev --extra whisper
-npx --no-install tauri dev
-```
+Follow the [Windows toolchain and package steps](gpui-port.md). The installer and portable ZIP are under `dist/native/`. The installer registers Caelum Native separately. Close older instances before starting the new app because they share profile data.
 
 ## CI development artifact
 
-The [Windows desktop Actions workflow](https://github.com/Parth-Jadhav-2004/caelum/actions/workflows/windows.yml)
-builds an installer, installs it to a path with spaces, exercises the installed
-Python engine and checks WebView2 frontend startup. Successful runs upload
-`Caelum-Windows-x64` for development testing. Published Stable and Nightly installers have a signed update manifest and checksums.
-Choose the channel in **Settings → System**.
-
-For in-app updates, Caelum verifies the release manifest signature and the
-installer's SHA-256 hash. The `.exe` itself is not Authenticode-signed, so
-SmartScreen may prompt. **Installer opened** means setup has started. Caelum
-closes so setup can replace its files and confirms the running version on next
-launch. If setup was cancelled or blocked, use **Settings → System → Open
-installer** to retry the staged download.
+The Windows desktop workflow tests the native build, installs it in portable mode and checks the catalog with a temporary profile. Download the Caelum-Windows-x64 artifact from a successful run.
 
 ## Desktop behavior to verify on a Windows machine
 
 - Complete setup with a real microphone, once with an online provider and once
   with a downloaded model and the network disconnected.
 - Focus a browser text box and dictate a sentence with **Ctrl+Win** or your configured shortcut.
-  The sentence should appear at the caret and the clipboard should contain the sentence.
+  The sentence should appear at the caret and the clipboard should remain unchanged.
   Repeat at a Windows Terminal prompt and confirm the sentence appears without executing.
   In Notepad, select some text and check that dictation replaces the selection.
-- Dictate a list into a browser editor or Windows Terminal. With **Paste formatted dictation** enabled, confirm the browser preserves the list's line breaks and Windows Terminal receives the same words on one non-submitting line. With formatted paste off, supported native controls still receive multiline text directly. If the target changes, inspect the result on Home using **View transcript**.
-- Save the Dictionary rule “update the Redmi” → “update the README”. Dictate “update the Redmi” and “Redmi phone” in each target. Expect “update the README” and “Redmi phone”. If direct insertion is unavailable, **View transcript** should show the same corrected text. Browser and console integration tests use synthetic recognition and check the received characters in Edge, Chrome and a Windows console. Native Edit and RichEdit tests check selection replacement and clipboard contents.
+- Dictate a list into a multiline editor. Confirm the line breaks and verify that clipboard contents and sequence number stay unchanged. In a supported Windows terminal, check that the text stays on one line without submitting. Switch fields during recording and return before release. Repeat with the original field unfocused until transcription finishes. Verify a single insertion on return and no changes to the other field. Stay away for 60 seconds and check **View transcript** on Home.
+- Save the Dictionary rule “update the Redmi” → “update the README”. Dictate “update the Redmi” and “Redmi phone” in each target. Expect “update the README” and “Redmi phone”. If direct insertion is unavailable, **View transcript** should show the same corrected text. Browser and console integration tests use synthetic recognition and check the received characters in Edge, Chrome and a Windows console. Native Edit and RichEdit tests check selection replacement.
 - Cancel with Escape, lock during capture, change input devices and test
   retry after a network interruption. Check tray hide/show and quit.
 - Check light, dark and high-contrast appearances, the history calendar,

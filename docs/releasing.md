@@ -13,11 +13,19 @@ Both channels use the same candidate package bytes. Development builds are Actio
 
 ## Build once
 
-1. Set the package version in npm, Python, Rust, Tauri, their lockfiles and the Arch recipe. After finalizing the reviewed release source, set `_commit` in the Arch recipe to that source's full commit ID; the recipe deliberately follows in a later commit so its source pin cannot be self-referential. Add a `## X.Y.Z` section to CHANGELOG.md describing changes since the previous stable. Both release bodies use this section.
-2. A push to dev or main builds a candidate. For a site-only commit, dispatch `gh workflow run release.yml --ref dev` (or `--ref main` for a candidate on stable) if packages are needed. Inspect the seven downloads and smoke evidence. Record the successful run ID, attempt and full source SHA. A manual dispatch on a topic branch can exercise all seven package builds. Publication accepts only eligible builds from dev or main. The candidate is eligible for seven days. Actions retains its artifacts for fourteen.
-3. Read `rc_number` from the assembled `candidate.json`. At build time the workflow chooses the next number above the existing RC tags for this base version, starting at 1. All native packages embed this number and the build run/attempt. Two unpublished builds can have the same number. Publish one, then build a fresh candidate for the next number. A different build cannot replace an existing RC tag.
+1. Set the package version in pyproject.toml, native/Cargo.toml, their lockfiles and the Arch recipe. After finalizing the reviewed release source, set `_commit` in the Arch recipe to that source's full commit ID; the recipe deliberately follows in a later commit so its source pin cannot be self-referential. Add a `## X.Y.Z` section to CHANGELOG.md describing changes since the previous stable. Both release bodies use this section.
+2. Open **Actions → Desktop candidate → Run workflow → dev** on the exact commit intended for Testing. Routine pushes and merges do not create candidates. For validation without release artifacts, use **Actions → Checks → Run workflow**. Inspect the seven downloads and smoke evidence. Record the successful run ID, attempt and full source SHA. A manual dispatch on a topic branch can exercise all seven package builds. Publication accepts only eligible builds from dev or main. The candidate is eligible for seven days. Actions retains its artifacts for fourteen.
+3. Read `rc_number` from the assembled `candidate.json`. At build time the workflow chooses the next number above the existing RC tags for this base version, starting at 1. Candidate provenance records the RC number, run and attempt. The update-enabled executables embed the build ID. Two unpublished builds can have the same number. Publish one, then build a fresh candidate for the next number. A different build cannot replace an existing RC tag.
 
 ## Publish a selected RC
+
+Before publishing each RC, complete this checklist on the development machine.
+
+- [ ] Measure and record the combined size of local build outputs in the release notes or handoff. Count `native/target` (including `target/engine`), separate build folders in other Caelum worktrees and temporary checkouts, and packages in `dist/native` or download folders. Count each folder once.
+- [ ] If the total exceeds 25 GB, review the largest folders and remove obsolete test builds and duplicate packages. Keep the current RC installer if needed, along with active build outputs, toolchains, and all app profiles, speech models, and backups. Measure again after cleanup. Treat 25 GB as a review threshold.
+- [ ] Check for temporary worktrees whose commits are merged into `dev`. Remove them only after checking for tracked changes, untracked files, and ignored assets worth keeping.
+
+Reuse the normal Cargo target directory for routine desktop builds and the documented `target/engine` directory for the packager. Delete one-off target directories after their tests are complete.
 
 Dispatch from the branch whose current tree matches the candidate. For example, after reviewing run `$RUN` and selecting RC number `$RC`:
 
@@ -29,17 +37,29 @@ Use `--ref main` for a candidate on `main`. The publisher checks the run, attemp
 
 ## Promote the accepted bytes to Stable
 
-Complete [desktop acceptance](acceptance.md) on the selected RC and record the results with its commit, run and attempt. The [0.5.0 qualification issue](https://github.com/Parth-Jadhav-2004/caelum/issues/26) records the Linux desktop and signed-upgrade checklist. A change to the candidate bytes requires a new RC.
+From the candidate checkout, download the assembled artifact into a fresh directory. Use the reviewed source SHA, run ID, attempt and published RC number. Run from outside the artifact directory.
+
+```sh
+gh run download "$RUN" -n release-candidate -D release-assets
+uv run python scripts/publish_prerelease.py draft-qualification release-assets "$CANDIDATE_SHA" "$RUN" "$ATTEMPT" "$RC"
+```
+
+The command verifies the local candidate and writes a new `qualification.json` in the current directory. It refuses to overwrite an existing record. It copies the tag, source SHA, run, attempt and every package hash, excluding build records. It does not authenticate the public downloads or certify a desktop session.
+
+Complete [desktop acceptance](acceptance.md) on the exact published bytes. Fill the blank `windows` and `linux` fields with actual sessions, outcomes and references to the per-item logs. Record remaining gaps in `limitations` or write `none` only if there are no known limitations. Carry known limitations into stable notes. Keep promotion blocked for incomplete or failed qualification or any open P0.
+
+The publisher verifies the candidate identity and package hashes. The production environment reviewer must compare the record with the acceptance log and reject incomplete or failed qualification. A change to the candidate bytes requires a new RC.
 
 Open a release PR from the repository's `dev` branch to `main`. The `promotion-route` check verifies that a published, numbered RC for this version points to the exact PR head and that the proposed merge has the same tree. If the PR was opened before Testing publication, rerun the failed job once the RC is public. Keep unrelated work off `dev` until promotion finishes.
 
 After desktop acceptance and all required checks pass, use **Create a merge commit**. Fetch `main` and compare `git rev-parse 'origin/main^{tree}'` with `git rev-parse "$CANDIDATE_SHA^{tree}"`; the trees must match even though the merge commit has a different SHA. Dispatch from `main` with the original candidate run and RC number. The publisher tags the candidate SHA, not the merge commit.
 
 ```sh
-gh workflow run publish.yml --ref main -f channel=production -f candidate_run_id="$RUN" -f rc_number="$RC" -f desktop_qualified=true
+gh workflow run publish.yml --ref main -f channel=production -f candidate_run_id="$RUN" -f rc_number="$RC" -f desktop_qualified=true \
+  -f qualification="$(cat qualification.json)"
 ```
 
-The release job downloads the candidate, reconstructs its RC manifest, verifies the Nightly signature and compares every public RC asset with the tested candidate. It then signs a stable manifest for the same package bytes with the production key. Only this job can mark the stable tag Latest. The stable updater reads signed metadata from Latest. Pages regenerates its download inventory from the published stable assets.
+The release job downloads the candidate, reconstructs its RC manifest, verifies the Nightly signature and compares every public RC asset with the tested candidate. It then signs a stable manifest for the same package bytes with the production key. Only this job can mark the stable tag Latest. The stable updater reads signed metadata from Latest. Before publishing, verify that `website.yml` on `main` calls the approved Vercel hook. After publication, confirm the public downloads match the new signed inventory using the [stable refresh checks](../website/README.md#verify-the-stable-refresh). Update the [README download buttons](../README.md#install) in a follow-up PR using the verified stable version and exact package filenames. Keep the link to the signed hashes on the download page. Check each link against the published assets.
 
 ## Interrupted releases and recovery
 
@@ -49,7 +69,7 @@ Signing uses the candidate creation time. An expired candidate needs a fresh bui
 
 ## Signing key rotation
 
-`python/caelum/update-trust.json` is an installed, package-owned trust policy.
+`native/assets/update-trust.json` is an installed, package-owned trust policy.
 It supports up to four Ed25519 public keys, SHA-256 DER fingerprints, activation
 and expiry timestamps, and explicit revocation. A missing policy preserves the
 old pinned-key behavior; a present malformed or inactive policy fails closed.
@@ -94,20 +114,20 @@ trust already granted to a compromised key. Do not claim otherwise.
 ## Local verification
 
 ```sh
-npm ci
-npm run check
+node --test website/release-check.mjs
 uv sync --locked --extra dev
-uv run ruff check python tests scripts
+uv run ruff check tests scripts
 uv run pytest -q
-uv run python scripts/generate-contracts.py
-cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-cargo test --locked --manifest-path src-tauri/Cargo.toml
 bash scripts/check-workflows.sh
-python3 scripts/build_package.py arch --output /tmp/caelum-packages
+cd native
+cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --check
 ```
 
 Run the package builder in the target distro for other packages. Never infer
 all-distro qualification from a local Arch build. `tests/test_release_pipeline.py`
 exercises checksum/origin/expiry checks and interrupted/immutable publication with
 an in-memory GitHub implementation and temporary signing keys; it never publishes.
+
+## Standalone Arch source build
+
+After release source review, use a recipe-only follow-up commit to set `_commit` to the exact candidate source SHA and `pkgver` to its stable version. Never pin the follow-up itself. Before using the recipe, run `python scripts/check_arch_source.py "$CANDIDATE_SHA" "$VERSION"` from the repository root with the reviewed values. Stop on mismatch. Build in a clean Arch chroot, verify the checked-out SHA and package version, then launch with a temporary profile and check the catalog, Models and History Copy. Record the local build hash separately from the signed GitHub package.

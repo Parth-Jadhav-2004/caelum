@@ -1,6 +1,6 @@
 # Install Caelum
 
-Open the [Caelum download page](https://parth-jadhav-2004.github.io/caelum/#download), choose your operating system, and download **one** package into an empty folder. The page publishes package names and SHA-256 hashes only after verifying Caelum's Ed25519-signed release metadata against the keys committed to the repository. Open a terminal in the download folder and compare your package with the page's **Signed SHA-256** value before running it.
+Open the [Caelum download page](https://caelum.parthjadhav.dev/), choose your operating system, and download **one** package into an empty folder. The page publishes package names and SHA-256 hashes only after verifying Caelum's Ed25519-signed release metadata against the keys committed to the repository. Open a terminal in the download folder and compare your package with the page's **Signed SHA-256** value before running it.
 
 **Windows x64:** In PowerShell, run the command below. Compare the hash with **Signed SHA-256** on the download page. If they match, open the installer. Windows SmartScreen may warn that the installer is unsigned. See [Windows setup](windows.md) for details.
 

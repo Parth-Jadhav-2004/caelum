@@ -1,0 +1,8 @@
+# Keep the embedded prompt identical in Windows and Unix checkouts.
+src/cleanup-prompt.txt text eol=lf
+
+# Preserve the OFL notice as bundled by cosmic-text.
+assets/NotoSans-OFL-1.1.txt text eol=lf whitespace=-trailing-space
+
+# Redistribute the vendor's original CRLF notice without normalization.
+packaging/notices/intel-openmp-License.txt -text whitespace=-trailing-space,-cr-at-eol

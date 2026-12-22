@@ -1,4 +1,4 @@
-export function unsupportedPlatform(platform, userAgent) {
+export function unsupportedPlatform(platform, userAgent, hints) {
   const system = platform + " " + userAgent;
   // Mobile identifiers can also contain "Linux" or "like Mac OS X".
   if (/Android/i.test(system)) return "Android";
@@ -6,29 +6,36 @@ export function unsupportedPlatform(platform, userAgent) {
   if (/iPad/i.test(system)) return "iPadOS";
   if (/iPhone|iPod|\biOS\b/i.test(system)) return "iOS";
   if (/MacIntel|MacPPC|Macintosh|Mac OS|macOS/i.test(system)) return "macOS";
+  if (hints?.architecture && hints.architecture !== "x86") return "this processor";
+  if (/arm|aarch64|riscv|ppc|s390|i[3-6]86|\bx86\b/i.test(system)) return "this processor";
+  const ubuntu = system.match(/Ubuntu[ /-]+(\d{2})\.(\d{2})/i);
+  if (ubuntu && Number(ubuntu[1] + ubuntu[2]) < 2404) return ubuntu[0];
   return null;
 }
 
 // Browser identifiers often omit the Linux distribution or version.
-export function packageChoices(packages, platform, userAgent) {
+export function packageChoices(packages, platform, userAgent, hints) {
   const system = platform + " " + userAgent;
-  if (unsupportedPlatform(platform, userAgent)) return [];
-  if (/Windows|Win32/i.test(system)) return packages.filter(p => p.manager === "exe");
-  if (!/Linux|Ubuntu|Arch Linux|Debian|Fedora/i.test(system)) return [];
-  const linux = packages.filter(p => p.manager !== "exe");
-  const ubuntu = system.match(/Ubuntu(?:[ /-]+(\d{2})\.(\d{2}))?/i);
-  if (ubuntu) {
-    const exact = ubuntu[1] && linux.find(p => p.id === "ubuntu-" + ubuntu[1] + ubuntu[2]);
-    if (exact) return [exact];
-    return linux.filter(p => p.manager === "appimage");
+  if (unsupportedPlatform(platform, userAgent, hints)) return [];
+  // A reduced Chromium UA can report x64 on ARM. Wait for explicit client
+  // hints when available and leave the picker empty if access is denied.
+  if (hints !== undefined) {
+    if (hints?.architecture !== "x86" || hints.bitness !== "64") return [];
+  } else if (!/\b(?:x86_64|x64|amd64)\b/i.test(system)) return [];
+  if (/Windows|Win32/i.test(system)) {
+    if (/Linux|Ubuntu|Debian|Fedora/i.test(system)) return [];
+    return packages.filter(p => p.manager === "exe");
   }
-  if (/Arch(?:[ -]?Linux)?\b/i.test(system)) return linux.filter(p => p.id === "arch");
-  if (/Fedora/i.test(system)) return linux.filter(p => p.id === "fedora");
-  if (/Debian/i.test(system)) return linux.filter(p => p.id.startsWith("debian-"));
-  return linux.filter(p => p.manager === "appimage");
+  const ubuntu = system.match(/Ubuntu[ /-]+(\d{2})\.(\d{2})\b/i);
+  const debian = system.match(/Debian[ /-]+(\d+)\b/i);
+  const fedora = system.match(/Fedora[ /-]+(\d+)\b/i);
+  if (ubuntu) return packages.filter(p => p.id === "ubuntu-" + ubuntu[1] + ubuntu[2]);
+  if (debian) return packages.filter(p => p.id === "debian-" + debian[1]);
+  if (fedora) return packages.filter(p => p.manager === "dnf" && p.name === "Fedora " + fedora[1]);
+  if (/\bArch[ -]?Linux\b/i.test(system)) return packages.filter(p => p.id === "arch");
+  return [];
 }
 
-const formats = { exe: ".exe", apt: ".deb", dnf: ".rpm", pacman: ".pkg.tar.zst", appimage: ".AppImage" };
 
 export function menuChoices(packages, matches) {
   const ubuntu = matches.length === 1 && matches[0].id.startsWith("ubuntu-") ? matches[0] :
@@ -38,42 +45,4 @@ export function menuChoices(packages, matches) {
   const ordered = packages.filter(p => !p.id.startsWith("ubuntu-") || p.id === ubuntu?.id)
     .sort((a, b) => Number(preferred.has(b.id)) - Number(preferred.has(a.id)));
   return { ordered, preferred };
-}
-
-export function populateDownloads(release, matches, unsupported) {
-  const { ordered, preferred } = menuChoices(release.packages, matches);
-  const platformLabel = matches.some(p => p.id.startsWith("ubuntu-")) ? "Ubuntu" : matches[0]?.name;
-  for (const menu of document.querySelectorAll(".download-menu")) {
-    const trigger = menu.querySelector("summary");
-    trigger.querySelector(".download-title").textContent = platformLabel ? "Download for " + platformLabel :
-      unsupported ? `No ${unsupported} build` : "Choose a package manually";
-    const list = menu.querySelector(".package-options");
-    list.replaceChildren();
-    if (!matches.length) {
-      const link = document.createElement("a");
-      link.href = "#distro";
-      link.textContent = "Browse all published packages";
-      list.append(link);
-    } else {
-      ordered.forEach((p, index) => {
-        const link = document.createElement("a");
-        if (index && preferred.has(ordered[index - 1].id) && !preferred.has(p.id)) link.classList.add("after-preferred");
-        link.href = `?download=${encodeURIComponent(p.id)}#download`;
-        link.textContent = p.name;
-        const format = document.createElement("small");
-        format.textContent = formats[p.manager];
-        link.append(format);
-        list.append(link);
-      });
-    }
-    menu.addEventListener("keydown", e => {
-      if (e.key === "Escape") { menu.open = false; trigger.focus(); }
-    });
-    menu.addEventListener("focusout", e => {
-      if (e.relatedTarget && !menu.contains(e.relatedTarget)) menu.open = false;
-    });
-    document.addEventListener("click", e => {
-      if (!menu.contains(e.target) || e.target.closest(".package-options a")) menu.open = false;
-    });
-  }
 }

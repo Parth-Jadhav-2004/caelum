@@ -8,7 +8,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from caelum import updates
+
+from scripts import updates
 
 
 def keypair(root, name):
@@ -79,14 +80,14 @@ def test_dual_signing_preserves_legacy_clients_and_allows_new_key_only_policy(
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
     signer = importlib.import_module("sign_release")
     source = root / "repo"
-    (source / "python/caelum").mkdir(parents=True)
+    (source / "native/assets").mkdir(parents=True)
     (source / "pyproject.toml").write_text('[project]\nversion="0.9.0"\n')
-    (source / "python/caelum/update-public.pem").write_bytes(old_public.read_bytes())
-    (source / "python/caelum/update-trust.json").write_bytes(policy.read_bytes())
+    (source / "native/assets/update-public.pem").write_bytes(old_public.read_bytes())
+    (source / "native/assets/update-trust.json").write_bytes(policy.read_bytes())
     monkeypatch.setattr(signer, "ROOT", source)
     assets = root / "assets"
     assets.mkdir()
-    for target, (kind, _) in signer.TARGETS.items():
+    for target, kind in signer.TARGETS.items():
         name = {
             "deb": f"caelum_0.9.0-1_{target}_amd64.deb",
             "arch": "caelum-0.9.0-1-x86_64.pkg.tar.zst",

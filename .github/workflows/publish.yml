@@ -16,6 +16,10 @@ on:
         description: RC number recorded in candidate.json
         required: true
         type: string
+      qualification:
+        description: Production RC acceptance JSON from docs/releasing.md
+        required: false
+        type: string
       desktop_qualified:
         description: Required for production — manual docs/acceptance.md checks completed
         required: true
@@ -24,7 +28,6 @@ on:
 permissions:
   contents: read
   actions: read
-  issues: read
 concurrency:
   group: publication-${{ inputs.channel }}
   cancel-in-progress: false
@@ -109,6 +112,7 @@ jobs:
           run-id: ${{ needs.resolve.outputs.run_id }}
       - name: Require identical packages already published to testing
         env:
+          QUALIFICATION: ${{ inputs.qualification }}
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_SHA: ${{ needs.resolve.outputs.sha }}
           CANDIDATE_RUN: ${{ needs.resolve.outputs.run_id }}
@@ -147,7 +151,6 @@ jobs:
       actions: write
     steps:
       # Releases published with GITHUB_TOKEN don't trigger release events.
-      # Dispatch on main: only that ref may deploy to github-pages.
       - run: gh workflow run website.yml --ref main --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}

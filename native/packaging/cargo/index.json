@@ -1,0 +1,122 @@
+{
+  "accesskit-0.24.1": {
+    "file": "accesskit.txt",
+    "source": "https://raw.githubusercontent.com/AccessKit/accesskit/a55d3e1a18bb9ef0e4bccc9083fb13c3e0ad8969/LICENSE-MIT"
+  },
+  "accesskit_atspi_common-0.19.1": {
+    "file": "accesskit.txt",
+    "source": "https://raw.githubusercontent.com/AccessKit/accesskit/c88605b96d04431f9c3c792464a0f2f253480e94/LICENSE-MIT"
+  },
+  "accesskit_consumer-0.38.0": {
+    "file": "accesskit.txt",
+    "source": "https://raw.githubusercontent.com/AccessKit/accesskit/c88605b96d04431f9c3c792464a0f2f253480e94/LICENSE-MIT"
+  },
+  "accesskit_unix-0.22.1": {
+    "file": "accesskit.txt",
+    "source": "https://raw.githubusercontent.com/AccessKit/accesskit/c88605b96d04431f9c3c792464a0f2f253480e94/LICENSE-MIT"
+  },
+  "accesskit_windows-0.34.0": {
+    "file": "accesskit.txt",
+    "source": "https://raw.githubusercontent.com/AccessKit/accesskit/c88605b96d04431f9c3c792464a0f2f253480e94/LICENSE-MIT"
+  },
+  "anes-0.1.6": {
+    "file": "anes.txt",
+    "source": "https://raw.githubusercontent.com/zrzka/anes-rs/378ac7461ecac29fde9e10df7b08359d1315a9ad/LICENSE-MIT"
+  },
+  "ct2rs-sys-0.12.0": {
+    "file": "ct2rs-sys.txt",
+    "source": "https://raw.githubusercontent.com/jkawamoto/ctranslate2-rs/c4de00fca3007099b44031538b95dc109bb811d3/LICENSE"
+  },
+  "dasp_sample-0.11.0": {
+    "file": "dasp_sample.txt",
+    "source": "https://raw.githubusercontent.com/rustaudio/sample/97c3bb9b2363c0b46ac1633858bf1054fd02a980/LICENSE-MIT"
+  },
+  "harfrust-0.5.2": {
+    "file": "harfrust.txt",
+    "source": "https://raw.githubusercontent.com/harfbuzz/harfrust/efdae3142ab76a2f1524d72cff9e3dfdc5afd7ca/LICENSE"
+  },
+  "intel-mkl-tool-0.8.1": {
+    "file": "intel-mkl-tool.txt",
+    "source": "Cargo.toml package license and author metadata, with standard MIT terms"
+  },
+  "lyon_geom-1.0.20": {
+    "file": "lyon.txt",
+    "source": "https://raw.githubusercontent.com/nical/lyon/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-MIT"
+  },
+  "lyon_path-1.0.19": {
+    "file": "lyon.txt",
+    "source": "https://raw.githubusercontent.com/nical/lyon/56219c95c658d4f39de7b190d98e57d5773ba241/LICENSE-MIT"
+  },
+  "mac-0.1.1": {
+    "file": "mac.txt",
+    "source": "Cargo.toml package license and author metadata, with standard MIT terms"
+  },
+  "openblas-build-0.10.16": {
+    "file": "openblas.txt",
+    "source": "https://raw.githubusercontent.com/blas-lapack-rs/openblas-src/98ff41d8b2dd8f881517a2c25c8db19a0ab0f722/LICENSE.md"
+  },
+  "openblas-src-0.10.16": {
+    "file": "openblas.txt",
+    "source": "https://raw.githubusercontent.com/blas-lapack-rs/openblas-src/98ff41d8b2dd8f881517a2c25c8db19a0ab0f722/LICENSE.md"
+  },
+  "pathfinder_geometry-0.5.1": {
+    "file": "pathfinder_geometry.txt",
+    "source": "pathfinder_geometry-0.5.1/src/lib.rs header and MIT terms"
+  },
+  "pathfinder_simd-0.5.7": {
+    "file": "pathfinder_simd.txt",
+    "source": "https://raw.githubusercontent.com/servo/pathfinder/c1baff34ca00e0fa77d9f5ca015dbbdc0b5268c0/LICENSE-MIT"
+  },
+  "perf-event-open-sys2-5.0.6": {
+    "file": "perf-event.txt",
+    "source": "https://raw.githubusercontent.com/Phantomical/perf-event/6e5e01cfec051b6ed683376bbd27be2198c4fca0/LICENSE-MIT"
+  },
+  "perf-event2-0.7.4": {
+    "file": "perf-event.txt",
+    "source": "https://raw.githubusercontent.com/Phantomical/perf-event/aa2a46d2929f6b063dfb6be71881977dd79dc83f/LICENSE-MIT"
+  },
+  "profiling-1.0.18": {
+    "file": "profiling.txt",
+    "source": "https://raw.githubusercontent.com/aclysma/profiling/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-MIT"
+  },
+  "profiling-procmacros-1.0.18": {
+    "file": "profiling.txt",
+    "source": "https://raw.githubusercontent.com/aclysma/profiling/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-MIT"
+  },
+  "rust-i18n-macro-4.2.4": {
+    "file": "rust-i18n.txt",
+    "source": "https://raw.githubusercontent.com/longbridge/rust-i18n/5f3ea5ba03395f2f2908e3587e01788cfdfd3555/LICENSE"
+  },
+  "rust-i18n-support-4.2.4": {
+    "file": "rust-i18n.txt",
+    "source": "https://raw.githubusercontent.com/longbridge/rust-i18n/5f3ea5ba03395f2f2908e3587e01788cfdfd3555/LICENSE"
+  },
+  "seahash-4.1.0": {
+    "file": "seahash.txt",
+    "source": "Cargo.toml package license and author metadata, with standard MIT terms"
+  },
+  "spirv-0.4.0+sdk-1.4.341.0": {
+    "file": "spirv-0.4.0+sdk.txt",
+    "source": "https://raw.githubusercontent.com/gfx-rs/rspirv/8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4/LICENSE"
+  },
+  "svg_fmt-0.4.5": {
+    "file": "svg_fmt.txt",
+    "source": "https://raw.githubusercontent.com/nical/rust_debug/93f414cd572b5c2781df93dbdc068ed13443d05a/LICENSE"
+  },
+  "taffy-0.16.1": {
+    "file": "taffy.txt",
+    "source": "https://raw.githubusercontent.com/DioxusLabs/taffy/d0ab9cf7344d702d2d24774d31e5237bde989c14/LICENSE"
+  },
+  "zed-xim-ctext-0.3.0": {
+    "file": "zed-xim.txt",
+    "source": "https://raw.githubusercontent.com/Riey/xim-rs/79288e8e39c58620da46eb2be632b304e81b05bb/LICENSE"
+  },
+  "zed-xim-parser-0.3.0": {
+    "file": "zed-xim.txt",
+    "source": "https://raw.githubusercontent.com/Riey/xim-rs/79288e8e39c58620da46eb2be632b304e81b05bb/LICENSE"
+  },
+  "zune-inflate-0.2.54": {
+    "file": "zune-inflate.txt",
+    "source": "https://raw.githubusercontent.com/etemesi254/zune-image/69502ce83fdfecdd0beefd677e2abb3781b29d98/LICENSE.md"
+  }
+}

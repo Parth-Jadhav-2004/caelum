@@ -1,0 +1,110 @@
+[package]
+name = "caelum-native"
+version = "0.5.9"
+edition = "2024"
+license = "MIT"
+publish = false
+default-run = "caelum"
+
+[[bin]]
+name = "caelum"
+path = "src/main.rs"
+
+[[bin]]
+name = "caelum-package"
+path = "packaging/main.rs"
+required-features = ["package"]
+
+[features]
+package = ["dep:zip", "dep:flate2"]
+default = ["desktop", "local", "portable-whisper"]
+desktop = ["dep:image", "dep:gpui", "dep:gpui_platform", "dep:gpui-component", "dep:gpui-base", "dep:gpui-kit-assets", "dep:raw-window-handle", "dep:ksni", "dep:ashpd", "dep:zbus", "dep:x11rb", "dep:xkeysym"]
+local = ["dep:sherpa-onnx", "dep:transcribe-cpp", "dep:zip", "dep:libloading", "dep:ort-sys"]
+vulkan = ["local", "transcribe-cpp/vulkan"]
+whisper = ["local", "dep:ct2rs-sys", "dep:rustfft", "dep:tokenizers", "dep:flate2"]
+portable-whisper = ["whisper", "ct2rs-sys/ruy"]
+system-whisper = ["whisper", "ct2rs-sys/system", "ct2rs-sys/cuda-dynamic-loading"]
+# Builds using the packager's shared CTranslate2 and transcribe libraries.
+packaged-speech = ["system-whisper"]
+cuda = ["whisper", "ct2rs-sys/cuda", "ct2rs-sys/cudnn", "ct2rs-sys/cuda-dynamic-loading"]
+
+[dependencies]
+anyhow = "1"
+async-channel = "2"
+base64 = "0.23"
+bzip2 = "0.6"
+chrono = { version = "0.4", features = ["serde"] }
+cpal = "0.16"
+ed25519-dalek = { version = "2", features = ["pem"] }
+fs2 = "0.4"
+fancy-regex = "0.21"
+image = { version = "0.25", default-features = false, optional = true }
+gpui = { version = "=0.3.0", optional = true }
+gpui-base = { version = "=1.0.0", default-features = false, optional = true }
+gpui-component = { version = "=1.0.0", optional = true }
+gpui-kit-assets = { version = "=1.0.0", optional = true }
+gpui_platform = { version = "=0.3.0", features = ["x11", "wayland", "test-support"], optional = true }
+hound = "3.5"
+indexmap = { version = "2", features = ["serde"] }
+ct2rs-sys = { version = "=0.12.0", default-features = false, features = ["cuda-small-binary"], optional = true }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"], optional = true }
+rustfft = { version = "6", optional = true }
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"], optional = true }
+transcribe-cpp = { version = "=0.6.0", default-features = false, optional = true }
+raw-window-handle = { version = "0.6", optional = true }
+regex = "1"
+tokio = { version = "1", features = ["rt", "time"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "multipart", "json", "rustls-tls-native-roots"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+# Preserve word timestamps at the overlap threshold when reading provider JSON.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.11"
+unicase = "2"
+unicode-segmentation = "1"
+sherpa-onnx = { version = "=2.0.4", default-features = false, features = ["shared"], optional = true }
+tar = "0.4"
+tempfile = "3"
+# Equal-length spoken rules are applied in the user's insertion order.
+toml = { version = "1.2", features = ["preserve_order"] }
+uuid = { version = "1", features = ["v4"] }
+zeroize = "1"
+zip = { version = "9", optional = true, default-features = false, features = ["deflate-flate2-zlib-rs"] }
+libloading = { version = "0.8", optional = true }
+ort-sys = { version = "=2.0.0-rc.15", optional = true, default-features = false, features = ["api-28", "disable-linking", "std"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "global_shortcuts"], optional = true }
+ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"], optional = true }
+smol = "2"
+zbus = { version = "5", optional = true }
+x11rb = { version = "0.14", features = ["randr", "shape"], optional = true }
+xkeysym = { version = "0.2.1", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security_Credentials",
+    "Win32_Security_Cryptography", "Win32_System_DataExchange", "Win32_System_LibraryLoader",
+    "Win32_System_Memory", "Win32_System_Ole", "Win32_System_RemoteDesktop",
+    "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging", "Win32_Globalization", "Win32_System_SystemInformation",
+    "Win32_System_StationsAndDesktops", "Win32_UI_Controls", "Win32_UI_Accessibility",
+    "Win32_System_Console", "Win32_System_ProcessStatus", "Win32_System_Power", "Win32_Graphics_Dwm", "Win32_UI_HiDpi",
+] }
+windows = { version = "0.101", features = [
+    "Win32_System_Com", "Win32_UI_Accessibility", "Win32_UI_Shell", "Win32_System_Ole",
+    "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Media_Control",
+    "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Storage_FileSystem",
+] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 8

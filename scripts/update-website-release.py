@@ -69,11 +69,11 @@ def request(url, *, method="GET", api=False):
 
 def update_verifier():
     spec = importlib.util.spec_from_file_location(
-        "caelum_website_trust", ROOT / "python/caelum/updates.py"
+        "caelum_website_trust", ROOT / "scripts/updates.py"
     )
     verifier = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(verifier)
-    verifier.BASE = ROOT / "python/caelum"
+    verifier.BASE = ROOT / "native/assets"
     return verifier
 
 

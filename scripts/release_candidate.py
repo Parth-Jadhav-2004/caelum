@@ -11,9 +11,14 @@ import time
 import tomllib
 from pathlib import Path
 
-from build_package import ROOT, TARGETS
 from candidate_identity import candidate_fields
 from rustup_bootstrap import identity as rustup_bootstrap_identity
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGETS = {"ubuntu-24.04": "deb", "ubuntu-26.04": "deb", "debian-12": "deb",
+           "arch": "arch", "fedora-43": "rpm"}
+LOCKS = ("uv.lock", "native/Cargo.lock", "native/rust-toolchain.toml", "native/assets/runtimes.json")
+CHECKS = ["package-install", "native-tests", "isolated-catalog", "gpui-meter"]
 
 
 def digest(path):
@@ -30,15 +35,8 @@ def version():
     value = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
     if not re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", value):
         raise ValueError("Candidate version must be stable major.minor.patch")
-    versions = [
-        json.loads((ROOT / name).read_text())["version"]
-        for name in ("package.json", "src-tauri/tauri.conf.json")
-    ]
-    versions.append(
-        tomllib.loads((ROOT / "src-tauri/Cargo.toml").read_text())["package"]["version"]
-    )
-    if any(item != value for item in versions):
-        raise ValueError("Python, frontend, Rust and Tauri versions must agree")
+    if tomllib.loads((ROOT / "native/Cargo.toml").read_text())["package"]["version"] != value:
+        raise ValueError("Python and native package versions must agree")
     return value
 
 
@@ -49,12 +47,13 @@ def package_names(value):
             "arch": f"caelum-{value}-1-x86_64.pkg.tar.zst",
             "rpm": f"caelum-{value}-1.fedora43.x86_64.rpm",
         }[kind]
-        for target, (kind, _) in TARGETS.items()
+        for target, kind in TARGETS.items()
     }
 
 
 def source_identity():
-    subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=ROOT, check=True)
+    subprocess.run(["git", "diff", "--exit-code", "--name-status", "HEAD", "--"],
+                   cwd=ROOT, check=True)
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if os.environ.get("GITHUB_SHA", sha) != sha:
         raise ValueError("Checkout differs from the candidate workflow commit")
@@ -78,13 +77,12 @@ def record(directory, target):
         "target": target,
         "package": package_names(version())[target],
         "python": subprocess.check_output(["python3", "--version"], text=True).strip(),
-        "rust": subprocess.check_output(["rustc", "--version"], text=True).strip(),
-        "node": subprocess.check_output(["node", "--version"], text=True).strip(),
+        "rust": subprocess.check_output(["rustc", "--version"], cwd=ROOT / "native", text=True).strip(),
         "locks": {
             name: digest(ROOT / name)["sha256"]
-            for name in ("uv.lock", "package-lock.json", "src-tauri/Cargo.lock")
+            for name in LOCKS
         },
-        "checks": ["package-install", "backend-ipc", "simulated-audio", "native-react-bootstrap"],
+        "checks": CHECKS,
     }
     metadata["asset"] = digest(directory / metadata["package"])
     (directory / f"build-info-{target}.json").write_text(
@@ -180,15 +178,10 @@ def verify(directory, sha, run_id=None, run_attempt=None, now=None):
             or info["asset"] != manifest["files"][name]
         ):
             raise ValueError("Package provenance mismatch")
-        for lock in ("uv.lock", "package-lock.json", "src-tauri/Cargo.lock"):
+        for lock in LOCKS:
             if info["locks"][lock] != digest(ROOT / lock)["sha256"]:
                 raise ValueError("Candidate lockfile mismatch")
-        if set(info["checks"]) != {
-            "package-install",
-            "backend-ipc",
-            "simulated-audio",
-            "native-react-bootstrap",
-        }:
+        if set(info["checks"]) != set(CHECKS):
             raise ValueError("Candidate checks are incomplete")
     return manifest
 

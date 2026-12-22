@@ -17,24 +17,56 @@ source and unsupported installations continue to use their original install meth
 Stable promotion reuses the accepted RC package bytes. If you already run that
 exact build, a check confirms you have the published Stable build. If another
 RC was promoted, Caelum offers the stable package for your target. Switching
-back to Stable clears a cached offer and removes a verified queued RC. The
-installed application stays in place until an eligible stable update exists.
+channels clears the previous offer and any verified download from the other
+channel, then checks immediately even if launch checks are off. From Nightly,
+you can confirm a switch to the latest signed Stable package even when its
+version is lower. Caelum never installs this older version automatically.
+Select Nightly again to review and install a newer published candidate.
 
 **Check updates** and **Check updates when Caelum opens** use the saved channel.
 When a check finds a newer release, the app shows **New update available** with its
 version. **Review update** opens Settings → System with that version selected.
 You can dismiss the toast and return to the update controls later in the session.
-Turning off launch checks leaves manual checks available. Checking only fetches
-release metadata. Download and installation start when you confirm the version
-in Settings. The background dictation service never checks for updates.
+Turning off launch checks and automatic installation leaves manual checks available.
+Manual checks and channel changes refresh availability. The sidebar download icon
+can stage a verified package without installing it.
+
+### Windows
+
+With launch checks enabled, Caelum checks again every six hours. On Stable it
+downloads newer signed packages in the background. Choose **Update & restart**
+in the ready notification, or review the update in **Settings → System**.
+Automatic installation is opt-in and only runs on idle startup. Nightly and
+switches to older Stable versions always require confirmation.
+
+Caelum reserves the dictation session, verifies the signed manifest, length
+and SHA-256 again and starts the per-user installer with `/S`. Setup waits
+up to one minute for Caelum to exit and requires exclusive access to the
+session lock before replacing files. It restarts the app after success with
+the same settings file, including a relative `--config FILE` resolved from
+the original working directory.
+A fresh installation defaults to `%LOCALAPPDATA%\Programs\Caelum`. Updates
+stay in the registered user directory. For a machine-wide installation, have
+its administrator remove the old program first, keeping your profile, then
+use the per-user installer. Caelum never requests elevation or bypasses
+SmartScreen. Windows may warn or block unsigned executables.
+
+If setup fails or is cancelled, reopen Caelum and retry from Settings. The
+attempt marker prevents repeated automatic launches. A valid package in
+`%LOCALAPPDATA%\Caelum\updates\pending` can be reused offline. On the next
+launch Caelum checks the running version and signed build identity, including
+Stable promotions of identical candidate bytes. It keeps the applied package
+and signed metadata in the adjacent `installed` folder and moves the last
+one to `previous`. The previous installer is available after two successful
+in-app updates. Recovery is manual. Verify the saved package against fresh
+signed release metadata before using it for repair. An interrupted file
+replacement may require reinstalling. Older installers predating the restart
+handoff may require reopening Caelum.
+
+### Linux
 
 Omarchy uses the Arch package target when its system Python minor version matches
 the package. Other derivative distribution IDs are not automatically accepted.
-
-On Windows, choose **Open installer**. Caelum verifies the installer against the
-signed release manifest and exits when the installer opens. SmartScreen may prompt
-because the installer is not Authenticode-signed. Caelum checks the running version
-on next launch; if setup was cancelled, retry from Settings without downloading again.
 
 On Linux, choose **Update & restart** when an update is available to approve the download.
 **Cancel** closes the confirmation. Accepted downloads go to `$XDG_DATA_HOME/caelum/updates/pending`
@@ -72,8 +104,8 @@ manager. There is no automatic rollback or silent privilege escalation.
   and SHA-256 digest. Metadata is limited to 64 KiB, raw signatures to 64 bytes, stable signature bundles to 4 KiB, and
   packages to 512 MiB. Compressed HTTP responses are rejected to keep these bounds.
 - Metadata expires after at most 90 days. Bad signatures, unsupported targets,
-  future/expired metadata, truncated downloads, wrong hashes, and downgrades fail
-  closed. A wrong system clock can prevent updates. If a release has expired, use
+  future/expired metadata, truncated downloads, wrong hashes, and downgrades outside the
+  Nightly-to-Stable switch fail closed. A wrong system clock can prevent updates. If a release has expired, use
   a new signed release or install through the native package manager yourself.
 - Downloads are staged in a private directory and only made pending after full
   verification. The privileged helper is the **already installed** root-owned
@@ -99,12 +131,12 @@ tag publishing fails closed rather than producing unsigned updater metadata.
    umask 077
    openssl genpkey -algorithm ED25519 -out /secure/location/caelum-update-private.pem
    openssl pkey -in /secure/location/caelum-update-private.pem -pubout \
-     -out python/caelum/update-public.pem
+     -out native/assets/update-public.pem
    ```
 
-2. Review and commit **only** `python/caelum/update-public.pem`. It is deliberately
+2. Review and commit **only** `native/assets/update-public.pem`. It is deliberately
    exempted from the repo's PEM ignore rule and included in native package payloads.
-   Never place a private key anywhere under `python/caelum`, which packaging copies.
+   Never place a private key anywhere under `native/assets`, which packaging copies.
 3. The GitHub Actions **release** environment is the protected production signing
    environment. Keep required reviewers and restrict deployments to main only. Store the private PEM in its
    `CAELUM_UPDATE_SIGNING_KEY` environment secret using GitHub's secret UI. Do not
@@ -130,8 +162,7 @@ tag publishing fails closed rather than producing unsigned updater metadata.
 
 `scripts/sign_release.py ASSET_DIRECTORY PRIVATE_KEY_PATH` reproduces manifest
 signing locally. The CI secret is written to a temporary mode-600 file and removed
-on exit. `scripts/build_package.py TARGET` records the installed version, target,
-Python minor version, candidate number, build run and attempt in the native package's `release.json`. The Windows runtime carries the same candidate identity.
+on exit. The native candidate workflow embeds the target and build ID for supported updates. Candidate provenance records the version, RC number, run and attempt.
 
 Existing 0.2.0 installations without this updater must install the first
 updater-enabled package manually. Keep the same signing key for later releases.
@@ -147,6 +178,14 @@ sign/verify round trips, tampering, expiry, rollback rejection, download limits,
 HTTPS downgrade blocking, offline failures, staging, cancellation, privileged
 reverification, root-owned snapshots, and idle/busy daemon shutdown. No test
 performs a real privileged package installation.
+
+For Windows, record the two build IDs, installer hashes, Windows version,
+prompt count and resulting version on a fresh non-admin VM. Exercise the
+ready notification, a locked session, recording, processing, focus wait,
+retryable audio and a failed install followed by offline retry. Check synthetic
+settings, history, credentials and shortcut bindings before and after. Exercise
+manual recovery with the previous verified installer. Record any SmartScreen
+prompt as an unmet acceptance criterion.
 
 Before rollout, perform a two-version upgrade in clean VMs for every advertised
 distribution: accept/later/download/discard, cancel polkit, resume on next launch,

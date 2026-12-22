@@ -1,4 +1,8 @@
-# Desktop IPC and failure handling
+# Legacy desktop IPC and failure handling
+
+> Historical reference for the retired Tauri sidecar. GPUI calls the Rust engine directly.
+
+This document describes the earlier desktop release for compatibility work. See [the native architecture](architecture.md) for current development.
 
 Only the Tauri process writes the Python child's stdin; there is no local HTTP
 server, token file, or shell-command endpoint. The existing daemon control socket
@@ -23,10 +27,6 @@ JSON Schema vocabulary `type`, `enum`, `anyOf`, `properties`, `required`,
 `additionalProperties` and `items`. This deliberately limited vocabulary has
 matching small Python/TypeScript validators; it is not a general-purpose JSON
 Schema implementation. Configuration property types come from Python dataclasses.
-`scripts/generate-contracts.py` generates configuration types and
-`src/lib/ipc-contract.generated.json`. CI checks both for drift. New methods
-must define parameters/results here and frontend method types; invalid requests
-are rejected before dispatch and successful results are checked on both sides.
 Configuration's existing semantic/range validation remains authoritative.
 
 `updates.check` reads the saved channel and returns an offered `version`, a

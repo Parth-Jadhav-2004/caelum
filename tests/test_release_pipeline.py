@@ -23,13 +23,39 @@ resolver = importlib.import_module("resolve_candidate")
 rustup_bootstrap = importlib.import_module("rustup_bootstrap")
 
 
-def test_arch_recipe_pins_reviewed_commit():
-    recipe = (Path(__file__).resolve().parents[1] / "packaging/arch/PKGBUILD").read_text()
-    commit = re.search(r"^_commit=([0-9a-f]{40})$", recipe, re.MULTILINE)
+@pytest.fixture
+def arch_recipe():
+    return (Path(__file__).resolve().parents[1] / "packaging/arch/PKGBUILD").read_text()
 
-    assert commit
-    assert 'source=("git+$url.git#commit=$_commit")' in recipe
-    assert "#tag=" not in recipe
+
+def test_arch_recipe_rejects_stale_release(arch_recipe):
+    check = importlib.import_module("check_arch_source").check
+    recipe = re.sub(r"^_commit=.*$", "_commit=" + "a" * 40, arch_recipe, flags=re.MULTILINE)
+    recipe = re.sub(r"^pkgver=.*$", "pkgver=0.5.9", recipe, flags=re.MULTILINE)
+    check(recipe, "a" * 40, "0.5.9")
+    with pytest.raises(ValueError, match="_commit"):
+        check(recipe, "b" * 40, "0.5.9")
+    with pytest.raises(ValueError, match="pkgver"):
+        check(recipe, "a" * 40, "0.6.0")
+
+
+def test_arch_recipe_binds_source(arch_recipe):
+    check = importlib.import_module("check_arch_source").check
+    sha = re.search(r"^_commit=(.+)$", arch_recipe, re.MULTILINE)[1]
+    version = re.search(r"^pkgver=(.+)$", arch_recipe, re.MULTILINE)[1]
+    check(arch_recipe, sha, version)
+    source = 'source=("git+$url.git#commit=$_commit")'
+    without_source = arch_recipe.replace(source, "")
+    for recipe in (
+        arch_recipe.replace(source, source.replace("$_commit", "b" * 40)),
+        without_source,
+        arch_recipe + '\n  source=("other")',
+        source + "\n" + without_source,
+    ):
+        with pytest.raises(ValueError, match="source"):
+            check(recipe, sha, version)
+    with pytest.raises(ValueError, match="url"):
+        check(arch_recipe.replace("github.com", "example.org"), sha, version)
 
 
 @pytest.fixture
@@ -39,12 +65,8 @@ def release_candidate(tmp_path, monkeypatch):
     actual = Path(__file__).resolve().parents[1]
     for name in (
         "pyproject.toml",
-        "package.json",
-        "src-tauri/Cargo.toml",
-        "src-tauri/tauri.conf.json",
-        "uv.lock",
-        "package-lock.json",
-        "src-tauri/Cargo.lock",
+        "native/Cargo.toml",
+        *candidate.LOCKS,
     ):
         destination = root / name
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -57,7 +79,6 @@ def release_candidate(tmp_path, monkeypatch):
     (root / "CHANGELOG.md").write_text(
         f"# Changelog\n\n## {value}\n\nVerified user-visible changes.\n"
     )
-    (root / "python/caelum").mkdir(parents=True)
     key = tmp_path / "private.pem"
     subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(key)], check=True)
     subprocess.run(
@@ -68,7 +89,7 @@ def release_candidate(tmp_path, monkeypatch):
             str(key),
             "-pubout",
             "-out",
-            str(root / "python/caelum/update-public.pem"),
+            str(root / "native/assets/update-public.pem"),
         ],
         check=True,
     )
@@ -88,15 +109,10 @@ def release_candidate(tmp_path, monkeypatch):
             "target": target,
             "package": name,
             "asset": candidate.digest(assets / name),
-            "checks": [
-                "package-install",
-                "backend-ipc",
-                "simulated-audio",
-                "native-react-bootstrap",
-            ],
+            "checks": ["package-install", "native-tests", "isolated-catalog", "gpui-meter"],
             "locks": {
                 name: candidate.digest(root / name)["sha256"]
-                for name in ("uv.lock", "package-lock.json", "src-tauri/Cargo.lock")
+                for name in candidate.LOCKS
             },
         }
         (assets / f"build-info-{target}.json").write_text(json.dumps(info))
@@ -355,20 +371,86 @@ def test_rc_number_must_be_a_positive_integer(rc):
         preview.tag_for({"run_id": "123", "run_attempt": "2", "version": "0.5.0"}, rc)
 
 
-def test_production_cannot_override_open_qualification_hold(monkeypatch):
-    monkeypatch.setenv("RUN_ID", "123")
-    monkeypatch.setenv("CHANNEL", "production")
-    monkeypatch.setenv("GH_REPO", "owner/caelum")
-    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
-    monkeypatch.setenv("QUALIFIED", "true")
+def test_production_reuses_manual_dev_run_only_for_identical_merge_tree(tmp_path, monkeypatch):
+    output = tmp_path / "outputs"
+    candidate, merge = "a" * 40, "b" * 40
+    for name, value in {
+        "RUN_ID": "123", "CHANNEL": "production", "GH_REPO": "owner/caelum",
+        "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": merge, "QUALIFIED": "true",
+        "GITHUB_OUTPUT": str(output),
+    }.items():
+        monkeypatch.setenv(name, value)
+    responses = {
+        "actions/workflows/release.yml": {"id": 42},
+        "actions/runs/123": {
+            "workflow_id": 42, "head_repository": {"full_name": "owner/caelum"},
+            "head_branch": "dev", "event": "workflow_dispatch", "status": "completed",
+            "conclusion": "success", "head_sha": candidate, "run_attempt": 2,
+        },
+        f"git/commits/{candidate}": {"tree": {"sha": "tested"}},
+        "commits/main": {"sha": merge, "commit": {"tree": {"sha": "tested"}}},
+    }
 
-    def issue_state(command):
-        assert command[-1] == "repos/owner/caelum/issues/26"
-        return b'{"state":"open"}'
+    def api(command):
+        return json.dumps(responses[command[-1].removeprefix("repos/owner/caelum/")])
 
-    monkeypatch.setattr(resolver.subprocess, "check_output", issue_state)
-    with pytest.raises(ValueError, match="issue #26"):
+    monkeypatch.setattr(resolver.subprocess, "check_output", api)
+    resolver.main()
+    assert output.read_text().splitlines() == [f"sha={candidate}", "attempt=2", "run_id=123"]
+    responses["commits/main"]["commit"]["tree"]["sha"] = "changed"
+    with pytest.raises(ValueError, match="exact candidate tree"):
         resolver.main()
+
+
+def test_qualification_draft_requires_reviewed_bytes_and_manual_evidence(release_candidate, tmp_path):
+    assets, identity, _ = release_candidate
+    output = tmp_path / "qualification.json"
+    args = assets, identity["sha"], identity["run_id"], identity["run_attempt"]
+    with pytest.raises(ValueError, match="RC number"):
+        preview.draft_qualification(*args, "2", output)
+    preview.draft_qualification(*args, "1", output)
+    manifest = json.loads((assets / "candidate.json").read_text())
+    record = json.loads(output.read_text())
+    assert record["packages"] == {
+        name: hashlib.sha256((assets / name).read_bytes()).hexdigest()
+        for name in set(candidate.package_names(identity["version"]).values())
+        | candidate.desktop_assets(identity["version"])
+    }
+    assert record["windows"] == record["linux"] == record["limitations"] == ""
+    with pytest.raises(ValueError, match="Missing qualification"):
+        preview.check_qualification(manifest, output.read_text())
+    record.update(windows="W1", linux="L1", limitations="none")
+    preview.check_qualification(manifest, json.dumps(record))
+    output.write_text(json.dumps(record))
+    with pytest.raises(FileExistsError):
+        preview.draft_qualification(*args, "1", output)
+    assert json.loads(output.read_text()) == record
+    (assets / next(iter(record["packages"]))).write_bytes(b"altered")
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        preview.draft_qualification(*args, "1", tmp_path / "altered.json")
+    assert not (tmp_path / "altered.json").exists()
+
+
+def test_qualification_matches_reviewed_packages_and_run():
+    manifest = {
+        "version": "0.5.9", "run_id": "123", "run_attempt": "2", "rc_number": "1",
+        "sha": "a" * 40, "files": {"setup.exe": {"sha256": "b" * 64}},
+    }
+    evidence = {
+        "tag": "v0.5.9-rc.1", "run_id": "123", "run_attempt": "2", "sha": "a" * 40,
+        "packages": {"setup.exe": "b" * 64}, "windows": "Win11 upgrade passed",
+        "linux": "Ubuntu 24.04 rollback passed", "limitations": "No ARM support",
+    }
+    preview.check_qualification(manifest, json.dumps(evidence))
+    for key in evidence:
+        with pytest.raises(ValueError):
+            preview.check_qualification(manifest, json.dumps({**evidence, key: ""}))
+    for change in ({"packages": {"setup.exe": "c" * 64}}, {"run_attempt": "1"},
+                   {"run_id": "321"}, {"sha": "c" * 40}, {"tag": "v0.5.9-rc.2"}):
+        with pytest.raises(ValueError):
+            preview.check_qualification(manifest, json.dumps({**evidence, **change}))
+    with pytest.raises(ValueError):
+        preview.check_qualification(manifest, "")
 
 
 def test_production_resolution_requires_manual_acceptance(monkeypatch):
@@ -397,23 +479,26 @@ def promote(data, github):
     )
 
 
-def test_local_runtime_is_vendored_by_default_and_has_size_budget(tmp_path):
-    import build_package
+@pytest.mark.parametrize("visible", [True, False])
+def test_draft_visibility_retries_only_reads(release_candidate, monkeypatch, visible):
+    from unittest.mock import Mock
 
-    command = build_package.requirements_command(tmp_path / "requirements.txt")
-    assert command[command.index("--extra") + 1] == "local"
-    assert "--locked" in command
-    assert "whisper" not in command
-    library = tmp_path / "lib"
-    package = library / "sherpa_onnx"
-    package.mkdir(parents=True)
-    binary = package / "runtime.so"
-    binary.write_bytes(b"runtime")
-    assert build_package.check_local_runtime(library) == 7
-    with binary.open("wb") as stream:
-        stream.truncate(build_package.LOCAL_RUNTIME_BUDGET + 1)
-    with pytest.raises(RuntimeError, match="50 MB"):
-        build_package.check_local_runtime(library)
+    github = GitHub()
+    github.create = Mock(wraps=github.create)
+    github.release = Mock(side_effect=lambda tag: (
+        github.info if visible and github.release.call_count >= 3 else None
+    ))
+    delays = []
+    # Subprocess waits can sleep too. Observe only the publisher's backoff.
+    monkeypatch.setattr(publisher, "time", Mock(sleep=delays.append))
+    if visible:
+        promote(release_candidate, github)
+        assert github.publish_count == 1 and delays == [1]
+    else:
+        with pytest.raises(ValueError, match="Draft creation could not be verified"):
+            promote(release_candidate, github)
+        assert github.upload_count == 0 and delays == [1, 2, 4]
+    github.create.assert_called_once()
 
 
 def test_interrupted_publication_resumes_then_published_rerun_is_noop(release_candidate):
@@ -541,7 +626,7 @@ def test_assembly_rejects_unreviewed_rustup_bootstrap(release_candidate):
 
 
 def test_nightly_manifest_authenticates_every_native_target(release_candidate):
-    from caelum import updates
+    from scripts import updates
 
     assets, identity, _ = release_candidate
     github = PrereleaseGitHub()

@@ -6,9 +6,10 @@ __pycache__/
 .env*
 !.env.example
 config.toml
+!native/.cargo/config.toml
 environment
 *.pem
-!python/caelum/update-public.pem
+!native/assets/update-public.pem
 *.key
 *credentials*.json
 *.sqlite
@@ -33,9 +34,7 @@ docs/product-page-design.md
 docs/product-page-components.html
 
 node_modules/
-src-tauri/target/
-src-tauri/binaries/
-src-tauri/windows-runtime/
+native/target/
 
 *.tsbuildinfo
 *.log

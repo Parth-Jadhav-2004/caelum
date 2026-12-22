@@ -15,6 +15,34 @@ from `@fontsource-variable/inter` 5.3.0 for headings and body text. The OFL
 permits embedding and redistribution with the copyright notice and license;
 both are published alongside the font in [`website/fonts/OFL.txt`](website/fonts/OFL.txt).
 
+## GPUI desktop
+
+The native executable embeds a subset of Inter 4.001 from Google Fonts.
+[Font provenance and reproduction](native/assets/README.md) describe the
+upright variable face and the retained script coverage. Linux bundles Noto Sans
+Regular as a fallback, copyright 2012 Google Inc., under the
+[SIL Open Font License 1.1](native/assets/NotoSans-OFL-1.1.txt). Its complete
+notice ships in `licenses/NotoSans-OFL-1.1.txt`.
+
+The native distribution contains GPUI and Rust dependencies, Lucide icons
+from gpui-kit-assets, the Silero speech detector and the CPU speech runtimes.
+The package includes `licenses/dependencies.json` with the resolved Cargo
+versions and license text identifiers, `licenses/rust.txt` with the matching
+texts, `licenses/speech.txt` with bundled runtime notices and
+`licenses/Silero-LICENSE.txt`. The native Whisper adapter uses CTranslate2
+directly. Optional device libraries and recognizer weights are separate downloads.
+
+The packaged Whisper feature extractor loads the [OpenBLAS](https://github.com/OpenMathLib/OpenBLAS)
+ILP64 library distributed with NumPy 2.5.4. Its OpenBLAS, LAPACK and GCC runtime
+notices are included in `licenses/speech.txt` from the original archives.
+The Linux build also ships `libgfortran` under GPLv3 with the GCC Runtime
+Library Exception and `libquadmath` under LGPL-2.1-or-later. Their license
+texts and the exception accompany the package. See the upstream
+[libgfortran](https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libgfortran) and
+[libquadmath](https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libquadmath) sources.
+The [archive manifest](native/assets/runtimes.json) and [library digests](native/src/blas.rs)
+identify the exact builds.
+
 ## Website type and icons
 
 The website redistributes Newsreader under the [SIL Open Font License](website/fonts/Newsreader-LICENSE.txt) and the GitHub mark from Octicons under its [MIT license](website/media/octicons-LICENSE.txt). Both notices ship beside the respective assets.
@@ -59,20 +87,20 @@ outside the source tree, and are not included in packages.
 
 ## Silero voice activity detector — MIT
 
-`python/caelum/data/silero_vad.onnx` is the Silero detector distributed by
+`native/assets/data/silero_vad.onnx` is the Silero detector distributed by
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx).
 It is bundled so silence detection never needs a runtime download. Snapshot
 retrieved November 17, 2026; SHA-256:
 `9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6`.
 The upstream [Silero license](https://github.com/snakers4/silero-vad/blob/master/LICENSE)
-is included verbatim in `python/caelum/data/Silero-LICENSE.txt` and the Python wheel.
+is included verbatim in `native/assets/data/Silero-LICENSE.txt` and the packaged notices.
 
 ## Optional NVIDIA runtime
 
 `caelum install-nvidia` downloads upstream sherpa-onnx, NumPy and NVIDIA CUDA
 user-space wheels into a separate environment. The base app does not redistribute
 those GPU binaries. Their upstream licenses and notices accompany the installed
-wheels; exact versions and wheel digests are in `python/caelum/data/nvidia-cu12.txt`.
+wheels; exact versions and wheel digests are in `native/assets/data/nvidia-cu12.txt`.
 
 ## Windows WebView2 loader
 

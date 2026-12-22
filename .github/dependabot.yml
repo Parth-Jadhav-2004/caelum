@@ -4,13 +4,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
   - package-ecosystem: cargo
-    directory: /src-tauri
+    directory: /native
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -19,3 +14,13 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directory: /website
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      compatible:
+        patterns: ["*"]
+        exclude-patterns: ["next", "react", "react-dom", "@next/*"]
+        update-types: ["minor", "patch"]

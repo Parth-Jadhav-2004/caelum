@@ -2,6 +2,42 @@
 
 Release notes, newest first.
 
+## 0.5.9
+
+Back up your settings and history before upgrading.
+
+**Windows installation**
+
+If you chose a specific microphone in 0.5.8, select it again in Settings and test it before dictating. Caelum cannot safely match the previous device number to the new audio system. System default users can continue without this step.
+
+The installer is unsigned, so SmartScreen may warn you. In the download folder, run
+`Get-FileHash -Algorithm SHA256 .\caelum-0.5.9-x64-setup.exe` in PowerShell.
+Compare the hash with the entry for that filename in this release’s `SHA256SUMS`.
+If the hashes differ, stop. If they match and you trust the source, you can choose
+**More info** then **Run anyway** if SmartScreen offers it.
+
+**What changed**
+
+- Open **Settings → About** to read the Caelum license and third-party notices offline. The installer keeps both documents in the licenses folder.
+- The sidebar keeps the full release candidate version on one line.
+- Right-click the Windows tray icon to open the menu and choose Quit Caelum, even when the icon shows a warning.
+- The Caelum website now shows dictation in three example apps and includes setup guides for Windows and Linux.
+- The Rust and GPUI desktop runs without a webview or Python runtime.
+- Click the shortcut keys on Home to record a new combination. Escape cancels the change.
+- The draggable recording pill appears only during dictation and shows the latest microphone levels.
+- Switching between online and local transcription takes effect immediately. A new recording can replace a pending retry once the microphone opens.
+- Local models recheck available memory at release if it ran low during recording. Home keeps the failure reason visible after a retry expires.
+- Caelum inserts directly into supported Windows and Linux fields without using the clipboard. Only saved rows in History offer **Copy transcript**. The formatted paste switch is gone. If an editor or terminal relied on paste and insertion fails, choose **View transcript** on Home.
+- Return to the original field within 60 seconds after transcription finishes to insert your text. Escape cancels the wait.
+- Clear spoken lists format automatically even when online cleanup is disabled.
+- Open a History entry to use **Remember this correction**. Home no longer shows a delivery notice after successful insertion.
+- Settings no longer includes the High contrast switch or the extra explanatory notes.
+- With **Start at login** enabled on Windows, Caelum starts in the system tray. Open it from the tray or Start menu when you need the window.
+- History exports exclude dictations that expired while Caelum was open.
+- Pause and Cancel now work when a model download stalls.
+- Updated desktop and Python dependencies, including fixes for reported security advisories.
+- Fixed Linux release package provenance checks and made stable publication retry when a new draft takes time to appear.
+
 ## 0.5.8
 
 - Settings → Transcription offers Cohere Transcribe 2 and the smaller Nano model for offline dictation on CPU or Vulkan GPU. Download either model once to transcribe in 14 languages.

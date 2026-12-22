@@ -1,12 +1,5 @@
 name: Desktop candidate
 on:
-  push:
-    branches: [main, dev]
-    paths-ignore:
-      - 'website/**'
-      - '.github/workflows/website.yml'
-      - 'scripts/update-website-release.py'
-      - 'tests/test_website_release.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,6 +28,9 @@ jobs:
       rc_number: ${{ needs.identity.outputs.rc }}
   checks:
     uses: ./.github/workflows/ci.yml
+    with:
+      # The windows job above builds the RC with its assigned candidate number.
+      separate_installer: true
   package:
     name: Package ${{ matrix.target }}
     needs: [checks, identity]
@@ -55,15 +51,16 @@ jobs:
           - {target: fedora-43, image: 'fedora:43'}
     steps:
       - name: Install build and native smoke dependencies
+        timeout-minutes: 35
         shell: bash
         run: |
           if command -v apt-get >/dev/null; then
             apt-get update
-            DEBIAN_FRONTEND=noninteractive apt-get install -y git curl ca-certificates python3 python3-venv build-essential pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf zstd libportaudio2 pulseaudio pulseaudio-utils xvfb imagemagick dbus-x11 libgtk-4-1 gir1.2-gtk-4.0 python3-gi file desktop-file-utils squashfs-tools
+            DEBIAN_FRONTEND=noninteractive apt-get install -y git curl ca-certificates python3 build-essential pkg-config libfontconfig-dev libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev libvulkan1 mesa-vulkan-drivers libasound2-dev libpulse-dev cmake ninja-build patchelf xvfb xauth squashfs-tools file
           elif command -v pacman >/dev/null; then
-            pacman -Syu --noconfirm git curl python base-devel webkit2gtk-4.1 libappindicator-gtk3 librsvg patchelf zstd portaudio pulseaudio xorg-server-xvfb imagemagick dbus gtk4 python-gobject
+            pacman -Syu --noconfirm git curl python base-devel fontconfig wayland libxkbcommon-x11 libxcb alsa-lib libpulse vulkan-swrast cmake ninja patchelf zstd xorg-server-xvfb xorg-xauth
           else
-            dnf install -y git curl python3 gcc gcc-c++ make pkgconf-pkg-config webkit2gtk4.1-devel libappindicator-gtk3-devel librsvg2-devel patchelf zstd rpm-build portaudio openssl-devel pulseaudio pulseaudio-utils xorg-x11-server-Xvfb ImageMagick dbus-daemon gtk4 python3-gobject
+            dnf install -y git curl python3 gcc gcc-c++ make pkgconf-pkg-config fontconfig-devel wayland-devel libxkbcommon-x11-devel libxcb-devel mesa-vulkan-drivers alsa-lib-devel pulseaudio-libs-devel cmake ninja-build patchelf rpm-build xorg-x11-server-Xvfb xorg-x11-xauth
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,71 +70,52 @@ jobs:
         run: |
           python3 scripts/rustup_bootstrap.py
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          cache: npm
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: true
-          version: "0.13.1"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            src-tauri/target
-          key: package-${{ matrix.target }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.lock', 'uv.lock') }}-${{ github.sha }}
-          restore-keys: |
-            package-${{ matrix.target }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.lock', 'uv.lock') }}-
-      - name: Build candidate packages
+            native/target/packaging/cache
+          key: gpui-package-v2-${{ matrix.target }}-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/assets/runtimes.json') }}
+      - name: Build and exercise installed GPUI package
         shell: bash
+        env:
+          CAELUM_RELEASE_TARGET: ${{ matrix.target }}
+          CAELUM_BUILD_ID: ${{ github.run_id }}.${{ github.run_attempt }}
+          CARGO_BUILD_JOBS: "3"
+          CMAKE_BUILD_PARALLEL_LEVEL: "3"
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          rustup show active-toolchain
-          uv sync --locked --extra dev --python /usr/bin/python3
-          python3 scripts/build_package.py '${{ matrix.target }}'
-      - name: Install package and exercise IPC and simulated audio
-        timeout-minutes: 3
-        shell: bash
-        run: |
+          cd native
+          package=(cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package --)
+          "${package[@]}" --test --distribution="$CAELUM_RELEASE_TARGET"
+          cd ..
           if command -v apt-get >/dev/null; then
-            DEBIAN_FRONTEND=noninteractive apt-get install -y ./dist/*.deb
+            DEBIAN_FRONTEND=noninteractive apt-get install -y ./dist/native/*.deb
           elif command -v pacman >/dev/null; then
-            pacman -U --noconfirm ./dist/*.pkg.tar.zst
+            pacman -U --noconfirm ./dist/native/*.pkg.tar.zst
           else
-            dnf install -y ./dist/*.rpm
+            dnf install -y ./dist/native/*.rpm
           fi
-          test -s /usr/share/licenses/caelum/LICENSE
-          test -s /usr/share/licenses/caelum/third-party/inventory.json
-          caelum --help
-          printf '%s\n' '{"v":1,"id":1,"method":"bootstrap"}' | caelum-engine | python3 -c 'import sys,json; frames=[json.loads(line) for line in sys.stdin]; assert any(f.get("id")==1 and "result" in f for f in frames)'
-          bash scripts/ci-audio-smoke.sh env PYTHONPATH=/opt/caelum/lib python3 -c 'import caelum.portable,sounddevice,numpy,httpx,sherpa_onnx,transcribe_cpp; assert transcribe_cpp.backend_available("cpu"); assert sounddevice.get_portaudio_version()[0] > 0; sounddevice.query_devices()'
-      - name: Launch installed native GUI and verify React/bootstrap readiness
-        timeout-minutes: 2
-        run: python3 scripts/smoke_desktop.py / --screenshot dist/native-smoke.png
-      - name: Record build provenance
-        run: python3 scripts/release_candidate.py record dist '${{ matrix.target }}'
-      - name: Build and exercise the Linux AppImage
-        if: matrix.target == 'ubuntu-24.04'
-        run: bash scripts/build-appimage.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: smoke-${{ matrix.target }}
-          path: |
-            dist/native-smoke.png
-            dist/native-smoke.log
-          retention-days: 14
+          profile=$(mktemp -d)
+          caelum --profile "$profile" models list | grep '^parakeet-v3[[:space:]]'
+          xvfb-run -a caelum --profile "$profile" hud-demo --seconds 1
+          if [[ "$CAELUM_RELEASE_TARGET" == ubuntu-24.04 ]]; then
+            (cd native && env -u CAELUM_RELEASE_TARGET "${package[@]}" --distribution=appimage)
+            image=$(find dist/native -maxdepth 1 -name '*.AppImage')
+            APPIMAGE_EXTRACT_AND_RUN=1 "$image" --profile "$profile" models list | grep '^parakeet-v3[[:space:]]'
+            mv "$image" "dist/native/c${image##*/C}"
+          fi
+          python3 scripts/release_candidate.py record dist/native "$CAELUM_RELEASE_TARGET"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: caelum-${{ matrix.target }}
           path: |
-            dist/*.deb
-            dist/*.rpm
-            dist/*.AppImage
-            dist/*.pkg.tar.zst
-            dist/build-info-*.json
+            dist/native/*.deb
+            dist/native/*.rpm
+            dist/native/*.AppImage
+            dist/native/*.pkg.tar.zst
+            dist/native/build-info-*.json
           if-no-files-found: error
           retention-days: 14
   assemble:

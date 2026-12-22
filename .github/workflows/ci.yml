@@ -1,62 +1,129 @@
 name: Checks
 on:
   pull_request:
+  workflow_dispatch:
   workflow_call:
+    inputs:
+      separate_installer:
+        type: boolean
+        default: false
 permissions:
   contents: read
+concurrency:
+  group: source-checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      python: ${{ steps.plan.outputs.python }}
+      website: ${{ steps.plan.outputs.website }}
+      linux: ${{ steps.plan.outputs.linux }}
+      windows: ${{ steps.plan.outputs.windows }}
+      installer: ${{ steps.plan.outputs.installer }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+          sparse-checkout: scripts
+          persist-credentials: false
+      - id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if ! plan=$(python3 scripts/ci_checks.py plan); then
+            echo "::warning::Change detection failed, running all checks"
+            plan=$(printf '%s=true\n' python website linux windows installer)
+          fi
+          echo "$plan" | tee -a "$GITHUB_OUTPUT"
+
+  # Also required by branch protection. Scan every PR, including documentation.
   source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/scan_privacy.py
+
+  python:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.python != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          cache: npm
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           version: "0.13.1"
-      - run: sudo apt-get update && sudo apt-get install -y libportaudio2 dbus-daemon
       - run: uv sync --locked --extra dev
-      - run: uv run ruff check python tests scripts
+      - run: uv run ruff check tests scripts
       - run: uv run pytest -q
-      - run: dbus-run-session -- env CAELUM_DBUS_TESTS=1 uv run pytest -q tests/test_media_dbus.py
-      - run: python3 scripts/scan_privacy.py
-      - run: npm ci
-      - run: node --test website/release-check.mjs
-      - run: npm run check
       - run: bash scripts/check-workflows.sh
-      - name: Check generated contracts
-        run: |
-          uv run python scripts/generate-contracts.py
-          git diff --exit-code -- src/lib/config.generated.ts src/lib/ipc-contract.generated.json
-  native:
+
+  website:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.website != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install native build libraries
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
-      - name: Install pinned Rust toolchain
-        run: rustup show active-toolchain
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            src-tauri/target
-          key: native-ubuntu24-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.lock') }}-${{ github.sha }}
-          restore-keys: |
-            native-ubuntu24-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.lock') }}-
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-      - run: python3 scripts/dev-sidecar.py
-      # tauri-build validates frontendDist even for a debug test build.
-      - run: mkdir -p dist/frontend && touch dist/frontend/index.html
-      - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci --prefix website
+      - run: node --test website/release-check.mjs
+      - run: npm run build --prefix website
+      - run: node --test website/share-check.mjs
+
+  linux:
+    name: GPUI / ubuntu-24.04
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.linux != 'false' }}
+    uses: ./.github/workflows/gpui.yml
+    with:
+      os: ubuntu-24.04
+
+  windows:
+    name: GPUI / windows-2025
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.windows != 'false' }}
+    uses: ./.github/workflows/gpui.yml
+    with:
+      os: windows-2025
+
+  installer:
+    needs: changes
+    if: ${{ !cancelled() && !inputs.separate_installer && needs.changes.outputs.installer != 'false' }}
+    uses: ./.github/workflows/windows.yml
+    with:
+      # GPUI --check already tests this revision. Both jobs must pass native.
+      tested_by_gpui: ${{ github.event_name == 'pull_request' && needs.changes.outputs.windows == 'true' }}
+
+  native:
+    name: native
+    needs: [changes, source, python, website, linux, windows, installer]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Require every selected check
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          SEPARATE_INSTALLER: ${{ inputs.separate_installer }}
+        run: python3 scripts/ci_checks.py validate

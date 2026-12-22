@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo
@@ -186,7 +187,13 @@ def publish_stable(directory, manifest, notes, github):
             notes_path = Path(work) / "release-notes.md"
             notes_path.write_text(notes)
             github.create(tag, sha, notes_path)
-        release = github.release(tag)
+        # Listing can lag a successful create. Retry only the read.
+        for delay in (0, 1, 2, 4):
+            if delay:
+                time.sleep(delay)
+            release = github.release(tag)
+            if release is not None:
+                break
     if release is None:
         raise ValueError("Draft creation could not be verified")
     if release.get("prerelease"):
