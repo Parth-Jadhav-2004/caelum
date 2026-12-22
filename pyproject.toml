@@ -1,6 +1,6 @@
 [project]
 name = "caelum-release-tools"
-version = "0.5.9"
+version = "0.1.0"
 description = "Caelum release verification and test tooling"
 requires-python = ">=3.11,<3.15"
 dependencies = ["httpx>=0.28,<1"]

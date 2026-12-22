@@ -23,12 +23,37 @@ foreach ($path in @($app, $preview, $legacy, $previewFolder, $menu, $startup, $p
     if (Test-Path -LiteralPath $path) { throw "Unexpected existing Caelum installation at $path" }
 }
 
-# Use the published preview's actual registration, links and uninstaller.
-$previewSetup = Join-Path $env:RUNNER_TEMP 'caelum-rc4-preview.exe'
-Invoke-WebRequest -Uri 'https://github.com/Parth-Jadhav-2004/caelum/releases/download/v0.5.9-rc.4/caelum-0.5.9-x64-setup.exe' -OutFile $previewSetup
-if ((Get-FileHash $previewSetup).Hash -ne '27726784a4349181f5a9477f04546e7b2447c40e81949c0650bd1947672f45cf') {
-    throw 'Preview installer checksum mismatch'
-}
+# Reproduce the retired preview registration without downloading a historical release.
+$previewSetup = Join-Path $env:RUNNER_TEMP 'caelum-preview-fixture.exe'
+$previewSource = Join-Path $env:RUNNER_TEMP 'caelum-preview-fixture.nsi'
+@'
+Unicode true
+Name "Caelum Native"
+OutFile "${OUTPUT}"
+InstallDir "$LOCALAPPDATA\Programs\Caelum Native"
+RequestExecutionLevel user
+!define PREVIEW "Software\Microsoft\Windows\CurrentVersion\Uninstall\CaelumNative"
+
+Section
+  SetOutPath "$INSTDIR"
+  FileOpen $0 "$INSTDIR\caelum.exe" w
+  FileClose $0
+  FileOpen $0 "$INSTDIR\caelum-native.install" w
+  FileClose $0
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+  WriteRegStr HKCU "${PREVIEW}" "InstallLocation" "$INSTDIR"
+  CreateShortCut "$SMPROGRAMS\Caelum Native.lnk" "$INSTDIR\caelum.exe"
+SectionEnd
+
+Section "Uninstall"
+  Delete "$INSTDIR\caelum.exe"
+  Delete "$INSTDIR\caelum-native.install"
+  Delete "$SMPROGRAMS\Caelum Native.lnk"
+  DeleteRegKey HKCU "${PREVIEW}"
+SectionEnd
+'@ | Set-Content -LiteralPath $previewSource -Encoding ascii
+& makensis "/DOUTPUT=$previewSetup" $previewSource
+if ($LASTEXITCODE -ne 0) { throw 'Could not build preview installer fixture' }
 Invoke-Installer $previewSetup '/S'
 if (!(Test-Path -LiteralPath $preview)) { throw 'Preview setup failed' }
 

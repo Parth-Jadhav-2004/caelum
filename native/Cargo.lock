@@ -885,7 +885,7 @@ checksum = "cd17eb909a8c6a894926bfcc3400a4bb0e732f5a57d37b1f14e8b29e329bace8"
 
 [[package]]
 name = "caelum-native"
-version = "0.5.9"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "ashpd 0.13.13",

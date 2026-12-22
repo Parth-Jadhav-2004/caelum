@@ -43,7 +43,7 @@ def check():
         with urlopen(BASE + "/docs/privacy/") as response:
             assert "Automatic pasting replaces the system clipboard" in response.read().decode()
         assert "Settings &gt; Transcription &gt; Manage keys" in guide
-    elif manifest["version"] == "0.5.9":
+    elif manifest["version"] == "0.5.9" or manifest["version"].startswith("0.1."):
         assert "Models &gt; Manage keys" in guide
         assert "Settings &gt; Application" in guide
         assert "Copy transcript" in guide
