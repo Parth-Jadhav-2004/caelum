@@ -190,7 +190,8 @@ const HELP: &str = r#"Usage: caelum [--profile DIR] [--config FILE] [command]
      baseline.final for every clip. Differences return a nonzero status.
 
 --profile isolates settings, secrets and history. Only isolated profiles accept
---input-wav FILE for a clocked mono 16 kHz replay without microphone or paste."#;
+--input-wav FILE for a clocked mono 16 kHz replay without microphone or paste.
+--config keeps profile data but isolates credentials and setup for that settings path."#;
 
 fn doctor(p: &Profile) -> Result<()> {
     let cfg = p.load()?;
@@ -219,12 +220,14 @@ fn doctor(p: &Profile) -> Result<()> {
     if cfg.stt.engine == "online" || cfg.stt.fallback == "online" {
         checks.insert(
             "stt_credential_present",
-            credentials::lookup(p, &cfg.stt.key_env).is_ok_and(|k| k.is_some()),
+            credentials::lookup_for(p, &cfg.stt.key_env, &cfg.stt.base_url)
+                .is_ok_and(|k| k.is_some()),
         );
         if !cfg.cleanup.model.is_empty() {
             checks.insert(
                 "cleanup_credential_present",
-                credentials::lookup(p, &cfg.cleanup.key_env).is_ok_and(|k| k.is_some()),
+                credentials::lookup_for(p, &cfg.cleanup.key_env, &cfg.cleanup.base_url)
+                    .is_ok_and(|k| k.is_some()),
             );
             checks.insert(
                 "cleanup_consent",
