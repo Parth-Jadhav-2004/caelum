@@ -221,58 +221,28 @@ h3 button[data-state="open"] svg {
   margin-top: 0;
 }
 
-.downloads {
+#packages {
   margin-top: 16px;
   width: min(100%, 490px);
   color: var(--muted);
   font-size: 14px;
-  line-height: 1.7;
-  overflow-wrap: anywhere;
-}
-.downloads a,
-.package-toggle {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-#packages {
-  margin-top: 14px;
-  padding: 16px;
-  background: #141414;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-}
-#packages select {
-  display: block;
-  width: 100%;
-  margin: 6px 0 12px;
-  padding: 10px;
-  font: inherit;
-  border-radius: 8px;
-}
-.copy div {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.copy {
-  font-size: 14px;
-  margin-bottom: 16px;
-}
-.copy div {
-  padding: 6px 0;
-}
-.copy button {
-  padding: 6px;
-  color: var(--white);
-}
-code {
-  display: block;
-  background: var(--ink);
-  padding: 12px;
-  border-radius: 8px;
-  overflow-wrap: anywhere;
-  user-select: all;
   line-height: 1.5;
+}
+.package-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+.package-links a {
+  color: var(--white);
+  background: var(--ink);
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+}
+.package-links a:hover {
+  background: #303030;
 }
 @media (max-width: 1000px) {
   .wrap {

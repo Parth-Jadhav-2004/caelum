@@ -1,6 +1,6 @@
 # Install Caelum
 
-Download one package into an empty folder using the [direct download buttons](../README.md#install). Before running it, compare its SHA-256 with the [verified value for the exact filename and version](#verified-hashes-for-059). Stop if the package is missing or the hashes differ.
+Select **Download Caelum** on the [website](https://caelum.parthjadhav.dev/) or use the [direct download buttons](../README.md#install). Save one package in an empty folder. Before running it, compare its SHA-256 with the [verified value for the exact filename and version](#verified-hashes-for-059). Stop if the package is missing or the hashes differ.
 
 **Windows x64:** In PowerShell, run the command below. If the hash matches, open the installer. Windows SmartScreen may warn that the installer is unsigned. See [Windows setup](windows.md) for details.
 
@@ -28,7 +28,7 @@ Open Caelum from the app launcher and follow the [first dictation guide](user-gu
 
 ## Verified hashes for 0.5.9
 
-These hashes come from the [Stable 0.5.9 release](https://github.com/Parth-Jadhav-2004/caelum/releases/tag/v0.5.9). We verified the Ed25519 signature on the update manifest using trusted keys from the repository before copying the hashes here.
+The [verified release inventory](../website/release.json) lists the same filenames and hashes for the [Stable 0.5.9 release](https://github.com/Parth-Jadhav-2004/caelum/releases/tag/v0.5.9). We verified the Ed25519 signature on the update manifest using trusted keys from the repository before copying the hashes here.
 
 | Package | SHA-256 |
 | --- | --- |

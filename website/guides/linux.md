@@ -4,22 +4,21 @@ Choose a package for your x86-64 distribution or use the portable AppImage. {{ap
 
 ## Choose a package
 
-Check the distribution and version on the [Caelum homepage](/). If you see **Choose a download**, select your package first. Select **Download Caelum** to start the download.
+Select **Download Caelum** on the [Caelum homepage](/). If a package list opens, select your distribution and version to start the download.
 
 - **Ubuntu or Debian** uses a DEB package.
 - **Fedora** uses an RPM package.
 - **Arch Linux** uses a pacman package.
 - **AppImage** runs directly from the downloaded file.
 
-## Verify and run
+## Install
 
-In a terminal, open the download directory and run the following command with the actual package filename.
+Open a terminal in the download folder. Replace `FILE` with the downloaded filename.
 
-~~~sh
-sha256sum ./PACKAGE_FILENAME
-~~~
-
-Compare the result with the signed SHA-256 value under **All packages and checksums**. If it matches, run the **Install command** shown for your package. For AppImage, that command makes the file executable and launches it.
+- Ubuntu or Debian: `sudo apt install ./FILE`
+- Fedora: `sudo dnf install ./FILE`
+- Arch Linux: `sudo pacman -U ./FILE`
+- AppImage: `chmod +x ./FILE && ./FILE`
 
 ## Set your shortcut
 

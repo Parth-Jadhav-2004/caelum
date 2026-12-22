@@ -23,16 +23,19 @@ export function packageChoices(packages, platform, userAgent, hints) {
     if (hints?.architecture !== "x86" || hints.bitness !== "64") return [];
   } else if (!/\b(?:x86_64|x64|amd64)\b/i.test(system)) return [];
   if (/Windows|Win32/i.test(system)) {
-    if (/Linux|Ubuntu|Debian|Fedora/i.test(system)) return [];
+    if (/Linux|Ubuntu|Debian|Fedora|\bArch\b/i.test(system)) return [];
     return packages.filter(p => p.manager === "exe");
   }
+  const distros = system.toLowerCase().replace(/arch[ -]?linux/g, "arch")
+    .match(/\b(?:ubuntu|debian|fedora|arch)\b/g);
+  if (new Set(distros).size > 1) return [];
   const ubuntu = system.match(/Ubuntu[ /-]+(\d{2})\.(\d{2})\b/i);
   const debian = system.match(/Debian[ /-]+(\d+)\b/i);
   const fedora = system.match(/Fedora[ /-]+(\d+)\b/i);
   if (ubuntu) return packages.filter(p => p.id === "ubuntu-" + ubuntu[1] + ubuntu[2]);
   if (debian) return packages.filter(p => p.id === "debian-" + debian[1]);
   if (fedora) return packages.filter(p => p.manager === "dnf" && p.name === "Fedora " + fedora[1]);
-  if (/\bArch[ -]?Linux\b/i.test(system)) return packages.filter(p => p.id === "arch");
+  if (/\bArch(?:[ -]?Linux)?\b/i.test(system)) return packages.filter(p => p.id === "arch");
   return [];
 }
 

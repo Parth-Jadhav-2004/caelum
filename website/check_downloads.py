@@ -28,6 +28,8 @@ def check():
         assert (url.scheme, url.netloc) == ("https", "caelum.parthjadhav.dev")
         with urlopen(BASE + url.path) as response:
             assert response.status == 200 and response.url == BASE + url.path
+            html = response.read().decode().lower()
+            assert not any(word in html for word in ("sha-256", "sha256sum", "checksums")), url.path
 
     with urlopen(BASE + "/docs/changelog/") as response:
         notes = response.read().decode()
@@ -36,7 +38,7 @@ def check():
     installer = next((p["file"] for p in packages if p["manager"] == "exe"), None)
     with urlopen(BASE + "/docs/windows/") as response:
         windows = response.read().decode()
-        assert (installer or "No verified Windows installer") in windows
+        assert (installer or "No Windows installer") in windows
     with urlopen(BASE + "/docs/") as response:
         guide = response.read().decode()
     if manifest["version"] == "0.5.8":
@@ -44,6 +46,9 @@ def check():
             assert "Automatic pasting replaces the system clipboard" in response.read().decode()
         assert "Settings &gt; Transcription &gt; Manage keys" in guide
     elif manifest["version"] == "0.5.9":
+        assert "select it again in Settings and test it before dictating" in notes
+        assert "System default users can continue without this step" in notes
+        assert "Get-FileHash" not in notes
         assert "Models &gt; Manage keys" in guide
         assert "Settings &gt; Application" in guide
         assert "Copy transcript" in guide
@@ -58,6 +63,10 @@ def check():
         for platform, agent, target in [
             ("Win32", "Windows NT 10.0; Win64; x64", "windows"),
             ("Linux x86_64", "Linux x86_64 Ubuntu/24.04", "ubuntu-2404"),
+            ("Linux x86_64", "Linux x86_64 Ubuntu/26.04", "ubuntu-2604"),
+            ("Linux x86_64", "Linux x86_64 Debian/12", "debian-12"),
+            ("Linux x86_64", "Linux x86_64 Arch Linux", "arch"),
+            ("Linux x86_64", "Linux x86_64 Fedora/43", "fedora"),
         ]:
             item = next((p for p in packages if p["id"] == target), None)
             if not item:
@@ -76,14 +85,13 @@ def check():
             page.goto(BASE)
             link = page.get_by_role("link", name="Download Caelum")
             expect(link).to_have_attribute("href", expected)
-            if target == "windows":
-                expect(page.get_by_text("Unsigned installer.", exact=False)).to_be_visible()
+            expect(link).to_have_text("Download Caelum")
+            expect(page.locator(".hero .downloads")).to_have_count(0)
             with page.expect_download() as download:
                 link.click()
             assert download.value.url == expected
             expect(page.get_by_role("dialog")).to_have_count(0)
-            page.get_by_role("button", name="All packages and checksums").click()
-            expect(page.get_by_text(item["sha256"], exact=True)).to_be_visible()
+            expect(page.locator("#packages")).to_have_count(0)
             page.close()
 
         # Windows on ARM can expose an x64 user agent under emulation.
@@ -95,20 +103,15 @@ def check():
             }});
         """)
         page.goto(BASE)
-        expect(page.get_by_text("No build for this processor.", exact=False)).to_be_visible()
         link = page.get_by_role("link", name="Download Caelum")
         expect(link).to_have_count(0)
-        page.get_by_role("button", name="Choose a download").press("Enter")
-        picker = page.get_by_role("combobox")
-        expect(picker).to_have_value("")
-        picker.press("ArrowDown")
+        page.get_by_role("button", name="Download Caelum").press("Enter")
+        expect(page.get_by_text("No build for this processor.", exact=False)).to_be_visible()
+        expect(page.locator("#packages a[download]")).to_have_count(len(packages))
         for item in packages:
-            picker.select_option(item["id"])
-            expect(page.get_by_text(item["sha256"], exact=True)).to_be_visible()
             expected = manifest["checksumsUrl"].rsplit("/", 1)[0] + "/" + item["file"]
-            expect(link).to_have_attribute("href", expected)
-            guide = "/docs/windows/" if item["manager"] == "exe" else "/docs/linux/"
-            expect(page.get_by_role("link", name="Installation guide")).to_have_attribute("href", guide)
+            package = page.get_by_role("link", name=item["name"], exact=True)
+            expect(package).to_have_attribute("href", expected)
         page.close()
 
         page = browser.new_page(user_agent="Linux")
@@ -117,11 +120,9 @@ def check():
             Object.defineProperty(navigator, "userAgentData", {value: undefined});
         """)
         page.goto(BASE)
-        page.get_by_role("button", name="Choose a download").click()
-        picker = page.get_by_role("combobox")
-        expect(picker).to_have_value("")
+        page.get_by_role("button", name="Download Caelum").click()
         expect(page.get_by_role("link", name="Download Caelum")).to_have_count(0)
-        expect(picker.get_by_role("option")).to_have_count(len(packages) + 1)
+        expect(page.locator("#packages a[download]")).to_have_count(len(packages))
 
         # The manifest is bundled at build time. Remove its inventory key
         # only in this browser, leaving the signed release and build intact.
@@ -135,8 +136,8 @@ def check():
 
         page.route("**/*.js", without_inventory)
         page.reload()
-        expect(page.get_by_text("Verified downloads are unavailable.")).to_be_visible()
-        expect(picker).to_have_count(0)
+        expect(page.get_by_text("Downloads are unavailable.")).to_be_visible()
+        expect(page.locator("#packages")).to_have_count(0)
         expect(page.get_by_role("link", name="Download Caelum")).to_have_count(0)
         browser.close()
 
