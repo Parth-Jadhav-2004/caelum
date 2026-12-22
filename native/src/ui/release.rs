@@ -118,7 +118,7 @@ impl Workspace {
                 ))
             });
         page.child(self.setting(
-            &format!("Caelum {}", updates::embedded_version()),
+            &format!("Caelum {}", self.display_version),
             &detail,
             buttons,
             false,
@@ -133,6 +133,7 @@ impl Workspace {
     }
 
     fn receive_update(&mut self, update: Option<updates::Update>, queued: bool) {
+        self.display_version = updates::display_version(&self.profile);
         let changed = self.update.as_ref().map(|u| &u.version)
             != update.as_ref().map(|u| &u.version)
             || self.pending != queued;
@@ -411,7 +412,7 @@ fn discover(
     }
     Ok((
         if check {
-            updates::check(channel)?
+            updates::check(profile, channel)?
         } else {
             None
         },
