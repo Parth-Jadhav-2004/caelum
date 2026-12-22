@@ -46,6 +46,9 @@ def check():
             assert "Automatic pasting replaces the system clipboard" in response.read().decode()
         assert "Settings &gt; Transcription &gt; Manage keys" in guide
     elif manifest["version"] == "0.5.9":
+        assert "select it again in Settings and test it before dictating" in notes
+        assert "System default users can continue without this step" in notes
+        assert "Get-FileHash" not in notes
         assert "Models &gt; Manage keys" in guide
         assert "Settings &gt; Application" in guide
         assert "Copy transcript" in guide

@@ -58,7 +58,6 @@ export async function getStaticProps({ params }) {
       ? "# Changelog\n\nRelease notes are unavailable for this version."
       : "# Changelog\n\n" + source.split("\n").slice(start).join("\n")
           .split(/(?:\r?\n){2,}/).filter(block => !/SHA-?256|checksum|signing key|verification key/i.test(block)).join("\n\n")
-          .replace(/\*\*Windows installation\*\*[\s\S]*?(?=\*\*What changed\*\*)/, "")
           + "\n\n[Full release notes](" + repo + "/releases)";
   }
   const md = new MarkdownIt({ html: false });
