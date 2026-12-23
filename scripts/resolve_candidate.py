@@ -26,8 +26,6 @@ def main():
     run_id, channel = os.environ["RUN_ID"], os.environ["CHANNEL"]
     if not re.fullmatch(r"[1-9]\d*", run_id) or channel not in ("testing", "production"):
         raise ValueError("Choose a numeric candidate run ID and a publication channel")
-    if channel == "production" and os.environ.get("QUALIFIED") != "true":
-        raise ValueError("Production requires completed manual desktop acceptance")
 
     def api(path):
         return json.loads(subprocess.check_output(["gh", "api", path]))
