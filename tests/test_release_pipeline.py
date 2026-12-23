@@ -376,7 +376,7 @@ def test_production_reuses_manual_dev_run_only_for_identical_merge_tree(tmp_path
     candidate, merge = "a" * 40, "b" * 40
     for name, value in {
         "RUN_ID": "123", "CHANNEL": "production", "GH_REPO": "owner/caelum",
-        "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": merge, "QUALIFIED": "true",
+        "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": merge,
         "GITHUB_OUTPUT": str(output),
     }.items():
         monkeypatch.setenv(name, value)
@@ -402,63 +402,16 @@ def test_production_reuses_manual_dev_run_only_for_identical_merge_tree(tmp_path
         resolver.main()
 
 
-def test_qualification_draft_requires_reviewed_bytes_and_manual_evidence(release_candidate, tmp_path):
+def test_testing_verification_rejects_mismatched_rc_and_changed_bytes(release_candidate):
     assets, identity, _ = release_candidate
-    output = tmp_path / "qualification.json"
     args = assets, identity["sha"], identity["run_id"], identity["run_attempt"]
     with pytest.raises(ValueError, match="RC number"):
-        preview.draft_qualification(*args, "2", output)
-    preview.draft_qualification(*args, "1", output)
-    manifest = json.loads((assets / "candidate.json").read_text())
-    record = json.loads(output.read_text())
-    assert record["packages"] == {
-        name: hashlib.sha256((assets / name).read_bytes()).hexdigest()
-        for name in set(candidate.package_names(identity["version"]).values())
-        | candidate.desktop_assets(identity["version"])
-    }
-    assert record["windows"] == record["linux"] == record["limitations"] == ""
-    with pytest.raises(ValueError, match="Missing qualification"):
-        preview.check_qualification(manifest, output.read_text())
-    record.update(windows="W1", linux="L1", limitations="none")
-    preview.check_qualification(manifest, json.dumps(record))
-    output.write_text(json.dumps(record))
-    with pytest.raises(FileExistsError):
-        preview.draft_qualification(*args, "1", output)
-    assert json.loads(output.read_text()) == record
-    (assets / next(iter(record["packages"]))).write_bytes(b"altered")
+        preview.verify_testing(*args, "2", PrereleaseGitHub())
+
+    package = next(assets.glob("*.deb"))
+    package.write_bytes(package.read_bytes() + b"changed")
     with pytest.raises(ValueError, match="checksum mismatch"):
-        preview.draft_qualification(*args, "1", tmp_path / "altered.json")
-    assert not (tmp_path / "altered.json").exists()
-
-
-def test_qualification_matches_reviewed_packages_and_run():
-    manifest = {
-        "version": "0.5.9", "run_id": "123", "run_attempt": "2", "rc_number": "1",
-        "sha": "a" * 40, "files": {"setup.exe": {"sha256": "b" * 64}},
-    }
-    evidence = {
-        "tag": "v0.5.9-rc.1", "run_id": "123", "run_attempt": "2", "sha": "a" * 40,
-        "packages": {"setup.exe": "b" * 64}, "windows": "Win11 upgrade passed",
-        "linux": "Ubuntu 24.04 rollback passed", "limitations": "No ARM support",
-    }
-    preview.check_qualification(manifest, json.dumps(evidence))
-    for key in evidence:
-        with pytest.raises(ValueError):
-            preview.check_qualification(manifest, json.dumps({**evidence, key: ""}))
-    for change in ({"packages": {"setup.exe": "c" * 64}}, {"run_attempt": "1"},
-                   {"run_id": "321"}, {"sha": "c" * 40}, {"tag": "v0.5.9-rc.2"}):
-        with pytest.raises(ValueError):
-            preview.check_qualification(manifest, json.dumps({**evidence, **change}))
-    with pytest.raises(ValueError):
-        preview.check_qualification(manifest, "")
-
-
-def test_production_resolution_requires_manual_acceptance(monkeypatch):
-    monkeypatch.setenv("RUN_ID", "123")
-    monkeypatch.setenv("CHANNEL", "production")
-    monkeypatch.setenv("QUALIFIED", "false")
-    with pytest.raises(ValueError, match="manual desktop acceptance"):
-        resolver.main()
+        preview.verify_testing(*args, "1", PrereleaseGitHub())
 
 
 def test_publication_cannot_use_a_workflow_dispatched_from_an_old_tag(monkeypatch):

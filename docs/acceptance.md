@@ -1,7 +1,6 @@
 # GPUI desktop acceptance
 
-Passing automated tests and compiling the app do not certify physical desktop
-behavior. Check the items below on the release host before publishing.
+Use this optional checklist to investigate desktop behavior that automated tests cannot establish. Stable publication does not require a manual session log.
 
 ## Native replacement
 
@@ -14,7 +13,7 @@ Use [the GPUI build and fixture instructions](gpui-port.md) for the replacement 
 - Pause a setup download, restart and confirm the chosen model is remembered without new network activity. Cancel and verify the pending choice clears. Check a corrupted copy of a model, restore it and verify again. On a missing-model error, choose a working local model and retry the same recording. Changing provider must never silently send retained local audio online.
 - On each desktop, check the status, shortcut, tray icon and five commands while idle, busy, paused, stopped and awaiting retry. Confirm Start uses the original input or retains the result. Test a microphone sample while stopped and verify the service stays stopped. Check a short tap, silence, cancellation during loading and an utterance longer than the idle timeout. Start with a cold model, repeat while warm, then wait for eviction and repeat. Compare the full transcripts and release times. Verify a changed timeout, a different model or device, a retry and retention of undelivered text after eviction. Try the signed update flow only in a disposable installation. Reject a changed package and refuse to quit for an update if audio remains pending.
 - Run the offline paired comparison for each model. Review every changed utterance in raw and formatted output, especially first and last words, repeated phrases, negations, numbers, names, list boundaries and dictionary scope. Check labels and per-clip regressions separately from the aggregate. Repeat disputed clips under identical settings, keeping earlier results.
-- Exercise the installed app with a real microphone and consenting test providers before release. Check direct 16 kHz mono PCM, stereo and native-rate fallback, headset changes, interrupted capture, long pauses, the time limit, partial online failures and retry. Verify no audio reaches a provider during local-only tests.
+- Exercise the installed app with a real microphone and consenting test providers. Check direct 16 kHz mono PCM, stereo and native-rate fallback, headset changes, interrupted capture, long pauses, the time limit, partial online failures and retry. Verify no audio reaches a provider during local-only tests.
 - Measure time to a visible frame, idle resource use, release-to-result latency and installed bytes on a clean host. Verify each supported installer, signature, update, login shortcut, uninstall and return to the previous build. Keep installed code and required libraries below 400,000,000 bytes before adding optional models or accelerators.
 
 ## Automated checks
@@ -69,9 +68,7 @@ Run [the offline Linux smoke test](gpui-port.md) against each installed package 
 ## Candidate promotion
 
 Follow [releasing.md](releasing.md). Linux candidate checks install each package and run the catalog and synthetic meter under an isolated profile. Windows checks exercise the portable installer and catalog.
-The automated gate does not replace the physical/session checklist above. Record
-the candidate run/SHA and manual results before attesting qualification in the
-promotion workflow. Published tags/assets cannot be replaced by that workflow.
+For optional manual tests, record the candidate run, SHA and observations so others can reproduce the results.
 
 - [ ] In a disposable desktop session, seed the clipboard with a synthetic marker. Monitor ownership and change events through dictation, focus loss, retry and failed delivery. Verify no writes, even temporary ones. Check automatic list formatting in a multiline editor.
 - [ ] In a disposable Windows VM, dictate a synthetic 30-word sentence into an empty Chromium text area and a private T3 Code composer. Without moving the caret, dictate a second sentence and type a character. Verify both follow the first sentence in order, exactly once, after a redraw. Repeat with existing text and a selection. Verify surrounding text survives, focus changes prevent misdelivery and a delayed acknowledgement never duplicates the sentence.
@@ -93,7 +90,7 @@ and a different RC, and confirm settings, history and the launch-check preferenc
 
 ## Exact RC session log
 
-Start clean on Windows 11 x64 and Ubuntu 24.04 x86-64 in disposable VMs. Record tester, date, OS build, desktop/session, RC tag, SHA, run, attempt, package name, SHA-256 and trust path. Compare the download with the verified signed manifest and the [qualification draft](releasing.md#promote-the-accepted-bytes-to-stable). Stop on any mismatch.
+Start clean on Windows 11 x64 and Ubuntu 24.04 x86-64 in disposable VMs. Record tester, date, OS build, desktop/session, RC tag, SHA, run, attempt, package name, SHA-256 and trust path. Compare the download with the verified signed manifest. Stop on any mismatch.
 
 Use one row per action per session, including the upgrade steps below. Record **passed**, **failed**, **unsupported** or **untested**, the observation, and a reference to a redacted screenshot or video where available. Keep keys, audio and transcripts out of evidence.
 
