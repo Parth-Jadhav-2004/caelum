@@ -3,6 +3,8 @@ use super::*;
 use crate::models::Model;
 use std::time::Instant;
 
+const NANO: &str = "cohere-transcribe-2.0-nano";
+
 pub(super) struct Radio {
     pub(super) focus: FocusHandle,
     pub(super) trigger: model_menu::Trigger,
@@ -183,7 +185,7 @@ impl Workspace {
                 6
             } else if matches!(
                 m.id.as_str(),
-                "parakeet-v3" | "whisper-base" | "whisper-small" | "whisper-large-v3"
+                NANO | "parakeet-v3" | "whisper-base" | "whisper-small"
             ) {
                 4
             } else {
@@ -499,11 +501,23 @@ impl Workspace {
                            cx: &mut Context<Workspace>| {
             v.dispatch(Cmd::Model("choose", model.clone()), w, cx)
         };
+        let progress = self.library.model_progress(m);
+        let error = self.library.errors.get(id);
+        let featured = self.progress.complete
+            && id == NANO
+            && blocked.is_none()
+            && progress.is_none()
+            && error.is_none()
+            && !needs_check;
         let mut radio = hstack()
             .when(selectable, |d| d.cursor_pointer())
             .id(SharedString::from(format!("model-radio-{id}")))
             .role(Role::RadioButton)
-            .aria_label(m.label.clone())
+            .aria_label(if featured {
+                format!("{}, Recommended", m.label)
+            } else {
+                m.label.clone()
+            })
             .aria_toggled(if chosen {
                 Toggled::True
             } else {
@@ -519,9 +533,7 @@ impl Workspace {
         if selectable {
             radio = radio.on_click(cx.listener(choose));
         }
-        let progress = self.library.model_progress(m);
         let failed_partial = self.library.failed_partial(m);
-        let error = self.library.errors.get(id);
         let detail = if let Some(error) = error {
             error.clone()
         } else if let Some(progress) = &progress {
@@ -553,16 +565,29 @@ impl Workspace {
                     ));
             }
         }
+        let name = text(m.label.clone(), 14., p.ink)
+            .font_weight(FontWeight::MEDIUM)
+            .truncate();
         let mut title = hstack()
             .min_w_0()
             .gap(px(6.))
-            .child(model_preview::logo(id, p))
-            .child(
-                text(m.label.clone(), 14., p.ink)
-                    .font_weight(FontWeight::MEDIUM)
-                    .truncate(),
+            .child(model_preview::logo(id, p));
+        title = if featured {
+            let tag = text("Recommended", 11., p.ink)
+                .font_weight(FontWeight::MEDIUM)
+                .line_height(px(15.))
+                .px(px(5.))
+                .rounded(px(4.))
+                .bg(p.wash)
+                .flex_shrink_0();
+            title.child(
+                vstack()
+                    .child(name)
+                    .child(hstack().gap(px(6.)).child(tag).child(status)),
             )
-            .child(status);
+        } else {
+            title.child(name).child(status)
+        };
         if progress.is_none()
             && error.is_none()
             && let Some(name) = recommended

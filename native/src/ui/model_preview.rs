@@ -22,13 +22,21 @@ pub(super) fn logo(id: &str, p: Palette) -> Canvas<()> {
 
 // See docs/model-benchmarks.md. Keep unmatched packages and cloud services unrated.
 fn ratings(id: &str) -> Option<(f32, f32)> {
-    let (seconds, wer): (f32, f32) = match id {
-        "whisper-base" => (0.616, 0.),
-        "whisper-small" => (1.903, 0.),
-        "whisper-large-v3" => (8.134, 0.),
+    Some(match id {
+        "parakeet-v2" => (10., 9.7),
+        "parakeet-v3" => (9.9, 9.6),
+        "cohere-transcribe-2.0-nano" => (9.8, 9.7),
+        "miskal-en" => (9.4, 9.2),
+        "miskal-en-lm" => (7.6, 9.3),
+        "canary-180m" => (8.6, 9.7),
+        "whisper-base" => (7.6, 9.1),
+        "cohere-transcribe" => (7.4, 9.8),
+        "cohere-transcribe-2.0" => (5.9, 9.8),
+        "whisper-small" => (3.8, 9.4),
+        "distil-large-v3.5" => (2.4, 9.6),
+        "whisper-large-v3" => (1., 9.5),
         _ => return None,
-    };
-    Some((0.616 / seconds, (1. - wer).max(0.)))
+    })
 }
 
 impl Workspace {
@@ -121,9 +129,7 @@ impl Workspace {
             || "Speed and accuracy not measured".to_owned(),
             |(speed, accuracy)| {
                 format!(
-                    "Relative speed {:.0} and accuracy {:.0} out of 100 on synthetic English",
-                    speed * 100.,
-                    accuracy * 100.
+                    "Relative speed {speed} and accuracy {accuracy} out of 10 on 73 English speakers"
                 )
             },
         );
@@ -173,14 +179,15 @@ impl Workspace {
                 hstack()
                     .gap(px(8.))
                     .child(text(label, 12., p.ink).w(px(64.)))
-                    .child(
+                    .child(hstack().flex_1().gap(px(1.)).children((0..10).map(|index| {
+                        let fill = (n - index as f32).clamp(0., 1.);
                         div()
                             .flex_1()
-                            .h(px(4.))
-                            .rounded_full()
+                            .h(px(10.))
                             .bg(p.border)
-                            .child(div().w(relative(n)).h_full().rounded_full().bg(p.primary)),
-                    )
+                            .child(div().w(relative(fill)).h_full().bg(p.ink))
+                    })))
+                    .child(text(format!("{n}/10"), 12., p.ink).w(px(44.)).text_right())
             };
             let popup = vstack()
                 .w(px(282.))
@@ -216,7 +223,7 @@ impl Workspace {
                         )
                 })
                 .when(scores.is_some(), |d| {
-                    d.child(note("Relative · synthetic English sample", p))
+                    d.child(note("Relative CPU speed · English accuracy", p))
                 });
             anchor = anchor.child(
                 deferred(
@@ -239,7 +246,7 @@ mod tests {
     use super::{models, ratings};
     #[test]
     fn relative_scores_are_bounded_and_do_not_cross_providers() {
-        let mut previous = 1.;
+        let mut previous = 10.;
         for id in ["whisper-base", "whisper-small", "whisper-large-v3"] {
             let m = models::find(id).unwrap();
             assert!(!m.retired());
@@ -251,10 +258,20 @@ mod tests {
             );
             let (speed, accuracy) = ratings(id).unwrap();
             assert!(speed > 0. && speed <= previous);
-            assert!((0. ..=1.).contains(&accuracy));
+            assert!((0. ..=10.).contains(&accuracy));
             previous = speed;
         }
+        assert_eq!(ratings("miskal-en"), Some((9.4, 9.2)));
+        assert_eq!(ratings("miskal-en-lm"), Some((7.6, 9.3)));
         assert_eq!(ratings("cloud-0"), None);
-        assert_eq!(ratings("cohere-transcribe"), None);
+        assert_eq!(ratings("whisper-turbo"), None);
+        assert_eq!(ratings("cohere-transcribe-2.0-nano"), Some((9.8, 9.7)));
+        for model in models::catalog().iter().filter(|m| !m.retired()) {
+            let Some((speed, accuracy)) = ratings(&model.id) else {
+                continue;
+            };
+            assert!((1. ..=10.).contains(&speed));
+            assert!((0. ..=10.).contains(&accuracy));
+        }
     }
 }
