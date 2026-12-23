@@ -1,15 +1,33 @@
-# Model preview measurements
+# Local model ratings
 
-The Models preview compares three local Whisper packages on one synthetic English sample. All three recognized every word on this short clip. That tie says little about real conversations, background noise or other languages.
+The info button shows the same two ratings on every computer. Speed compares CPU throughput with Parakeet v2, the fastest package in this run. Accuracy measures English recognition. Hardware, GPU support, language and recording conditions can change the order. The Nano recommendation balances speed, English accuracy, download size and support for 14 languages. It does not change model selection.
 
-| Package | Download bytes | Median seconds | Peak working set (MiB) | Word errors / words |
+| Local model | Total seconds | Word errors | Speed /10 | Accuracy /10 |
 | --- | ---: | ---: | ---: | ---: |
-| Whisper Base | 147,882,941 | 0.616 | 316 | 0 / 19 |
-| Whisper Small | 486,212,372 | 1.903 | 692 | 0 / 19 |
-| Whisper Large v3 | 3,090,835,702 | 8.134 | 3,269 | 0 / 19 |
+| Parakeet v2 | 26.898 | 40 | 10 | 9.7 |
+| Parakeet v3 | 27.425 | 63 | 9.9 | 9.6 |
+| Cohere Transcribe 2 Nano | 29.314 | 41 | 9.8 | 9.7 |
+| Miskal EN | 33.536 | 114 | 9.4 | 9.2 |
+| Canary Flash | 43.889 | 49 | 8.6 | 9.7 |
+| Miskal EN LM | 61.120 | 102 | 7.6 | 9.3 |
+| Whisper Base | 62.524 | 134 | 7.6 | 9.1 |
+| Cohere Transcribe (2026) | 66.202 | 26 | 7.4 | 9.8 |
+| Cohere Transcribe 2 | 109.572 | 31 | 5.9 | 9.8 |
+| Whisper Small | 231.106 | 80 | 3.8 | 9.4 |
+| Distil-Whisper | 375.553 | 53 | 2.4 | 9.6 |
+| Whisper Large | 942.719 | 72 | 1 | 9.5 |
 
-On December 18, 2026, we used the [catalog](../native/assets/model_catalog.json) files on Windows with an Intel Core i5-13450HX. Microsoft David Desktop synthesized two English sentences about meeting notes and a budget at its default rate. The 6.923-second mono clip was linearly resampled to 16 kHz. No microphone, network inference or provider key was used.
+## Reproduce the comparison
 
-Each model ran in a fresh Python 3.12 process with faster-whisper and CTranslate2, four CPU threads, INT8 compute, English forced, beam size one and temperature zero. After one warm-up, we timed three complete transcriptions of the in-memory waveform and took the median. Memory includes the Python process and model loading. These measurements exclude application startup, the native audio pipeline and model download.
+Use the [fixed LibriSpeech selection](../native/tests/fixtures/librispeech.json) prepared by [the corpus script](../scripts/prepare-accuracy-corpus.py). It contains 40 test-clean and 33 test-other clips from 73 speakers, 501.46 seconds and 1,426 reference words. Prepend a duplicate of clip 17 as a warm-up. Run each package separately with an isolated profile and the same manifest.
 
-Speed uses the fastest median divided by the model median. Accuracy uses one minus word error rate, floored at zero. Word error rate counts substitutions, deletions and insertions divided by reference words after lowercasing and removing punctuation. Longer bars indicate better results on this sample. Other engines and hosted models show **Not measured** until tested under comparable conditions. Recheck these values whenever a measured package changes.
+```sh
+caelum --profile "$profile" benchmark "$manifest" --engine local --model "$id" --device cpu --threads 4 --repeat 1 --output "$id.json"
+```
+
+Discard the first row. Sum release-to-ready seconds across all remaining clips, excluding model load, cleanup and insertion. Sum raw word edits across clips before dividing by total reference words. Require zero failed or empty outputs. Round to one decimal place.
+
+- Speed uses `clamp(10 + 2 * log2(26.898 / total_seconds), 1, 10)`. Each doubling of time costs two points.
+- Accuracy uses `max(0, 10 * (1 - edits / 1426))`.
+
+The December 22, 2026 run used Caelum 0.5.9-rc.13 on Windows with an Intel Core i5-13450HX. The two Miskal packages were measured separately on December 23 on the same machine using the Miskal development build with its optimized decoder. Miskal EN was repeated after a concurrent build finished. Both runs produced 114 edits. These additional timings are provisional until confirmed in a packaged build. Recheck ratings after changing weights or runtime. Omit cloud and unmeasured packages.
