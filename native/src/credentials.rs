@@ -1,9 +1,12 @@
 //! Keep the existing key store names and deletion markers. Never use the
-//! system keyring or environment from a disposable profile.
+//! system keyring or environment from a disposable profile or custom settings.
 use crate::profile::{Profile, read_private, write_private};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, sync::Mutex};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Mutex,
+};
 use zeroize::{Zeroize, Zeroizing};
 
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -15,6 +18,8 @@ struct Record {
     value: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     keyring_copy: bool,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    origins: BTreeSet<String>,
 }
 impl Drop for Record {
     fn drop(&mut self) {
@@ -27,6 +32,7 @@ impl Record {
             storage: storage.into(),
             value: None,
             keyring_copy: false,
+            origins: BTreeSet::new(),
         }
     }
     fn keyring(&self) -> bool {
@@ -42,7 +48,7 @@ pub(crate) fn valid_name(name: &str) -> bool {
             .all(|b| b == b'_' || b.is_ascii_uppercase() || b.is_ascii_digit())
 }
 fn records(p: &Profile) -> Result<Records> {
-    let Some(bytes) = read_private(&p.config.join("credentials.json"), false)? else {
+    let Some(bytes) = read_private(&p.authorization().join("credentials.json"), false)? else {
         return Ok(Records::new());
     };
     let bytes = Zeroizing::new(bytes);
@@ -73,7 +79,7 @@ fn persist(p: &Profile, data: &mut Records) -> Result<()> {
         r.storage = "dpapi".into();
     }
     let bytes = Zeroizing::new(serde_json::to_vec(data)?);
-    write_private(&p.config.join("credentials.json"), &bytes)
+    write_private(&p.authorization().join("credentials.json"), &bytes)
 }
 
 // Earlier Linux launchers sourced a per-user environment file. Read a
@@ -119,7 +125,7 @@ fn literal_assignment<'a>(source: &'a str, name: &str) -> Option<&'a str> {
 }
 
 fn environment(profile: &Profile, name: &str) -> Result<Option<String>> {
-    if profile.isolated {
+    if profile.credentials_are_isolated() {
         return Ok(None);
     }
     if let Ok(key) = std::env::var(name) {
@@ -134,24 +140,53 @@ fn environment(profile: &Profile, name: &str) -> Result<Option<String>> {
     Ok(None)
 }
 
-pub fn lookup(p: &Profile, name: &str) -> Result<Option<Zeroizing<String>>> {
+fn provider_origin(base_url: &str) -> Result<String> {
+    Ok(crate::config::validate_url(base_url)?
+        .origin()
+        .ascii_serialization())
+}
+
+fn lookup_scoped(
+    p: &Profile,
+    name: &str,
+    base_url: Option<&str>,
+) -> Result<Option<Zeroizing<String>>> {
     ensure!(valid_name(name), "Invalid credential name.");
+    let required_origin = if p.uses_custom_config() {
+        Some(provider_origin(base_url.context(
+            "A custom settings credential needs a provider origin.",
+        )?)?)
+    } else {
+        None
+    };
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut data = records(p)?;
     let key = match data.get_mut(name) {
         Some(r) => match r.storage.as_str() {
             "deleted" => None,
+            _ if required_origin
+                .as_ref()
+                .is_some_and(|origin| !r.origins.contains(origin)) =>
+            {
+                None
+            }
             "file" => r.value.take(),
             #[cfg(windows)]
             "dpapi" => Some(os::unprotect(
                 r.value.as_deref().context("Missing protected key.")?,
             )?),
-            "keyring" if !p.isolated => os::get(name)?,
+            "keyring" if !p.credentials_are_isolated() => os::get(name)?,
             _ => anyhow::bail!("Cannot access this credential in the current profile."),
         },
         None => environment(p, name)?,
     };
     Ok(key.filter(|s| !s.is_empty()).map(Zeroizing::new))
+}
+pub fn lookup(p: &Profile, name: &str) -> Result<Option<Zeroizing<String>>> {
+    lookup_scoped(p, name, None)
+}
+pub fn lookup_for(p: &Profile, name: &str, base_url: &str) -> Result<Option<Zeroizing<String>>> {
+    lookup_scoped(p, name, Some(base_url))
 }
 /// Storage metadata for the configured keys. No key material is sent to the UI.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -188,15 +223,29 @@ impl Storage {
     }
 }
 
-pub fn storage<const N: usize>(p: &Profile, names: [&str; N]) -> [Storage; N] {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(data) = records(p) else {
-        return [Storage::Unavailable; N];
+fn storage_entry(p: &Profile, data: &Records, name: &str, base_url: Option<&str>) -> Storage {
+    let required_origin = if p.uses_custom_config() {
+        let Some(origin) = base_url.and_then(|url| provider_origin(url).ok()) else {
+            return Storage::Missing;
+        };
+        Some(origin)
+    } else {
+        None
     };
-    names.map(|name| match data.get(name).map(|r| r.storage.as_str()) {
-        Some("file") => Storage::File,
-        Some("dpapi") => Storage::Dpapi,
-        Some("keyring") => Storage::Keyring,
+    match data.get(name) {
+        Some(r)
+            if required_origin
+                .as_ref()
+                .is_some_and(|origin| !r.origins.contains(origin)) =>
+        {
+            Storage::Missing
+        }
+        Some(r) => match r.storage.as_str() {
+            "file" => Storage::File,
+            "dpapi" => Storage::Dpapi,
+            "keyring" => Storage::Keyring,
+            _ => Storage::Missing,
+        },
         None if valid_name(name) => match environment(p, name) {
             Ok(Some(key)) => {
                 drop(Zeroizing::new(key));
@@ -205,10 +254,26 @@ pub fn storage<const N: usize>(p: &Profile, names: [&str; N]) -> [Storage; N] {
             Ok(None) => Storage::Missing,
             Err(_) => Storage::Unavailable,
         },
-        _ => Storage::Missing,
-    })
+        None => Storage::Missing,
+    }
 }
-pub fn save(p: &Profile, name: &str, key: &str) -> Result<()> {
+
+pub fn storage<const N: usize>(p: &Profile, names: [&str; N]) -> [Storage; N] {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(data) = records(p) else {
+        return [Storage::Unavailable; N];
+    };
+    names.map(|name| storage_entry(p, &data, name, None))
+}
+pub fn storage_for<const N: usize>(p: &Profile, providers: [(&str, &str); N]) -> [Storage; N] {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(data) = records(p) else {
+        return [Storage::Unavailable; N];
+    };
+    providers.map(|(name, base_url)| storage_entry(p, &data, name, Some(base_url)))
+}
+
+fn save_scoped(p: &Profile, name: &str, key: &str, origins: BTreeSet<String>) -> Result<()> {
     ensure!(
         valid_name(name),
         "Use uppercase letters, digits and underscores for key names."
@@ -217,10 +282,15 @@ pub fn save(p: &Profile, name: &str, key: &str) -> Result<()> {
         !key.is_empty() && !key.contains(char::is_whitespace) && !key.contains(char::is_control),
         "Enter a nonempty key without spaces or line breaks."
     );
+    ensure!(
+        !p.uses_custom_config() || !origins.is_empty(),
+        "A custom settings credential needs a provider origin."
+    );
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut data = records(p)?;
     let mut r = Record::new("keyring");
-    if p.isolated || !os::set(name, key) {
+    r.origins = origins;
+    if p.credentials_are_isolated() || !os::set(name, key) {
         r.keyring_copy = data.get(name).is_some_and(Record::keyring);
         r.storage = "file".into();
         r.value = Some(key.into());
@@ -228,11 +298,26 @@ pub fn save(p: &Profile, name: &str, key: &str) -> Result<()> {
     data.insert(name.into(), r);
     persist(p, &mut data)
 }
+pub fn save(p: &Profile, name: &str, key: &str) -> Result<()> {
+    save_scoped(p, name, key, BTreeSet::new())
+}
+pub fn save_for<'a>(
+    p: &Profile,
+    name: &str,
+    key: &str,
+    base_urls: impl IntoIterator<Item = &'a str>,
+) -> Result<()> {
+    let origins = base_urls
+        .into_iter()
+        .map(provider_origin)
+        .collect::<Result<BTreeSet<_>>>()?;
+    save_scoped(p, name, key, origins)
+}
 pub fn delete(p: &Profile, name: &str) -> Result<()> {
     ensure!(valid_name(name), "Invalid credential name.");
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut data = records(p)?;
-    if !p.isolated && data.get(name).is_some_and(Record::keyring) {
+    if !p.credentials_are_isolated() && data.get(name).is_some_and(Record::keyring) {
         ensure!(
             os::delete(name),
             "Unlock your keyring before deleting this key."

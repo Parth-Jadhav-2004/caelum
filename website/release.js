@@ -1,9 +1,9 @@
 // The generated manifest is the only source of release versions and package names.
 const repository = "https://github.com/Parth-Jadhav-2004/caelum";
-// Keep the public guides on the published desktop until the 0.5.9 cutover.
+// Both the 0.5.9 cutover and the restarted 0.1 series use the native desktop.
 export function desktopGuide(release) {
   const [major, minor, patch] = (release?.version ?? "0.0.0").split(".").map(Number);
-  const nativeDesktop = major > 0 || minor > 5 || (minor === 5 && patch >= 9);
+  const nativeDesktop = major > 0 || minor === 1 || minor > 5 || (minor === 5 && patch >= 9);
   return {
     nativeDesktop,
     installer: release?.packages.find(item => item.manager === "exe")?.file,

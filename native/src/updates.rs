@@ -2,7 +2,7 @@
 //! desktop never accepts URLs, executable paths or shell arguments from it.
 use crate::{
     models::{sha256, sha256_bytes},
-    profile::{Profile, private_dir},
+    profile::{Profile, private_dir, write_private},
 };
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -76,6 +76,21 @@ pub struct Update {
     pub rollback: bool,
     raw: Vec<u8>,
     signature: Vec<u8>,
+}
+
+enum Resolution {
+    Update(Update),
+    Promoted,
+    Current,
+}
+
+impl Resolution {
+    fn update(self) -> Option<Update> {
+        match self {
+            Self::Update(update) => Some(update),
+            Self::Promoted | Self::Current => None,
+        }
+    }
 }
 fn hex(value: &str) -> bool {
     value.len() == 64
@@ -262,11 +277,34 @@ fn current() -> Result<Version> {
     version(&embedded_version())
 }
 
+fn same_build(old: &Version, new: &Version, build: Option<&str>, offered: &str) -> bool {
+    build.is_some_and(|id| !id.is_empty() && id == offered)
+        && (old.major, old.minor, old.patch) == (new.major, new.minor, new.patch)
+}
+
 fn is_upgrade(old: &Version, new: &Version, build: Option<&str>, offered: &str) -> bool {
-    // Promotion changes the signed version but keeps the candidate's exact bytes.
-    let same_build = build.is_some_and(|id| !id.is_empty() && id == offered)
-        && (old.major, old.minor, old.patch) == (new.major, new.minor, new.patch);
-    new > old && !same_build
+    new > old && !same_build(old, new, build, offered)
+}
+
+fn is_promotion(old: &Version, new: &Version, build: Option<&str>, offered: &str) -> bool {
+    !old.pre.is_empty() && new.pre.is_empty() && same_build(old, new, build, offered)
+}
+
+fn promotion_marker() -> Option<String> {
+    let build = BUILD.filter(|id| !id.is_empty())?;
+    Some(format!("{}\n{build}", embedded_version()))
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn display_version(profile: &Profile) -> String {
+    // This local receipt only changes the label. Update decisions use the embedded version.
+    if let Some(marker) = promotion_marker()
+        && metadata(&profile.data.join("stable-promotion"), 256)
+            .is_ok_and(|bytes| bytes == marker.as_bytes())
+    {
+        return env!("CARGO_PKG_VERSION").to_owned();
+    }
+    embedded_version()
 }
 fn stable_return(channel: &str, old: &Version, new: &Version) -> bool {
     channel == "stable" && !old.pre.is_empty() && new.pre.is_empty() && new < old
@@ -277,7 +315,7 @@ fn resolve(
     signature: Vec<u8>,
     channel: &str,
     expected: Option<&str>,
-) -> Result<Option<Update>> {
+) -> Result<Resolution> {
     let target = compatible()?;
     let mut manifest = verify(
         &raw,
@@ -294,14 +332,18 @@ fn resolve(
     let old = current()?;
     let new = version(&manifest.version)?;
     let rollback = stable_return(channel, &old, &new);
-    if !rollback && !is_upgrade(&old, &new, BUILD, &manifest.build) {
-        return Ok(None);
+    let promoted = is_promotion(&old, &new, BUILD, &manifest.build);
+    if !promoted && !rollback && !is_upgrade(&old, &new, BUILD, &manifest.build) {
+        return Ok(Resolution::Current);
     }
     let Some(asset) = manifest.assets.remove(target) else {
-        return Ok(None);
+        return Ok(Resolution::Current);
     };
     validate(&asset, target)?;
-    Ok(Some(Update {
+    if promoted {
+        return Ok(Resolution::Promoted);
+    }
+    Ok(Resolution::Update(Update {
         version: manifest.version,
         rollback,
         asset,
@@ -405,7 +447,7 @@ fn nightly(c: &Client) -> Result<Candidates> {
     }
     Ok(versions)
 }
-pub fn check(channel: &str) -> Result<Option<Update>> {
+pub fn check(profile: &Profile, channel: &str) -> Result<Option<Update>> {
     compatible()?;
     ensure!(
         matches!(channel, "stable" | "nightly"),
@@ -436,12 +478,21 @@ pub fn check(channel: &str) -> Result<Option<Update>> {
         {
             sig = bundle;
         }
-        if let Some(update) = resolve(raw, sig, channel, tag.map(|v| v.to_string()).as_deref())?
-            && assets
-                .as_ref()
-                .is_none_or(|a| a.contains(&update.asset.name))
-        {
-            return Ok(Some(update));
+        match resolve(raw, sig, channel, tag.map(|v| v.to_string()).as_deref())? {
+            Resolution::Update(update)
+                if assets
+                    .as_ref()
+                    .is_none_or(|a| a.contains(&update.asset.name)) =>
+            {
+                return Ok(Some(update));
+            }
+            Resolution::Promoted => {
+                if let Some(marker) = promotion_marker() {
+                    write_private(&profile.data.join("stable-promotion"), marker.as_bytes())?;
+                }
+                return Ok(None);
+            }
+            _ => {}
         }
     }
     Ok(None)
@@ -483,12 +534,13 @@ fn regular(path: &Path) -> Result<File> {
 }
 fn load(path: &Path, channel: &str, version: Option<&str>) -> Result<Option<Update>> {
     ensure!(path.symlink_metadata()?.is_dir(), "Invalid pending update.");
-    resolve(
+    Ok(resolve(
         metadata(&path.join("update.json"), 65536)?,
         metadata(&path.join("update.json.sig"), 4096)?,
         channel,
         version,
-    )
+    )?
+    .update())
 }
 #[cfg(any(windows, test))]
 fn installed_build(
@@ -627,6 +679,7 @@ pub(crate) fn download(
         channel,
         Some(&update.version),
     )?
+    .update()
     .context("This version is already installed.")?;
     let path = pending_path(profile);
     let root = path.parent().unwrap();
@@ -994,6 +1047,22 @@ mod tests {
         let old = version("0.5.9-rc.8").unwrap();
         let stable = version("0.5.9").unwrap();
         assert!(!is_upgrade(&old, &stable, Some("2.1"), "2.1"));
+        assert!(is_promotion(&old, &stable, Some("2.1"), "2.1"));
+        assert!(!is_promotion(&old, &stable, Some("2.1"), "3.1"));
+        assert!(!is_promotion(&old, &stable, None, ""));
+        assert!(!is_promotion(&old, &stable, Some(""), ""));
+        assert!(!is_promotion(
+            &old,
+            &version("0.6.0").unwrap(),
+            Some("2.1"),
+            "2.1"
+        ));
+        assert!(!is_promotion(
+            &old,
+            &version("0.5.9-rc.9").unwrap(),
+            Some("2.1"),
+            "2.1"
+        ));
         assert!(is_upgrade(&old, &stable, None, ""));
         assert!(is_upgrade(&old, &stable, Some(""), ""));
         assert!(is_upgrade(

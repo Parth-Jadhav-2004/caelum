@@ -1,6 +1,6 @@
 # Build from the checked-out release tree; the GPUI dependencies are pinned in native/Cargo.lock.
 pkgname=caelum
-pkgver=0.5.9
+pkgver=0.1.0
 pkgrel=1
 _commit=c609e9c66481dbad655bcfec072a6c435fc83b39
 pkgdesc='Linux dictation with GPUI and local transcript history'

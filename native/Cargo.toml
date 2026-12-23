@@ -1,6 +1,6 @@
 [package]
 name = "caelum-native"
-version = "0.5.9"
+version = "0.1.0"
 edition = "2024"
 license = "MIT"
 publish = false

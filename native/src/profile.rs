@@ -19,6 +19,7 @@ pub struct Profile {
     pub data: PathBuf,
     pub isolated: bool,
     pub input_wav: Option<PathBuf>,
+    authorization: PathBuf,
 }
 
 impl Profile {
@@ -27,9 +28,11 @@ impl Profile {
             // Resolve the root once so a control command and the worker agree
             // even when one invocation used a relative --profile path.
             let root = std::path::absolute(root)?;
+            let config = root.join("config");
             Self {
-                settings: root.join("config/config.toml"),
-                config: root.join("config"),
+                settings: config.join("config.toml"),
+                authorization: config.clone(),
+                config,
                 data: root.join("data"),
                 isolated: true,
                 input_wav: None,
@@ -60,6 +63,7 @@ impl Profile {
             };
             Self {
                 settings: config.join("config.toml"),
+                authorization: config.clone(),
                 config,
                 data,
                 isolated: false,
@@ -87,8 +91,26 @@ impl Profile {
             }
             builder.create(dir)?;
         }
+        let authorization = if path == self.config.join("config.toml") {
+            self.config.clone()
+        } else {
+            self.config
+                .join("custom-settings")
+                .join(settings_namespace(&path))
+        };
+        private_dir(&authorization)?;
         self.settings = path;
+        self.authorization = authorization;
         Ok(())
+    }
+    pub(crate) fn authorization(&self) -> &Path {
+        &self.authorization
+    }
+    pub(crate) fn uses_custom_config(&self) -> bool {
+        self.authorization != self.config
+    }
+    pub(crate) fn credentials_are_isolated(&self) -> bool {
+        self.isolated || self.uses_custom_config()
     }
     fn read_settings(&self) -> Result<Option<Vec<u8>>> {
         read_limited(open_checked(&self.settings, true)?)
@@ -115,6 +137,24 @@ impl Profile {
         );
         let _ = open_checked(&self.settings, true)?;
         atomic_write(&self.settings, text.as_bytes())
+    }
+    #[cfg(any(feature = "desktop", test))]
+    pub(crate) fn save_desktop_settings(
+        &self,
+        previous: &Config,
+        next: &Config,
+        progress: &Progress,
+    ) -> Result<()> {
+        self.save(next)?;
+        if (!progress.complete || self.uses_custom_config())
+            && let Err(error) = self.save_progress(progress, next)
+        {
+            self.save(previous).context(
+                "Settings were saved, but setup could not be updated. Reload your settings.",
+            )?;
+            return Err(error);
+        }
+        Ok(())
     }
     pub fn reset_invalid(&self) -> Result<PathBuf> {
         let data = self.read_settings()?.context("Settings file is missing.")?;
@@ -150,35 +190,54 @@ impl Profile {
         Ok(backup)
     }
     pub fn progress(&self, cfg: &Config) -> Result<Progress> {
-        let Some(data) = read_private(&self.config.join("onboarding.json"), true)? else {
+        let Some(data) = read_private(&self.authorization.join("onboarding.json"), true)? else {
             return Ok(Progress::default());
         };
         let mut p: Progress = serde_json::from_slice(&data).unwrap_or_default();
-        if p.complete {
+        let matches = [None, Some(false), Some(true)]
+            .into_iter()
+            .any(|legacy| p.fingerprint == fingerprint(cfg, legacy));
+        if p.complete && (!self.uses_custom_config() || matches) {
             p.stage = 4;
             return Ok(p);
         }
         p.stage = p.stage.min(3);
-        if ![None, Some(false), Some(true)]
-            .into_iter()
-            .any(|legacy| p.fingerprint == fingerprint(cfg, legacy))
-        {
+        if !matches {
             p = Progress::default();
         }
         Ok(p)
     }
     pub fn save_progress(&self, p: &Progress, cfg: &Config) -> Result<()> {
         let mut p = p.clone();
-        p.fingerprint = if p.complete {
+        p.fingerprint = if p.complete && !self.uses_custom_config() {
             String::new()
         } else {
             fingerprint(cfg, None)
         };
         write_private(
-            &self.config.join("onboarding.json"),
+            &self.authorization.join("onboarding.json"),
             &serde_json::to_vec(&p)?,
         )
     }
+}
+
+fn settings_namespace(path: &Path) -> String {
+    #[cfg(unix)]
+    let bytes = {
+        use std::os::unix::ffi::OsStrExt;
+        path.as_os_str().as_bytes().to_vec()
+    };
+    #[cfg(windows)]
+    let bytes = {
+        use std::os::windows::ffi::OsStrExt;
+        path.as_os_str()
+            .encode_wide()
+            .flat_map(|unit| unit.to_le_bytes())
+            .collect::<Vec<_>>()
+    };
+    #[cfg(not(any(unix, windows)))]
+    let bytes = path.to_string_lossy().as_bytes().to_vec();
+    crate::models::sha256_bytes(&bytes)
 }
 
 fn decode_settings(bytes: &[u8]) -> Result<String> {
@@ -524,6 +583,8 @@ mod tests {
     fn custom_file_round_trip_preserves_shared_parent_and_separate_credentials() {
         let root = tempfile::tempdir().unwrap();
         let mut profile = Profile::open(Some(root.path().join("app"))).unwrap();
+        let data = profile.data.clone();
+        let authorization = profile.authorization.clone();
         let shared = root.path().join("project");
         fs::create_dir(&shared).unwrap();
         #[cfg(unix)]
@@ -533,10 +594,96 @@ mod tests {
         cfg.desktop.theme = "dark".into();
         profile.save(&cfg).unwrap();
         assert_eq!(profile.load().unwrap(), cfg);
+        assert_eq!(profile.data, data);
+        assert_ne!(profile.authorization, authorization);
+        assert!(profile.credentials_are_isolated());
         assert!(!profile.config.join("config.toml").exists());
         assert!(shared.join("settings.toml").is_file());
         #[cfg(unix)]
         assert_eq!(fs::metadata(&shared).unwrap().permissions(), before);
+    }
+    #[test]
+    fn custom_file_cannot_reuse_or_redirect_profile_authorization() {
+        use crate::credentials;
+
+        let root = tempfile::tempdir().unwrap();
+        let mut profile = Profile::open(Some(root.path().join("app"))).unwrap();
+        let mut cfg = Config::default();
+        let secret = uuid::Uuid::new_v4().to_string();
+        credentials::save(&profile, &cfg.stt.key_env, &secret).unwrap();
+        let complete = Progress {
+            complete: true,
+            stage: 4,
+            ..Default::default()
+        };
+        profile.save_progress(&complete, &cfg).unwrap();
+
+        profile
+            .use_config(&root.path().join("shared/settings.toml"))
+            .unwrap();
+        assert!(
+            credentials::lookup_for(&profile, &cfg.stt.key_env, &cfg.stt.base_url)
+                .unwrap()
+                .is_none()
+        );
+        assert!(!profile.progress(&cfg).unwrap().complete);
+
+        cfg.stt.base_url = "https://trusted.example/v1".into();
+        credentials::save_for(
+            &profile,
+            &cfg.stt.key_env,
+            &secret,
+            [cfg.stt.base_url.as_str()],
+        )
+        .unwrap();
+        assert_eq!(
+            credentials::lookup_for(&profile, &cfg.stt.key_env, "https://trusted.example/other")
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            secret.as_str()
+        );
+        assert!(
+            credentials::lookup_for(&profile, &cfg.stt.key_env, "http://127.0.0.1:8080/v1")
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            credentials::storage_for(&profile, [(&cfg.stt.key_env, "http://127.0.0.1:8080/v1")]),
+            [credentials::Storage::Missing]
+        );
+
+        profile.save_progress(&complete, &cfg).unwrap();
+        assert!(profile.progress(&cfg).unwrap().complete);
+        cfg.stt.base_url = "https://attacker.example/v1".into();
+        assert!(!profile.progress(&cfg).unwrap().complete);
+    }
+    #[test]
+    fn custom_setup_survives_desktop_edits_but_rejects_external_changes() {
+        let root = tempfile::tempdir().unwrap();
+        let mut profile = Profile::open(Some(root.path().join("app"))).unwrap();
+        profile
+            .use_config(&root.path().join("shared.toml"))
+            .unwrap();
+        let previous = Config::default();
+        let complete = Progress {
+            complete: true,
+            stage: 4,
+            ..Default::default()
+        };
+        profile.save_progress(&complete, &previous).unwrap();
+        let mut next = previous.clone();
+        next.stt.vocabulary = "Caelum".into();
+        profile
+            .save_desktop_settings(&previous, &next, &complete)
+            .unwrap();
+        let mut saved = profile.load().unwrap();
+        assert_eq!(saved.stt.vocabulary, "Caelum");
+        assert!(profile.progress(&saved).unwrap().complete);
+
+        saved.stt.base_url = "https://changed.example/v1".into();
+        profile.save(&saved).unwrap();
+        assert!(!profile.progress(&profile.load().unwrap()).unwrap().complete);
     }
     #[test]
     fn progress_does_not_carry_over_a_changed_device() {

@@ -127,7 +127,7 @@ impl Workspace {
         let mut page = vstack().child(self.setting(
             "Caelum",
             "",
-            note(crate::updates::embedded_version(), p),
+            note(self.display_version.clone(), p),
             false,
         ));
         for (id, label, document) in [

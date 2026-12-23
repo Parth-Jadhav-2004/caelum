@@ -153,7 +153,7 @@ test("known unsupported platforms are named without recommending an installer", 
   }
 });
 
-test("only the stable inventory switches the desktop guides at 0.5.9", () => {
+test("the stable inventory selects guides for the 0.5.9 cutover and 0.1 series", () => {
   function guide(version) {
     const base = "https://github.com/Parth-Jadhav-2004/caelum/releases";
     return desktopGuide(validateRelease({
@@ -171,7 +171,7 @@ test("only the stable inventory switches the desktop guides at 0.5.9", () => {
   assert.equal(stable.microphoneTab, "General");
   assert.match(stable.appImage, /WebKitGTK/);
   assert.equal(stable.installer, "caelum-0.5.8-x64-setup.exe");
-  for (const version of ["0.5.9", "0.5.10", "0.6.0", "1.0.0"]) {
+  for (const version of ["0.1.0", "0.1.1", "0.5.9", "0.5.10", "0.6.0", "1.0.0"]) {
     const native = guide(version);
     assert.equal(native.nativeDesktop, true);
     assert.equal(native.microphoneTab, "Advanced");
