@@ -267,7 +267,9 @@ mod tests {
         assert_eq!(ratings("whisper-turbo"), None);
         assert_eq!(ratings("cohere-transcribe-2.0-nano"), Some((9.8, 9.7)));
         for model in models::catalog().iter().filter(|m| !m.retired()) {
-            let (speed, accuracy) = ratings(&model.id).unwrap();
+            let Some((speed, accuracy)) = ratings(&model.id) else {
+                continue;
+            };
             assert!((1. ..=10.).contains(&speed));
             assert!((0. ..=10.).contains(&accuracy));
         }

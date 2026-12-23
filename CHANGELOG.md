@@ -4,6 +4,7 @@ Release notes, newest first.
 
 ## 0.1.0
 
+- The Models screen recommends Cohere Transcribe 2 Nano and shows relative CPU speed and English accuracy in the info panel for measured offline models.
 - Caelum starts a new release series at 0.1.0. Install it manually when moving from 0.5.9.
 - The sidebar and Settings show the Stable version after Caelum verifies that the running release candidate was promoted.
 
