@@ -34,10 +34,7 @@ impl Decoder {
         }
         // Avoid hashing the entire runtime when this model cannot fit.
         super::check_memory(model, models::memory_mb())?;
-        if cfg.local_device != "cpu"
-            && model.runtime != "transcribe-cpp-cohere"
-            && nvidia::installed(p)
-        {
+        if cfg.local_device != "cpu" && model.supports_cuda_worker() && nvidia::installed(p) {
             match Worker::start(p, cfg, model.runtime.starts_with("sherpa-"), stop) {
                 Ok(worker) => return Ok(Self::Accelerated(worker)),
                 Err(e)
@@ -525,8 +522,7 @@ pub fn run_worker(p: &Profile) -> anyhow::Result<()> {
         &read_frame(&mut reader, MAX_MESSAGE)?.context("Missing worker request.")?,
     )?;
     ensure!(
-        models::find(&spec.model).is_some_and(|m| m.runtime != "transcribe-cpp-cohere")
-            && spec.threads <= 256,
+        models::find(&spec.model).is_some_and(|m| m.supports_cuda_worker()) && spec.threads <= 256,
         "Invalid worker request."
     );
     ensure!(

@@ -353,6 +353,55 @@
         {"path": "cached_decode.int8.onnx", "bytes": 99983837, "sha256": "2db74e51cedf64a8b1be3c8192e0bb5e4923af0e90bd9e87f8e8771873f8ea03", "role": "cached_decoder"},
         {"path": "tokens.txt", "bytes": 436688, "sha256": "1165c2aeb9f72f457a83be2d459a09054f27490acd9b41bd43794dfd25e296ea", "role": "tokens"}
       ]
+    },
+    {
+      "id": "miskal-en",
+      "label": "Miskal EN",
+      "tier": "more",
+      "blurb": "Compact English dictation on CPU.",
+      "family": "miskal",
+      "runtime": "miskal",
+      "languages": ["en"],
+      "auto_language": false,
+      "licence": {"id": "Apache-2.0", "url": "https://huggingface.co/freyavoice/miskal-en", "attribution": "Miskal English by Freya Voice, Apache 2.0"},
+      "wer": {},
+      "download_bytes": 5870142,
+      "disk_bytes": 5870142,
+      "min_disk_free_mb": 32,
+      "min_ram_available_mb": 256,
+      "min_mem_total_mb": 0,
+      "requires_extra": null,
+      "revision": "498b3147c4750e775a09d7de59778cbc600a9b82",
+      "sources": [{"kind": "files", "base": "https://huggingface.co/freyavoice/miskal-en/resolve/498b3147c4750e775a09d7de59778cbc600a9b82/"}],
+      "files": [
+        {"path": "miskal-en.fry", "bytes": 5854208, "sha256": "4e33219daf775b16fc2ea7decd5d8c689e833d67d9ad525382e9876e75b1030e", "role": "model"},
+        {"path": "spm-en-1024-v1.model", "bytes": 15934, "sha256": "277660be595c3c99abecbcc7b5375507920cf76a6a6d7f765389cd3331f74d4f", "role": "tokenizer"}
+      ]
+    },
+    {
+      "id": "miskal-en-lm",
+      "label": "Miskal EN LM",
+      "tier": "more",
+      "blurb": "English on CPU with an additional language model for word selection.",
+      "family": "miskal",
+      "runtime": "miskal",
+      "languages": ["en"],
+      "auto_language": false,
+      "licence": {"id": "Apache-2.0", "url": "https://huggingface.co/freyavoice/miskal-en", "attribution": "Miskal English by Freya Voice, Apache 2.0"},
+      "wer": {},
+      "download_bytes": 7751628,
+      "disk_bytes": 7751628,
+      "min_disk_free_mb": 32,
+      "min_ram_available_mb": 256,
+      "min_mem_total_mb": 0,
+      "requires_extra": null,
+      "revision": "498b3147c4750e775a09d7de59778cbc600a9b82",
+      "sources": [{"kind": "files", "base": "https://huggingface.co/freyavoice/miskal-en/resolve/498b3147c4750e775a09d7de59778cbc600a9b82/"}],
+      "files": [
+        {"path": "miskal-en.fry", "bytes": 5854208, "sha256": "4e33219daf775b16fc2ea7decd5d8c689e833d67d9ad525382e9876e75b1030e", "role": "model"},
+        {"path": "spm-en-1024-v1.model", "bytes": 15934, "sha256": "277660be595c3c99abecbcc7b5375507920cf76a6a6d7f765389cd3331f74d4f", "role": "tokenizer"},
+        {"path": "miskal-en-lm.tlm", "bytes": 1881486, "sha256": "f1fb40d83faffa30197b8da262674967e274bce09cd88d2cea32729e2ae0053f", "role": "lm"}
+      ]
     }
   ]
 }
