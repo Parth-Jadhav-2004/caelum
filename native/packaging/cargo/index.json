@@ -1,4 +1,8 @@
 {
+  "lct-engine-0.2.1": {
+    "file": "lct-engine.txt",
+    "source": "https://raw.githubusercontent.com/erayyap/balbal/aad67b72a8c7f1fb7d78c4fb5b1e713cc9007fe1/LICENSE"
+  },
   "accesskit-0.24.1": {
     "file": "accesskit.txt",
     "source": "https://raw.githubusercontent.com/AccessKit/accesskit/a55d3e1a18bb9ef0e4bccc9083fb13c3e0ad8969/LICENSE-MIT"

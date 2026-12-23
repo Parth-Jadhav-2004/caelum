@@ -149,11 +149,17 @@ remove <id>` to reclaim space (switch away from it and stop benchmarks first).
 `caelum models pin <id>` re-fetches a pinned source and prints file metadata for
 review; it never installs files or edits the catalog automatically.
 
+For English on CPU, expand the model list and choose **Miskal EN** (5.9 MB)
+or **Miskal EN LM** (7.8 MB including the tokenizer). The LM variant uses
+an extra language model to choose words. Select Auto or CPU for either
+variant. Both process audio in memory and return text without word timestamps.
+Their CLI IDs are `miskal-en` and `miskal-en-lm`.
+
 Parakeet vocabulary hints use local hotword biasing. Whisper receives the
-vocabulary as an initial prompt. Canary, Cohere and Moonshine do not use these
+vocabulary as an initial prompt. Canary, Cohere, Miskal and Moonshine do not use these
 hints. Silero skips silence and finds pauses before local decoding. Long recordings
 are split at pauses, with maximum windows of 35 seconds for Cohere, 30 seconds
-for Whisper and 60 seconds for Parakeet. Vocabulary echoes and subtitle boilerplate
+for Whisper and Miskal and 60 seconds for Parakeet. Vocabulary echoes and subtitle boilerplate
 are filtered. For known English speech, offline cleanup also removes “um” and “uh”. All languages support
 Dictionary replacements without uploading text.
 
@@ -161,7 +167,7 @@ Models offers Auto, GPU and CPU execution and an idle unload
 period (five minutes by default; Never keeps the model resident). The base install
 includes CPU inference. For Parakeet and other sherpa models, see
 [optional NVIDIA setup and platform verification](nvidia.md). GPU mode uses
-Vulkan for Cohere Transcribe 2 and Nano and requires CUDA for the other backends.
+Vulkan for Cohere Transcribe 2 and Nano and CUDA for Whisper and sherpa models.
 Transcribe 2 Auto can use CPU without any GPU setup. Models reports the
 loaded device. x86-64 processors without AVX2 are directed to Online before native
 runtimes are imported.

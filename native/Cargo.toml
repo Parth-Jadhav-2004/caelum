@@ -19,7 +19,7 @@ required-features = ["package"]
 package = ["dep:zip", "dep:flate2"]
 default = ["desktop", "local", "portable-whisper"]
 desktop = ["dep:image", "dep:gpui", "dep:gpui_platform", "dep:gpui-component", "dep:gpui-base", "dep:gpui-kit-assets", "dep:raw-window-handle", "dep:ksni", "dep:ashpd", "dep:zbus", "dep:x11rb", "dep:xkeysym"]
-local = ["dep:sherpa-onnx", "dep:transcribe-cpp", "dep:zip", "dep:libloading", "dep:ort-sys"]
+local = ["dep:lct-engine", "dep:sherpa-onnx", "dep:transcribe-cpp", "dep:zip", "dep:libloading", "dep:ort-sys"]
 vulkan = ["local", "transcribe-cpp/vulkan"]
 whisper = ["local", "dep:ct2rs-sys", "dep:rustfft", "dep:tokenizers", "dep:flate2"]
 portable-whisper = ["whisper", "ct2rs-sys/ruy"]
@@ -29,6 +29,7 @@ packaged-speech = ["system-whisper"]
 cuda = ["whisper", "ct2rs-sys/cuda", "ct2rs-sys/cudnn", "ct2rs-sys/cuda-dynamic-loading"]
 
 [dependencies]
+lct-engine = { git = "https://github.com/erayyap/balbal.git", rev = "aad67b72a8c7f1fb7d78c4fb5b1e713cc9007fe1", optional = true }
 anyhow = "1"
 async-channel = "2"
 base64 = "0.23"
@@ -108,3 +109,6 @@ debug = 0
 strip = true
 lto = "thin"
 codegen-units = 8
+
+[profile.dev.package.lct-engine]
+opt-level = 3
