@@ -12,7 +12,7 @@ Practice shows the shortcut as editable keycaps. Resume verified steps when poss
 
 The [sidebar](native/src/ui/shell.rs) lists Home, History, Vocabulary, Insights and Models. Settings sits at the bottom and opens over the current page. Keep the full version on one line beside the update control.
 
-- Use a 184 px sidebar or a 48 px icon rail. Below 768 px, use a drawer. Ctrl+B toggles navigation and Ctrl+K opens the command palette.
+- At window widths of 768 px and above, the 184 px sidebar stays visible. In narrower windows, Ctrl+B opens the navigation drawer. Ctrl+K opens the command palette.
 - Limit the content column to 1,024 px, or 1,440 px for Models. Use 32 px horizontal padding, reduced to 16 px in compact layouts.
 - Keep the page and its scroll position intact behind Settings. Dim the background and use a subtle blur where supported. Give the dialog equal margins on all sides. When the available pane is narrower than 640 px, let the tab controls wrap.
 
