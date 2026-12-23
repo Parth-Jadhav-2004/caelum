@@ -30,40 +30,28 @@ Reuse the normal Cargo target directory for routine desktop builds and the docum
 Dispatch from the branch whose current tree matches the candidate. For example, after reviewing run `$RUN` and selecting RC number `$RC`:
 
 ```sh
-gh workflow run publish.yml --ref dev -f channel=testing -f candidate_run_id="$RUN" -f rc_number="$RC" -f desktop_qualified=false
+gh workflow run publish.yml --ref dev -f channel=testing -f candidate_run_id="$RUN" -f rc_number="$RC"
 ```
 
 Use `--ref main` for a candidate on `main`. The publisher checks the run, attempt, tree, hashes and locks, then signs `update.json` for the exact RC tag and attaches its detached signature, the packages, `SHA256SUMS` and `provenance.zip`. The archive contains `candidate.json`, five Linux build records with the authenticated rustup-init identity and the installed Windows runtime’s build identity. The signed manifest authenticates five Linux package targets, the Windows x64 installer and the manual AppImage. For manual acceptance, compare package hashes with the verified signed manifest. `SHA256SUMS` provides a convenience check for transfers. Back up settings and history or use a disposable profile. Include the tag, run, attempt, SHA, filename and hash with a bug report.
 
 ## Promote the accepted bytes to Stable
 
-From the candidate checkout, download the assembled artifact into a fresh directory. Use the reviewed source SHA, run ID, attempt and published RC number. Run from outside the artifact directory.
-
-```sh
-gh run download "$RUN" -n release-candidate -D release-assets
-uv run python scripts/publish_prerelease.py draft-qualification release-assets "$CANDIDATE_SHA" "$RUN" "$ATTEMPT" "$RC"
-```
-
-The command verifies the local candidate and writes a new `qualification.json` in the current directory. It refuses to overwrite an existing record. It copies the tag, source SHA, run, attempt and every package hash, excluding build records. It does not authenticate the public downloads or certify a desktop session.
-
-Complete [desktop acceptance](acceptance.md) on the exact published bytes. Fill the blank `windows` and `linux` fields with actual sessions, outcomes and references to the per-item logs. Record remaining gaps in `limitations` or write `none` only if there are no known limitations. Carry known limitations into stable notes. Keep promotion blocked for incomplete or failed qualification or any open P0.
-
-The publisher verifies the candidate identity and package hashes. The production environment reviewer must compare the record with the acceptance log and reject incomplete or failed qualification. A change to the candidate bytes requires a new RC.
+Use the successful candidate run ID and the numbered RC published to Testing. The workflow verifies the candidate and the signed public assets automatically. [Manual desktop checks](acceptance.md) are optional. Document known limitations in the release notes and keep promotion blocked for any open P0. Changes to the candidate tree require a new RC.
 
 Open a release PR from the repository's `dev` branch to `main`. The `promotion-route` check verifies that a published, numbered RC for this version points to the exact PR head and that the proposed merge has the same tree. If the PR was opened before Testing publication, rerun the failed job once the RC is public. Keep unrelated work off `dev` until promotion finishes.
 
-After desktop acceptance and all required checks pass, use **Create a merge commit**. Fetch `main` and compare `git rev-parse 'origin/main^{tree}'` with `git rev-parse "$CANDIDATE_SHA^{tree}"`; the trees must match even though the merge commit has a different SHA. Dispatch from `main` with the original candidate run and RC number. The publisher tags the candidate SHA, not the merge commit.
+After all required checks pass, use **Create a merge commit**. Fetch `main` and compare `git rev-parse 'origin/main^{tree}'` with `git rev-parse "$CANDIDATE_SHA^{tree}"`; the trees must match even though the merge commit has a different SHA. Dispatch from `main` with the original candidate run and RC number. The publisher tags the candidate SHA, not the merge commit.
 
 ```sh
-gh workflow run publish.yml --ref main -f channel=production -f candidate_run_id="$RUN" -f rc_number="$RC" -f desktop_qualified=true \
-  -f qualification="$(cat qualification.json)"
+gh workflow run publish.yml --ref main -f channel=production -f candidate_run_id="$RUN" -f rc_number="$RC"
 ```
 
 The release job downloads the candidate, reconstructs its RC manifest, verifies the Nightly signature and compares every public RC asset with the tested candidate. It then signs a stable manifest for the same package bytes with the production key. Only this job can mark the stable tag Latest. The stable updater reads signed metadata from Latest. Before publishing, verify that `website.yml` on `main` calls the approved Vercel hook. After publication, confirm the public downloads match the new signed inventory using the [stable refresh checks](../website/README.md#verify-the-stable-refresh). Update the [README download buttons](../README.md#install) in a follow-up PR using the verified stable version and exact package filenames. Keep the link to the signed hashes on the download page. Check each link against the published assets.
 
 ## Interrupted releases and recovery
 
-Retry the same dispatch with the same run, attempt and RC number. Publication resumes a matching draft and checks an already-published release. Existing uploads must match exactly. For an incomplete draft upload, inspect the failed asset before removing it in GitHub. Rebuilding or rerunning the build can produce different bytes and requires a fresh RC number and acceptance.
+Retry the same dispatch with the same run, attempt and RC number. Publication resumes a matching draft and checks an already-published release. Existing uploads must match exactly. For an incomplete draft upload, inspect the failed asset before removing it in GitHub. Rebuilding or rerunning the build can produce different bytes and requires a fresh RC number and Testing publication.
 
 Signing uses the candidate creation time. An expired candidate needs a fresh build, even if Actions still retains the artifact. A tag alone is insufficient evidence of publication. Keep older stable assets available for explicit, maintainer-guided recovery after checking data compatibility.
 

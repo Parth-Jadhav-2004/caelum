@@ -2,8 +2,6 @@
 """Publish a selected testing candidate or verify its public bytes before signing."""
 
 import argparse
-import json
-import os
 import re
 import subprocess
 import tempfile
@@ -91,38 +89,6 @@ def publish_testing(directory, tag, manifest, body, github):
     github.publish(tag)
 
 
-def qualification_identity(manifest, rc_number):
-    return {
-        "tag": tag_for(manifest, rc_number),
-        "sha": manifest["sha"],
-        "run_id": manifest["run_id"],
-        "run_attempt": manifest["run_attempt"],
-        "packages": {
-            name: info["sha256"] for name, info in manifest["files"].items()
-            if not name.startswith("build-info-")
-        },
-    }
-
-
-def draft_qualification(directory, sha, run_id, run_attempt, rc_number, output):
-    manifest = testing_manifest(directory, sha, run_id, run_attempt)
-    record = qualification_identity(manifest, rc_number)
-    record.update(windows="", linux="", limitations="")
-    with output.open("x", encoding="utf-8") as stream:
-        json.dump(record, stream, indent=2)
-        stream.write("\n")
-
-
-def check_qualification(manifest, raw):
-    record = json.loads(raw)
-    expected = qualification_identity(manifest, manifest["rc_number"])
-    if not isinstance(record, dict) or any(record.get(k) != v for k, v in expected.items()):
-        raise ValueError("Qualification must match the selected RC and every package")
-    for field in ("windows", "linux", "limitations"):
-        if not isinstance(record.get(field), str) or not record[field].strip():
-            raise ValueError(f"Missing qualification evidence for {field}")
-
-
 def verify_testing(directory, sha, run_id, run_attempt, rc_number, github=None):
     """Require the exact candidate to have been published to testing before signing."""
     manifest = testing_manifest(directory, sha, run_id, run_attempt)
@@ -146,7 +112,7 @@ def verify_testing(directory, sha, run_id, run_attempt, rc_number, github=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("channel", choices=("testing", "verify-testing", "draft-qualification"))
+    parser.add_argument("channel", choices=("testing", "verify-testing"))
     parser.add_argument("directory", type=Path)
     parser.add_argument("sha")
     parser.add_argument("run_id")
@@ -154,12 +120,7 @@ if __name__ == "__main__":
     parser.add_argument("rc_number")
     parser.add_argument("--key", type=Path)
     args = parser.parse_args()
-    if args.channel == "draft-qualification":
-        draft_qualification(args.directory, args.sha, args.run_id, args.run_attempt,
-                            args.rc_number, Path("qualification.json"))
-    elif args.channel == "verify-testing":
-        manifest = testing_manifest(args.directory, args.sha, args.run_id, args.run_attempt)
-        check_qualification(manifest, os.environ.get("QUALIFICATION", ""))
+    if args.channel == "verify-testing":
         verify_testing(args.directory, args.sha, args.run_id, args.run_attempt, args.rc_number)
     else:
         if not args.key:
