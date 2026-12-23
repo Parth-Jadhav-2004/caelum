@@ -85,6 +85,13 @@ CC BY 4.0. Recordings are downloaded only by an explicit developer command,
 outside the source tree, and are not included in packages.
 
 
+## Miskal ? Apache 2.0
+
+The native app links the [Miskal inference engine](https://github.com/erayyap/balbal/tree/aad67b72a8c7f1fb7d78c4fb5b1e713cc9007fe1/miskal).
+Its [license and notice](native/packaging/cargo/lct-engine.txt) are included in the packaged notices.
+The [English model, tokenizer and optional language model](https://huggingface.co/freyavoice/miskal-en)
+are downloaded on request under Apache 2.0.
+
 ## Silero voice activity detector — MIT
 
 `native/assets/data/silero_vad.onnx` is the Silero detector distributed by

@@ -2,6 +2,13 @@
 
 Release notes, newest first.
 
+## 0.1.0
+
+- Miskal EN and Miskal EN LM now offer compact offline English dictation on CPU. The LM variant uses an extra language model for word selection.
+- The Models screen recommends Cohere Transcribe 2 Nano and shows relative CPU speed and English accuracy in the info panel for measured offline models.
+- Caelum starts a new release series at 0.1.0. Install it manually when moving from 0.5.9.
+- The sidebar and Settings show the Stable version after Caelum verifies that the running release candidate was promoted.
+
 ## 0.5.9
 
 Back up your settings and history before upgrading.

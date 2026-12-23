@@ -81,7 +81,7 @@ The base download excludes speech weights and the optional NVIDIA runtime. To tr
 
 ### Desktop and automation commands
 
-The [native command handler](../native/src/cli.rs) accepts `app`, `--background` and `serve`. Use `--profile` for the launch and every command that acts on that instance. A `--config` path by itself only selects a settings file. It leaves history and model storage in the chosen profile.
+The [native command handler](../native/src/cli.rs) accepts `app`, `--background` and `serve`. Use `--profile` for the launch and every command that acts on that instance. A `--config` path selects a settings file and leaves history and model storage in the chosen profile. Each custom settings path gets a private credential and onboarding namespace under the profile configuration directory. It cannot read the profile keyring, environment credentials or completed setup, and credentials saved through it are accepted only for the normalized provider origins that were validated.
 
 | Task | Commands after `caelum --profile DIR` |
 | --- | --- |

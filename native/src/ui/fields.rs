@@ -374,9 +374,12 @@ impl Workspace {
         Ok(next)
     }
     pub(super) fn key_info(&mut self) {
-        self.key_status = credentials::storage(
+        self.key_status = credentials::storage_for(
             &self.profile,
-            [&self.cfg.stt.key_env, &self.cfg.cleanup.key_env],
+            [
+                (&self.cfg.stt.key_env, &self.cfg.stt.base_url),
+                (&self.cfg.cleanup.key_env, &self.cfg.cleanup.base_url),
+            ],
         );
     }
     pub(super) fn remove_key(

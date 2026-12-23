@@ -502,7 +502,7 @@ impl Workspace {
                         }),
                     )
                     .child(
-                        text(crate::updates::embedded_version(), 12., p.quiet)
+                        text(self.display_version.clone(), 12., p.quiet)
                             .whitespace_nowrap()
                             .flex_shrink_0(),
                     ),

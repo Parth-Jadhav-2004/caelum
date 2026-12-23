@@ -373,6 +373,8 @@ impl Decoder {
 #[cfg(feature = "local")]
 mod cuda;
 #[cfg(feature = "local")]
+mod miskal;
+#[cfg(feature = "local")]
 use cuda::Decoder;
 #[cfg(feature = "local")]
 pub use cuda::run_worker;
@@ -416,6 +418,7 @@ mod native {
             transducer: bool,
         },
         Cohere(transcribe_cpp::Session),
+        Miskal(Box<super::miskal::Miskal>),
         #[cfg(feature = "whisper")]
         Whisper(Box<crate::whisper::Whisper>),
     }
@@ -469,6 +472,14 @@ mod native {
                 .map_err(|_| Failure::LocalSetup)?;
             let vad = detector_with("cpu").map_err(|_| Failure::LocalSetup)?;
             let (recognizer, device, limit) = match model.runtime.as_str() {
+                "miskal" => {
+                    if cfg.local_device == "gpu" {
+                        return Err(Failure::LocalSetup);
+                    }
+                    let engine = super::miskal::Miskal::load(model, &dir, threads as usize)
+                        .map_err(|_| Failure::LocalSetup)?;
+                    (Recognizer::Miskal(Box::new(engine)), "cpu".into(), 30)
+                }
                 "transcribe-cpp-cohere" => {
                     #[cfg(all(windows, feature = "packaged-speech"))]
                     {
@@ -639,6 +650,10 @@ mod native {
                             ..Default::default()
                         }
                     }
+                    Recognizer::Miskal(engine) => Transcript {
+                        text: engine.decode(chunk),
+                        ..Default::default()
+                    },
                     Recognizer::Cohere(session) => {
                         if chunk.len() < RATE / 50 {
                             continue;
