@@ -36,7 +36,7 @@ base64 = "0.23"
 bzip2 = "0.6"
 chrono = { version = "0.4", features = ["serde"] }
 cpal = "0.16"
-ed25519-dalek = { version = "2", features = ["pem"] }
+ed25519-dalek = { version = "3", features = ["pem"] }
 fs2 = "0.4"
 fancy-regex = "0.21"
 image = { version = "0.25", default-features = false, optional = true }
