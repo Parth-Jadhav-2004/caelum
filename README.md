@@ -22,8 +22,6 @@ Offline and online speech recognition for **Linux x86-64** and **Windows x64**.
 
 </div>
 
-If you use 0.5.x, install 0.1.0 manually. The updater treats the reset version number as older.
-
 Choose one package for your system. Before running it, compare its SHA-256 with the [verified 0.1.0 hashes](docs/install.md#verified-hashes-for-010). Stop if the filename is missing or the hashes differ. The Windows installer is unsigned and may trigger SmartScreen. [Verify and install your package](docs/install.md)
 
 Check for updates in **Settings → System**. See how dictation works in the [interactive demo](https://caelum.parthjadhav.dev/#demo).
