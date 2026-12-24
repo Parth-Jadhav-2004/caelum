@@ -1,6 +1,6 @@
 # Install Caelum
 
-Download one package into an empty folder using the [direct download buttons](../README.md#install). Before running it, compare its SHA-256 with the [verified value for the exact filename and version](#verified-hashes-for-059). Stop if the package is missing or the hashes differ.
+Download one package into an empty folder using the [direct download buttons](../README.md#install). Before running it, compare its SHA-256 with the [verified value for the exact filename and version](#verified-hashes-for-010). Stop if the package is missing or the hashes differ.
 
 **Windows x64:** In PowerShell, run the command below. If the hash matches, open the installer. Windows SmartScreen may warn that the installer is unsigned. See [Windows setup](windows.md) for details.
 
@@ -26,16 +26,16 @@ Run only the command for your download after its hash matches exactly:
 
 Open Caelum from the app launcher and follow the [first dictation guide](user-guide.md). For updates, use **Settings → System**. See [update channels](updates.md) for package support and verification.
 
-## Verified hashes for 0.5.9
+## Verified hashes for 0.1.0
 
-These hashes come from the [Stable 0.5.9 release](https://github.com/Parth-Jadhav-2004/caelum/releases/tag/v0.5.9). We verified the Ed25519 signature on the update manifest using trusted keys from the repository before copying the hashes here.
+These hashes come from the [Stable 0.1.0 release](https://github.com/Parth-Jadhav-2004/caelum/releases/tag/v0.1.0). We verified the Ed25519 signature on the update manifest using trusted keys from the repository before copying the hashes here.
 
 | Package | SHA-256 |
 | --- | --- |
-| `caelum-0.5.9-x86_64.AppImage` | `5bbff432f5f85056f939db030a334a3a1239307b567b3b4a2dba764bfb6f07d3` |
-| `caelum-0.5.9-x64-setup.exe` | `8f2253fd18fed587245392d1999e1a250bdb15698f32b4bad7f47a51c1c529c9` |
-| `caelum_0.5.9-1_ubuntu-24.04_amd64.deb` | `60f153304492e3c9fb427bdb6c65049a8e98d00ef0973bb1c91a9cccf2dce740` |
-| `caelum_0.5.9-1_ubuntu-26.04_amd64.deb` | `4258267bef0a358ef258c9519f301cabaa77cc504f9579ef039f9b5f510fa50a` |
-| `caelum_0.5.9-1_debian-12_amd64.deb` | `e7af198fc6f4cd5eaa04b23e995714d9d25cce5cb86afd367457058d3e966505` |
-| `caelum-0.5.9-1-x86_64.pkg.tar.zst` | `5a6e3493d8832d6a25898242d489b4775ad2c140290dade2fbccb3e20a10cd0b` |
-| `caelum-0.5.9-1.fedora43.x86_64.rpm` | `fe4e3cd943017885a7c9a4fa56b1ea53abf725d2cdd56f140b1c9aa504f4111d` |
+| `caelum-0.1.0-x86_64.AppImage` | `8d41aea8ceed99c3645cfa40faeaa24338041f1f2f3089fd57e66b009d512ccd` |
+| `caelum-0.1.0-x64-setup.exe` | `f7cea2ff237b0d1c941163a1ea3707fa614c6a1649545e60e32b620f800d9582` |
+| `caelum_0.1.0-1_ubuntu-24.04_amd64.deb` | `9aa1ed67458f913fa90bb8b0e97a8a154fe8f2b77c34e5ae010ec3460d9dccd0` |
+| `caelum_0.1.0-1_ubuntu-26.04_amd64.deb` | `01cd654d1b4536db9b8c915749f4fe65f5e5c6a6c0aad138a96e5b57b6a86eee` |
+| `caelum_0.1.0-1_debian-12_amd64.deb` | `5778badc67dfd8606de8cb2299119bdc358aceec6ad91a1600bf1f783b4c99ae` |
+| `caelum-0.1.0-1-x86_64.pkg.tar.zst` | `ae46309fa56025b15bda6a1e019540021d01d2d58f49752f212b84c7a97033b8` |
+| `caelum-0.1.0-1.fedora43.x86_64.rpm` | `462f36ab3652f2756a14702cc26659681396d0cd99303af442070424a4713a1f` |
