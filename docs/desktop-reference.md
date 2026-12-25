@@ -20,6 +20,8 @@ The [GPUI desktop](architecture.md) owns the window, tray and speech session. Ke
 
 The packager writes to `dist/native/`. On Linux append `--distribution=TARGET` after `--test` on the [matching distribution](gpui-port.md). On Windows install NSIS and run from an x64 MSVC developer shell.
 
+Add `--no-portable` to build just the Windows installer or the selected Linux package and skip the extra ZIP or tar.gz and its checksum. CI uses this option. Local builds still produce the portable archive by default.
+
 ## Platform limits and acceptance
 
 The recording pill uses layer shell on Hyprland and an overlay on X11 and Windows. Other Wayland sessions use notifications. Undelivered text stays available on Home.
