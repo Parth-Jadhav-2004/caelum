@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -166,6 +167,9 @@ class GitHub:
     def download(self, tag, name, directory):
         (directory / name).write_bytes(self.assets[name])
 
+    def asset_stream(self, tag, name):
+        return io.BytesIO(self.assets[name])
+
     def publish(self, tag):
         self.info["draft"] = False
         self.publish_count += 1
@@ -180,6 +184,44 @@ class PrereleaseGitHub(GitHub):
 
     def release(self, tag):
         return self.info if getattr(self, "tag", None) == tag else None
+
+
+@pytest.mark.parametrize("change", ["exact", "short", "long", "same-size"])
+def test_reconcile_checks_stream_even_when_api_size_matches(monkeypatch, change):
+    github = GitHub()
+    data = b"x" * (1024 * 1024 + 1)
+    github.assets["package"] = data
+    expected = {"package": {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}}
+    payload = {
+        "exact": data, "short": data[:-1], "long": data + b"extra", "same-size": data[:-1] + b"y",
+    }[change]
+
+    class Download(io.BytesIO):
+        def read(self, size=-1):
+            assert 0 < size <= 1024 * 1024
+            assert self.tell() + size <= len(data) + 1
+            return super().read(size)
+
+    monkeypatch.setattr(github, "asset_stream", lambda tag, name: Download(payload))
+    error = pytest.raises(ValueError, match="differs|exceeds")
+    with nullcontext() if change == "exact" else error:
+        assert publisher.reconcile(github, "tag", expected, {"id": 1, "draft": True}) == {"package"}
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_asset_stream_preserves_binary_and_requires_success(monkeypatch, status):
+    popen = subprocess.Popen
+
+    def download(command, **kwargs):
+        assert command == ["gh", "release", "download", "tag", "--pattern", "pkg", "--output", "-"]
+        script = f"import sys; sys.stdout.buffer.write(bytes(range(256))); sys.exit({status})"
+        return popen([sys.executable, "-c", script], **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", download)
+    github = publisher.GitHub()
+    with pytest.raises(subprocess.CalledProcessError) if status else nullcontext():
+        with github.asset_stream("tag", "pkg") as stream:
+            assert stream.read() == bytes(range(256))
 
 
 def publish_preview(data, github, rc_number="1"):

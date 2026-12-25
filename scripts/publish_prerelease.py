@@ -78,13 +78,13 @@ def publish_testing(directory, tag, manifest, body, github):
         raise ValueError("Expected a verified GitHub prerelease")
     if release["draft"] and (release.get("body") or "").rstrip() != body.rstrip():
         raise ValueError("Draft belongs to another candidate or its release notes changed")
-    present = reconcile(github, tag, directory, expected, release)
+    present = reconcile(github, tag, expected, release)
     if not release["draft"]:
         print(f"{tag} already published with identical verified assets")
         return
     for name in sorted(set(expected) - present):
         github.upload(tag, directory / name)
-    if reconcile(github, tag, directory, expected, release) != set(expected):
+    if reconcile(github, tag, expected, release) != set(expected):
         raise ValueError("Prerelease is incomplete; keeping draft")
     github.publish(tag)
 
@@ -105,7 +105,7 @@ def verify_testing(directory, sha, run_id, run_attempt, rc_number, github=None):
             "target": "windows-x64", "nightly_public_key": manifest["nightly_public_key"],
         }, channel="nightly")
         expected = checksummed_files(stage)
-        if reconcile(github, tag, stage, expected, release) != set(expected):
+        if reconcile(github, tag, expected, release) != set(expected):
             raise ValueError("Testing release does not match the production candidate")
     print(f"Verified testing release {tag}; production will use the same package bytes")
 
