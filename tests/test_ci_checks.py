@@ -15,6 +15,13 @@ FULL = PACKAGE | {"python", "website"}
     [
         (["README.md"], set()),
         (["docs/install.md", "docs/media/dictation.gif"], set()),
+        (["README.md", "docs/media/downloads/windows-x64.svg", "docs/releasing.md"], set()),
+        ([".github/ISSUE_TEMPLATE/bug.yml"], set()),
+        ([".github/pull_request_template.md"], set()),
+        ([".github/pull_request_template.md", ".github/workflows/publish.yml"], {"python"}),
+        (["docs/media/downloads/debian-12.svg", "website/mark.svg"], DESKTOP | {"website"}),
+        (["docs/media/downloads/unknown.bin"], FULL),
+        ([".github/workflows/unknown.yml"], FULL),
         (["docs/privacy.md", "CHANGELOG.md"], {"website"}),
         (["website/app.jsx", "website/package-lock.json"], {"website"}),
         (["scripts/update-website-release.py"], {"website", "python"}),
