@@ -76,12 +76,13 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             native/target/packaging/cache
-          key: gpui-package-v2-${{ matrix.target }}-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/assets/runtimes.json') }}
+          key: gpui-package-v3-${{ matrix.target }}-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/assets/runtimes.json') }}
       - name: Build and exercise installed GPUI package
         shell: bash
         env:
           CAELUM_RELEASE_TARGET: ${{ matrix.target }}
           CAELUM_BUILD_ID: ${{ github.run_id }}.${{ github.run_attempt }}
+          CARGO_BUILD_BUILD_DIR: target
           CARGO_BUILD_JOBS: "3"
           CMAKE_BUILD_PARALLEL_LEVEL: "3"
         run: |

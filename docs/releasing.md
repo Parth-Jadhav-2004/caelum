@@ -27,6 +27,8 @@ Before publishing each RC, complete this checklist on the development machine.
 
 Reuse the normal Cargo target directory for routine desktop builds and the documented `target/engine` directory for the packager. Delete one-off target directories after their tests are complete.
 
+For a clean build from `native/`, set `CARGO_BUILD_BUILD_DIR=target` for the packager command to match CI. Keep `--target-dir target/engine` so the running packager has its own executable while Cargo shares compatible intermediate files with Clippy and the tests. Run one packager at a time per checkout.
+
 Dispatch from the branch whose current tree matches the candidate. For example, after reviewing run `$RUN` and selecting RC number `$RC`:
 
 ```sh

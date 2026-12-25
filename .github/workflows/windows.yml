@@ -29,6 +29,7 @@ jobs:
           TESTED_BY_GPUI: ${{ inputs.tested_by_gpui }}
           CAELUM_RC_NUMBER: ${{ inputs.rc_number }}
           CAELUM_NIGHTLY_PUBLIC_KEY: ${{ vars.CAELUM_NIGHTLY_PUBLIC_KEY }}
+          CARGO_BUILD_BUILD_DIR: target
           CARGO_BUILD_JOBS: "3"
           CMAKE_BUILD_PARALLEL_LEVEL: "3"
         run: |
