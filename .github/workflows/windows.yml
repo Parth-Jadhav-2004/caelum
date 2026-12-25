@@ -56,12 +56,13 @@ jobs:
             $env:CAELUM_RELEASE_TARGET = 'windows-x64'
           }
           Push-Location native
-          $options = @()
+          $options = @('--no-portable')
           if ($env:TESTED_BY_GPUI -ne 'true' -or $env:CAELUM_RC_NUMBER) {
             $options += '--test'
           }
           cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- @options
           Pop-Location
+          if (Test-Path 'dist/native/*.zip') { throw 'Unexpected portable ZIP in installer build' }
           $installer = Get-Item dist/native/*-setup.exe
           $dest = "$env:RUNNER_TEMP\Caelum Install"
           $install = Start-Process $installer.FullName -WindowStyle Hidden -ArgumentList "/S /PORTABLE /D=$dest" -Wait -PassThru
@@ -76,6 +77,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: Caelum-Windows-x64
+          compression-level: 0
           path: |
             dist/candidate/*.exe
             dist/candidate/build-info-windows-x64.json

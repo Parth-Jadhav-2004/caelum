@@ -22,7 +22,7 @@ fn main() -> Result<()> {
     let flag = |name| args.iter().any(|a| a == name);
     if flag("--help") {
         println!(
-            "caelum-package [--test | --check | --prepare-only] [--no-installer] [--distribution=TARGET]\nLinux targets: debian-12, ubuntu-24.04, ubuntu-26.04, arch, fedora-43, appimage.\nRun from the native crate. CAELUM_PACKAGE_CACHE can point to a populated archive directory."
+            "caelum-package [--test | --check | --prepare-only] [--no-installer] [--distribution=TARGET] [--no-portable]\nLinux targets: debian-12, ubuntu-24.04, ubuntu-26.04, arch, fedora-43, appimage.\nUse --no-portable with an installer or distribution to omit the extra ZIP or tar.gz.\nRun from the native crate. CAELUM_PACKAGE_CACHE can point to a populated archive directory."
         );
         return Ok(());
     }
@@ -30,7 +30,7 @@ fn main() -> Result<()> {
     ensure!(
         args.iter().all(|a| matches!(
             a.as_str(),
-            "--test" | "--check" | "--prepare-only" | "--no-installer"
+            "--test" | "--check" | "--prepare-only" | "--no-installer" | "--no-portable"
         ) || a.starts_with("--distribution=")),
         "Unknown packaging option."
     );
@@ -41,6 +41,11 @@ fn main() -> Result<()> {
     ensure!(
         !(flag("--check") || flag("--prepare-only")) || args.len() == 1,
         "Run --check or --prepare-only on its own."
+    );
+    let portable = !flag("--no-portable");
+    ensure!(
+        portable || distro.is_some() || (cfg!(windows) && !flag("--no-installer")),
+        "Use --no-portable with a Windows installer or a Linux distribution."
     );
     let native = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     env::set_current_dir(&native)?;
@@ -167,7 +172,9 @@ fn main() -> Result<()> {
     println!("Verified {size} installed bytes before installer bookkeeping.");
     if cfg!(windows) {
         let zip = format!("{label}.zip");
-        write_zip(&stage, &tmp.path().join(&zip))?;
+        if portable {
+            write_zip(&stage, &tmp.path().join(&zip))?;
+        }
         if !flag("--no-installer") {
             let installer = format!("{label}-setup.exe");
             let removal = tmp.path().join("uninstall-files.nsh");
@@ -196,14 +203,19 @@ fn main() -> Result<()> {
             run(&mut nsis)?;
             publish(tmp.path(), &output, &installer)?;
         }
-        publish(tmp.path(), &output, &zip)?;
+        if portable {
+            publish(tmp.path(), &output, &zip)?;
+        }
     } else {
         let epoch = env::var("SOURCE_DATE_EPOCH")
             .ok()
             .map(|s| s.parse::<u64>())
             .transpose()?
             .unwrap_or_else(|| chrono::Utc::now().timestamp().max(0) as u64);
-        let name = linux::portable(tmp.path(), &label, epoch)?;
+        // Build the optional archive before adding target-specific update metadata.
+        let archive = portable
+            .then(|| linux::portable(tmp.path(), &label, epoch))
+            .transpose()?;
         if let Some(target) = distro {
             if target == "appimage" {
                 runtime::appimage_tools(&work, tmp.path())?;
@@ -211,7 +223,9 @@ fn main() -> Result<()> {
             let package = linux::build(target, &stage, tmp.path(), size, epoch)?;
             publish(tmp.path(), &output, &package)?;
         }
-        publish(tmp.path(), &output, &name)?;
+        if let Some(name) = archive {
+            publish(tmp.path(), &output, &name)?;
+        }
     }
     // Replace only directories this tool previously staged.
     let dest = output.join(&label);
