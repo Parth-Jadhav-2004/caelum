@@ -71,6 +71,10 @@ def desktop_assets(value):
     return {f"caelum-{value}-x86_64.AppImage", f"caelum-{value}-x64-setup.exe"}
 
 
+def lock_hashes():
+    return {name: digest(ROOT / name)["sha256"] for name in LOCKS}
+
+
 def record(directory, target):
     metadata = {
         **source_identity(),
@@ -78,10 +82,7 @@ def record(directory, target):
         "package": package_names(version())[target],
         "python": subprocess.check_output(["python3", "--version"], text=True).strip(),
         "rust": subprocess.check_output(["rustc", "--version"], cwd=ROOT / "native", text=True).strip(),
-        "locks": {
-            name: digest(ROOT / name)["sha256"]
-            for name in LOCKS
-        },
+        "locks": lock_hashes(),
         "checks": CHECKS,
     }
     metadata["asset"] = digest(directory / metadata["package"])
@@ -158,6 +159,7 @@ def verify(directory, sha, run_id=None, run_attempt=None, now=None):
         raise ValueError("Mixed Windows candidate provenance")
     if manifest.get("rc_number") and manifest.get("build") != f"{manifest['run_id']}.{manifest['run_attempt']}":
         raise ValueError("Candidate build differs from workflow run and attempt")
+    locks = lock_hashes()
     for target, name in names.items():
         info = json.loads((directory / f"build-info-{target}.json").read_text())
         for key in (
@@ -178,9 +180,8 @@ def verify(directory, sha, run_id=None, run_attempt=None, now=None):
             or info["asset"] != manifest["files"][name]
         ):
             raise ValueError("Package provenance mismatch")
-        for lock in LOCKS:
-            if info["locks"][lock] != digest(ROOT / lock)["sha256"]:
-                raise ValueError("Candidate lockfile mismatch")
+        if any(info["locks"][lock] != value for lock, value in locks.items()):
+            raise ValueError("Candidate lockfile mismatch")
         if set(info["checks"]) != set(CHECKS):
             raise ValueError("Candidate checks are incomplete")
     return manifest

@@ -22,7 +22,7 @@ class GitHub:
         args = ["gh", "api", path]
         if data is not None:
             args += ["--method", "POST", "--input", "-"]
-        paged = data is None and ("/assets?" in path or "/matching-refs/" in path)
+        paged = data is None and any(key in path for key in ("/assets?", "/matching-refs/", "/releases?"))
         if paged:
             args += ["--paginate", "--slurp"]
         value = subprocess.check_output(args, input=json.dumps(data).encode() if data else None)
@@ -30,43 +30,34 @@ class GitHub:
         return [item for page in parsed for item in page] if paged else parsed
 
     def release(self, tag):
-        # Listing avoids treating authentication/network failures as "not found".
-        releases = json.loads(
-            subprocess.check_output(
-                ["gh", "api", "--paginate", "--slurp", "repos/{owner}/{repo}/releases?per_page=100"]
-            )
-        )
-        return next(
-            (release for page in releases for release in page if release["tag_name"] == tag), None
-        )
+        return self.release_state(tag)[0]
 
-    def latest_version(self):
-        releases = json.loads(
-            subprocess.check_output(
-                ["gh", "api", "--paginate", "--slurp", "repos/{owner}/{repo}/releases?per_page=100"]
-            )
-        )
+    def release_state(self, tag):
+        # Listing avoids treating authentication/network failures as "not found".
+        releases = self.api("repos/{owner}/{repo}/releases?per_page=100")
+        current = next((r for r in releases if r["tag_name"] == tag), None)
         versions = []
-        for page in releases:
-            for release in page:
-                if release["draft"] or release["prerelease"]:
-                    continue
-                tag = release["tag_name"]
-                if re.fullmatch(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", tag):
-                    versions.append(tuple(map(int, tag[1:].split("."))))
-        return max(versions, default=None)
+        for release in releases:
+            if release["draft"] or release["prerelease"]:
+                continue
+            name = release["tag_name"]
+            if re.fullmatch(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", name):
+                versions.append(tuple(map(int, name[1:].split("."))))
+        return current, max(versions, default=None)
 
     def ensure_tag(self, tag, sha):
+        """Return whether the tag was created and the release list needs refreshing."""
         refs = self.api(f"repos/{{owner}}/{{repo}}/git/matching-refs/tags/{tag}")
         ref = next((item for item in refs if item["ref"] == f"refs/tags/{tag}"), None)
         if ref is None:
             self.api("repos/{owner}/{repo}/git/refs", {"ref": f"refs/tags/{tag}", "sha": sha})
-            return
+            return True
         obj = ref["object"]
         while obj["type"] == "tag":
             obj = self.api(f"repos/{{owner}}/{{repo}}/git/tags/{obj['sha']}")["object"]
         if obj["type"] != "commit" or obj["sha"] != sha:
             raise ValueError("Existing version tag points to another commit; publish a new version")
+        return False
 
     def create(self, tag, sha, notes):
         subprocess.run(
@@ -195,12 +186,12 @@ def publish_stable(directory, manifest, notes, github):
     sha = manifest["sha"]
     expected = checksummed_files(directory)
     github = github or GitHub()
-    latest = github.latest_version()
+    release, latest = github.release_state(tag)
     if latest is not None and tuple(map(int, manifest["version"].split("."))) < latest:
         raise ValueError("Cannot publish an older stable version over a newer release")
     # Check tag before creating a draft, and never force-update it.
-    github.ensure_tag(tag, sha)
-    release = github.release(tag)
+    if github.ensure_tag(tag, sha):
+        release = github.release(tag)
     if release is None:
         with tempfile.TemporaryDirectory() as work:
             notes_path = Path(work) / "release-notes.md"
@@ -217,6 +208,10 @@ def publish_stable(directory, manifest, notes, github):
         raise ValueError("Draft creation could not be verified")
     if release.get("prerelease"):
         raise ValueError("Expected a stable release")
+    finalize(github, tag, directory, expected, release, notes)
+
+
+def finalize(github, tag, directory, expected, release, notes):
     if release["draft"] and (release.get("body") or "").rstrip() != notes.rstrip():
         raise ValueError("Draft belongs to another candidate or its release notes changed")
     present = reconcile(github, tag, expected, release)
@@ -225,9 +220,12 @@ def publish_stable(directory, manifest, notes, github):
         return
     for name in sorted(set(expected) - present):
         github.upload(tag, directory / name)
-    complete = reconcile(github, tag, expected, github.release(tag))
-    if complete != set(expected):
-        raise ValueError("Release is incomplete; keeping draft")
+    # A newly created prerelease may only be visible by its returned ID.
+    testing = release.get("prerelease")
+    current = release if testing else github.release(tag)
+    if reconcile(github, tag, expected, current) != set(expected):
+        kind = "Prerelease" if testing else "Release"
+        raise ValueError(f"{kind} is incomplete; keeping draft")
     github.publish(tag)
 
 

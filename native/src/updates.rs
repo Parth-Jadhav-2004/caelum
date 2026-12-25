@@ -392,10 +392,10 @@ struct Published {
     name: String,
 }
 type Candidates = BTreeMap<Version, Option<BTreeSet<String>>>;
-fn nightly(c: &Client) -> Result<Candidates> {
+fn nightly(mut get: impl FnMut(&str, u64, bool) -> Result<Option<Vec<u8>>>) -> Result<Candidates> {
     let mut stable = None;
     let mut versions = BTreeMap::new();
-    if let Some(bytes) = fetch(c, &format!("{API}/latest"), 256 * 1024, true)? {
+    if let Some(bytes) = get(&format!("{API}/latest"), 256 * 1024, true)? {
         let release: Release = serde_json::from_slice(&bytes)?;
         let v = version(
             release
@@ -411,8 +411,7 @@ fn nightly(c: &Client) -> Result<Candidates> {
     }
     for page in 1..=5 {
         let batch: Vec<Release> = serde_json::from_slice(
-            &fetch(
-                c,
+            &get(
                 &format!("{API}?per_page=20&page={page}"),
                 1024 * 1024,
                 false,
@@ -456,7 +455,7 @@ pub fn check(profile: &Profile, channel: &str) -> Result<Option<Update>> {
     let c = client(30)?;
     let releases = if channel == "nightly" {
         let old = current()?;
-        nightly(&c)?
+        nightly(|url, limit, optional| fetch(&c, url, limit, optional))?
             .into_iter()
             .rev()
             .filter(|(v, _)| v > &old)
@@ -888,6 +887,65 @@ mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
     use serde_json::json;
+    fn release(tag: &str, prerelease: bool) -> serde_json::Value {
+        json!({"tag_name":tag,"draft":false,"prerelease":prerelease,
+            "assets":[{"name":"update.json"},{"name":"update.json.sig"}]})
+    }
+
+    #[test]
+    fn nightly_filters_and_orders_candidates_across_pages() -> Result<()> {
+        let mut draft = release("v0.7.0-rc.1", true);
+        draft["draft"] = json!(true);
+        let mut unsigned = release("v0.6.0-rc.3", true);
+        unsigned["assets"] = json!([{"name":"update.json"}]);
+        let mut first = vec![
+            release("v0.6.0-rc.2", true),
+            release("v0.5.0-rc.40", true),
+            release("v0.9.0-rc.1", false),
+            release("v0.7.0-rc.01", true),
+            draft,
+            unsigned,
+        ];
+        first.resize(20, release("v0.6.0-dev.1", true));
+        let found = nightly(|url, limit, optional| {
+            let page = match url.strip_prefix(API).unwrap() {
+                "/latest" => {
+                    assert!(optional);
+                    assert_eq!(limit, 256 * 1024);
+                    release("v0.5.0", false)
+                }
+                "?per_page=20&page=1" => json!(first),
+                "?per_page=20&page=2" => json!([release("v0.6.0-rc.10", true)]),
+                _ => panic!("Unexpected release request {url}"),
+            };
+            Ok(Some(serde_json::to_vec(&page)?))
+        })?;
+        assert_eq!(
+            found
+                .keys()
+                .rev()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
+            ["0.6.0-rc.10", "0.6.0-rc.2", "0.5.0"]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn nightly_discovers_stable_promotion_when_latest_is_missing() -> Result<()> {
+        let found = nightly(|_, _, optional| {
+            if optional {
+                return Ok(None);
+            }
+            Ok(Some(serde_json::to_vec(&[
+                release("v0.5.0-rc.10", true),
+                release("v0.5.0", false),
+            ])?))
+        })?;
+        assert_eq!(found, BTreeMap::from([(version("0.5.0")?, None)]));
+        Ok(())
+    }
+
     fn fixture(ver: &str) -> (String, String, Vec<u8>, Vec<u8>, Vec<u8>) {
         let signing = SigningKey::from_bytes(&[17; 32]);
         let pem = signing
@@ -1139,8 +1197,10 @@ mod tests {
         };
         validate(&a, "windows-x64").unwrap();
         package(&file, &a).unwrap();
-        fs::write(&file, b"124").unwrap();
-        assert!(package(&file, &a).is_err());
+        for bytes in [b"12".as_slice(), b"124", b"1234"] {
+            fs::write(&file, bytes).unwrap();
+            assert!(package(&file, &a).is_err());
+        }
         for name in [
             "caelum-../setup.exe",
             "caelum-name.msi",

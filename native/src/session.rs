@@ -43,6 +43,8 @@ pub trait Desktop {
     fn pause_media(&self) -> Option<Box<dyn Media>>;
 }
 pub trait Media {}
+// Both desktop adapters wait for the recording to drop the last sender before resuming media.
+impl Media for mpsc::Sender<()> {}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
@@ -166,7 +168,6 @@ pub enum Event {
         storage_error: bool,
     },
     Forget,
-    ShortcutOk,
     ShortcutStatus(Result<(), String>),
     ShortcutLabel(String),
     Tray(bool),
@@ -480,9 +481,7 @@ impl Session {
                     }
                 }
             }
-            Press | PressAt(_) | AlternatePress(_) if self.shortcut_test => {
-                self.emit(Event::ShortcutOk)
-            }
+            Press | PressAt(_) | AlternatePress(_) if self.shortcut_test => {}
             Press | PressAt(_) | AlternatePress(_)
                 if !self.enabled && self.practice_consent.is_some() =>
             {
@@ -972,6 +971,21 @@ mod tests {
             task: Some(task),
         };
         (root, session, rx, touched)
+    }
+    #[test]
+    fn media_worker_is_released_when_the_recording_ends() {
+        for action in [Some(Action::Cancel), Some(Action::Lock), None] {
+            let (_root, mut session, _events, _) = harness();
+            let (tx, rx) = mpsc::channel::<()>();
+            session.task.as_mut().unwrap().media = Some(Box::new(tx));
+            assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Empty));
+            if let Some(action) = action {
+                session.act(action);
+            } else {
+                drop(session);
+            }
+            assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+        }
     }
     #[test]
     fn prepare_only_during_eligible_local_dictation() {

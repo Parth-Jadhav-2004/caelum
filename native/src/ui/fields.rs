@@ -112,40 +112,8 @@ fn values(cfg: &Config) -> Vec<(&'static str, &'static str, String)> {
             "Leave blank to turn refinement off",
             c.model.clone(),
         ),
-        ("threads", "0 for automatic", s.local_threads.to_string()),
         ("idle", "0 to keep loaded", s.local_idle_seconds.to_string()),
-        (
-            "local-timeout",
-            "Local timeout in seconds",
-            s.local_timeout_seconds.to_string(),
-        ),
-        (
-            "timeout",
-            "Network timeout in seconds",
-            s.timeout_seconds.to_string(),
-        ),
-        (
-            "cleanup-timeout",
-            "Refinement timeout",
-            c.timeout_seconds.to_string(),
-        ),
-        (
-            "chunk",
-            "Chunk length in seconds",
-            s.chunk_seconds.to_string(),
-        ),
-        (
-            "overlap",
-            "Overlap in seconds",
-            s.overlap_seconds.to_string(),
-        ),
-        ("concurrency", "1–3", s.concurrency.to_string()),
-        ("limit", "1–600", a.max_recording_seconds.to_string()),
-        ("minimum", "100–2000", a.minimum_recording_ms.to_string()),
-        ("retry", "1–300", a.retry_expiry_seconds.to_string()),
-        ("silence", "−90 to −30", a.silence_dbfs.to_string()),
         ("retention", "1–3650", d.retention_days.to_string()),
-        ("price", "0 for unknown", d.stt_usd_per_hour.to_string()),
     ]
 }
 impl Workspace {
@@ -178,7 +146,6 @@ impl Workspace {
             ("word", "Add a word"),
             ("heard", "When I say"),
             ("replacement", "Replace with"),
-            ("find-model", "Filter models"),
         ] {
             inputs.push((name, hint, String::new()));
         }
@@ -329,31 +296,15 @@ impl Workspace {
     pub(super) fn draft_values(&self, cx: &App) -> Result<Config> {
         let mut next = self.draft.clone();
         let get = |id| self.value(id, cx).trim().to_owned();
-        macro_rules! parse {
-            ($id:literal,$label:literal) => {
-                get($id)
-                    .parse()
-                    .context(concat!("Enter a number for ", $label, "."))?
-            };
-        }
-        let a = &mut next.app;
-        a.hotkey = get("hotkey")
+        next.app.hotkey = get("hotkey")
             .split('+')
             .map(|s| s.trim().to_ascii_uppercase())
             .collect::<Vec<_>>()
             .join(" + ");
-        a.max_recording_seconds = parse!("limit", "maximum recording length");
-        a.minimum_recording_ms = parse!("minimum", "minimum recording length");
-        a.retry_expiry_seconds = parse!("retry", "retry time");
-        a.silence_dbfs = parse!("silence", "silence threshold");
         let s = &mut next.stt;
-        s.local_threads = parse!("threads", "CPU threads");
-        s.local_idle_seconds = parse!("idle", "idle time");
-        s.local_timeout_seconds = parse!("local-timeout", "local timeout");
-        s.timeout_seconds = parse!("timeout", "speech timeout");
-        s.chunk_seconds = parse!("chunk", "chunk length");
-        s.overlap_seconds = parse!("overlap", "chunk overlap");
-        s.concurrency = parse!("concurrency", "parallel requests");
+        s.local_idle_seconds = get("idle")
+            .parse()
+            .context("Enter a number for idle time.")?;
         s.language = get("language");
         s.base_url = get("stt-url");
         s.model = get("stt-model");
@@ -367,9 +318,9 @@ impl Workspace {
         if online::consent_scope(c) != c.contributor_consent {
             c.contributor_consent.clear();
         }
-        c.timeout_seconds = parse!("cleanup-timeout", "refinement timeout");
-        next.desktop.retention_days = parse!("retention", "retention");
-        next.desktop.stt_usd_per_hour = parse!("price", "hourly rate");
+        next.desktop.retention_days = get("retention")
+            .parse()
+            .context("Enter a number for retention.")?;
         next.validate()?;
         Ok(next)
     }

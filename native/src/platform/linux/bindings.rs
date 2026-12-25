@@ -190,7 +190,7 @@ impl Hypr {
         };
         let code = install_code(cfg, &binding.prefix, &std::env::current_exe()?)?;
         ensure!(
-            command("hyprctl", &["eval", &code], None)? == "ok",
+            command("hyprctl", &["eval", &code])? == "ok",
             "Hyprland rejected the shortcut."
         );
         Ok(binding)
@@ -200,7 +200,7 @@ impl Hypr {
             r#"if _caelum_native and _caelum_native.prefix=="{}" then {code} end"#,
             self.prefix
         );
-        let _ = command("hyprctl", &["eval", &guarded], None);
+        let _ = command("hyprctl", &["eval", &guarded]);
     }
     fn action(&mut self, verb: &str, token: &str, addr: Option<&str>) -> Option<Action> {
         let sequence = token.strip_prefix(&self.prefix)?.parse::<u64>().ok()?;

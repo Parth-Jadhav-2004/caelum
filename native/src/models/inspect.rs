@@ -35,33 +35,30 @@ impl Model {
             .filter(|w| !matches(&dir.join(&w.path), w.bytes, &w.sha256, true))
             .map(|w| &w.path)
             .collect::<Vec<_>>();
-        if !bad.is_empty() {
-            // Keep the matching receipt as proof that a repair download can
-            // replace this directory. Invalidate its fast path even if the
-            // corrupted file still has its original length and timestamps.
-            let path = dir.join("receipt.json");
-            if regular(&path) {
-                let mut receipt: Value = read_receipt(&path, 1_048_576)?;
-                if receipt["id"] == self.id {
-                    receipt["file_stats"] = Value::Null;
-                    crate::profile::write_private(&path, &serde_json::to_vec(&receipt)?)?;
-                }
-            }
-        } else if let Some(stats_before) = before
-            && stats_before == stats(&dir, self)?
+        let path = dir.join("receipt.json");
+        let file_stats = if !bad.is_empty() {
+            // Revoke the fast path even when corrupt files kept their timestamps.
+            // The receipt still identifies the directory for a repair download.
+            Some(Value::Null)
+        } else if let Some(before) = before
+            && before == stats(&dir, self)?
         {
-            let path = dir.join("receipt.json");
-            if regular(&path) {
-                let mut receipt: Value = read_receipt(&path, 1_048_576)?;
-                if receipt["id"] == self.id
-                    && receipt["revision"] == self.revision
-                    && receipt["catalog_version"] == CATALOG.version
-                    && receipt["files"] == json!(self.files)
-                {
-                    receipt["file_stats"] = stats_before;
+            Some(before)
+        } else {
+            None
+        };
+        if let Some(file_stats) = file_stats
+            && regular(&path)
+        {
+            let mut receipt: Value = read_receipt(&path, 1_048_576)?;
+            if (bad.is_empty() && self.receipt_matches(&receipt))
+                || (!bad.is_empty() && receipt["id"] == self.id)
+            {
+                receipt["file_stats"] = file_stats;
+                if bad.is_empty() {
                     receipt["verified_at"] = json!(Utc::now().to_rfc3339());
-                    crate::profile::write_private(&path, &serde_json::to_vec(&receipt)?)?;
                 }
+                crate::profile::write_private(&path, &serde_json::to_vec(&receipt)?)?;
             }
         }
         Ok(json!({"ok":bad.is_empty() && self.installed(p,false),"bad_files":bad}))
@@ -155,7 +152,11 @@ fn measure_file(reader: impl Read, expected: &Weight) -> Result<Value> {
     let (count, digest) = measure(reader, expected.bytes * 2 + 1_000_000, std::io::sink())?;
     Ok(json!({"path":expected.path,"role":expected.role,"bytes":count,"sha256":digest}))
 }
-fn measure(mut stream: impl Read, limit: u64, mut out: impl Write) -> Result<(u64, String)> {
+pub(super) fn measure(
+    mut stream: impl Read,
+    limit: u64,
+    mut out: impl Write,
+) -> Result<(u64, String)> {
     let mut buf = vec![0; 128 * 1024];
     let mut hash = Sha256::new();
     let mut count = 0;

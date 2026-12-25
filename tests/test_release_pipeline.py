@@ -126,6 +126,22 @@ def release_candidate(tmp_path, monkeypatch):
     return assets, identity, key
 
 
+def test_release_state_uses_one_paginated_snapshot(monkeypatch):
+    draft = {"tag_name": "v1.0.0", "draft": True, "prerelease": False}
+    stable = {"tag_name": "v0.5.9", "draft": False, "prerelease": False}
+    pages = [[stable, {**stable, "tag_name": "v2.0.0", "prerelease": True}],
+             [draft, {**stable, "tag_name": "v0.1.0"}]]
+    calls = []
+
+    def listing(command, **kwargs):
+        calls.append(command)
+        return json.dumps(pages)
+
+    monkeypatch.setattr(subprocess, "check_output", listing)
+    assert publisher.GitHub().release_state("v1.0.0") == (draft, (0, 5, 9))
+    assert len(calls) == 1 and "--paginate" in calls[0] and "--slurp" in calls[0]
+
+
 class GitHub:
     def __init__(self):
         self.info = None
@@ -134,9 +150,10 @@ class GitHub:
         self.upload_count = 0
         self.interrupt = False
         self.publish_count = 0
+        self.latest = None
 
-    def latest_version(self):
-        return None
+    def release_state(self, tag):
+        return self.release(tag), self.latest
 
     def ensure_tag(self, tag, sha):
         if self.tag_sha and self.tag_sha != sha:
@@ -318,21 +335,19 @@ def test_another_rc_does_not_satisfy_production_testing_gate(release_candidate):
                                identity["run_attempt"], "2", github)
 
 
-def test_testing_rejects_a_version_already_in_production(release_candidate, monkeypatch):
+def test_testing_rejects_a_version_already_in_production(release_candidate):
     github = PrereleaseGitHub()
-    monkeypatch.setattr(github, "latest_version", lambda: (999, 0, 0))
+    github.latest = (999, 0, 0)
     with pytest.raises(ValueError, match="above production"):
         publish_preview(release_candidate, github)
     assert github.info is None and not github.assets
 
 
-def test_published_testing_rerun_after_production_remains_an_immutable_noop(
-    release_candidate, monkeypatch,
-):
+def test_published_testing_rerun_after_production_remains_an_immutable_noop(release_candidate):
     github = PrereleaseGitHub()
     publish_preview(release_candidate, github)
     uploads = github.upload_count
-    monkeypatch.setattr(github, "latest_version", lambda: (999, 0, 0))
+    github.latest = (999, 0, 0)
     publish_preview(release_candidate, github)
     assert github.upload_count == uploads and github.publish_count == 1
 
@@ -553,9 +568,21 @@ def test_candidate_verification_rejects_bad_evidence(release_candidate, failure)
         candidate.verify(assets, identity["sha"], identity["run_id"], identity["run_attempt"], now)
 
 
-def test_promotion_cannot_roll_back_latest_stable(release_candidate, monkeypatch):
+def test_candidate_checks_locks_on_the_last_target(release_candidate):
+    assets, identity, _ = release_candidate
+    target = next(reversed(candidate.package_names(identity["version"])))
+    record = assets / f"build-info-{target}.json"
+    info = json.loads(record.read_text())
+    info["locks"]["uv.lock"] = "0" * 64
+    record.write_text(json.dumps(info))
+    (assets / "candidate.json").unlink()
+    with pytest.raises(ValueError, match="Candidate lockfile mismatch"):
+        candidate.assemble(assets)
+
+
+def test_promotion_cannot_roll_back_latest_stable(release_candidate):
     github = GitHub()
-    monkeypatch.setattr(github, "latest_version", lambda: (999, 0, 0))
+    github.latest = (999, 0, 0)
     with pytest.raises(ValueError, match="older stable"):
         promote(release_candidate, github)
     assert github.info is None and not github.assets
