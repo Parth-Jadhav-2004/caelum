@@ -87,7 +87,7 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           cd native
-          package=(cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package --)
+          package=(cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --no-portable)
           "${package[@]}" --test --distribution="$CAELUM_RELEASE_TARGET"
           cd ..
           if command -v apt-get >/dev/null; then
@@ -106,10 +106,15 @@ jobs:
             APPIMAGE_EXTRACT_AND_RUN=1 "$image" --profile "$profile" models list | grep '^parakeet-v3[[:space:]]'
             mv "$image" "dist/native/c${image##*/C}"
           fi
+          if compgen -G 'dist/native/*.tar.gz' > /dev/null; then
+            echo 'Unexpected portable archive in distribution build' >&2
+            exit 1
+          fi
           python3 scripts/release_candidate.py record dist/native "$CAELUM_RELEASE_TARGET"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: caelum-${{ matrix.target }}
+          compression-level: 0
           path: |
             dist/native/*.deb
             dist/native/*.rpm
@@ -142,6 +147,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-candidate
+          compression-level: 0
           path: release-assets/*
           if-no-files-found: error
           retention-days: 14
