@@ -35,6 +35,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      # Rebuild Caelum and rerun the build scripts that stage runtime DLLs
+      # outside Cargo's per-crate build directories.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: deps
         if: env.SMOKE_BUILD == 'true'
@@ -46,8 +48,12 @@ jobs:
             native/target/packaging/cache
             native/target/debug/build/*
             !native/target/debug/build/caelum-native
+            !native/target/debug/build/sherpa-onnx-sys
+            !native/target/debug/build/transcribe-cpp-sys
             native/target/release/build/*
             !native/target/release/build/caelum-native
+            !native/target/release/build/sherpa-onnx-sys
+            !native/target/release/build/transcribe-cpp-sys
           key: installer-v1-windows-2025-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'native/.cargo/config.toml', 'native/assets/runtimes.json') }}
       - name: Build GPUI installer and verify isolated installation
         shell: pwsh
