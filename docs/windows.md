@@ -23,7 +23,9 @@ Follow the [Windows toolchain and package steps](gpui-port.md). The installer an
 
 ## CI development artifact
 
-The Windows desktop workflow tests the native build, installs it in portable mode and checks the catalog with a temporary profile. Download the Caelum-Windows-x64 artifact from a successful run.
+The Windows desktop workflow tests the native build, installs it in portable mode and checks the catalog with a temporary profile. Manual and candidate runs produce **Caelum-Windows-x64** with shipping optimizations.
+
+PRs produce **Caelum-Windows-x64-smoke** for installer and upgrade checks. They use release mode with optimization level 1 and link-time optimization off. Use a manual build for performance and size comparisons. Dependency changes on dev warm the PR cache without uploading an installer.
 
 ## Desktop behavior to verify on a Windows machine
 
