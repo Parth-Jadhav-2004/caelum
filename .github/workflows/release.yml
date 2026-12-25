@@ -33,7 +33,8 @@ jobs:
       separate_installer: true
   package:
     name: Package ${{ matrix.target }}
-    needs: [checks, identity]
+    # Like Windows, start once the RC number is known. Assembly gates all targets.
+    needs: identity
     env:
       CAELUM_RC_NUMBER: ${{ needs.identity.outputs.rc }}
       CAELUM_NIGHTLY_PUBLIC_KEY: ${{ vars.CAELUM_NIGHTLY_PUBLIC_KEY }}
@@ -125,7 +126,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   assemble:
-    needs: [package, windows, identity]
+    needs: [checks, package, windows, identity]
     env:
       CAELUM_RC_NUMBER: ${{ needs.identity.outputs.rc }}
       CAELUM_NIGHTLY_PUBLIC_KEY: ${{ vars.CAELUM_NIGHTLY_PUBLIC_KEY }}
