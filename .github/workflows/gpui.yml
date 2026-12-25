@@ -32,7 +32,8 @@ jobs:
             libxkbcommon-x11-dev libvulkan1 libasound2-dev libpulse-dev \
             cmake ninja-build patchelf
       # Cargo 1.100 keeps each dependency's outputs and fingerprints under build/.
-      # Match immediate children so the archive never includes our workspace crate.
+      # Always rebuild Caelum and rerun native build scripts that copy shared
+      # libraries outside build/ into the profile directory for the tests.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: deps
         with: &dependencies
@@ -43,6 +44,8 @@ jobs:
             native/target/packaging/cache
             native/target/debug/build/*
             !native/target/debug/build/caelum-native
+            !native/target/debug/build/sherpa-onnx-sys
+            !native/target/debug/build/transcribe-cpp-sys
           key: gpui-v4-${{ inputs.os }}-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'native/.cargo/config.toml', 'native/assets/runtimes.json') }}
       - name: Check GPUI, engine and package formats
         if: runner.os == 'Linux'
