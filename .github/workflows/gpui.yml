@@ -15,6 +15,8 @@ jobs:
       run:
         working-directory: native
     env:
+      # Keep the running packager in target/engine, but reuse compatible test dependencies.
+      CARGO_BUILD_BUILD_DIR: target
       CARGO_BUILD_JOBS: "3"
       CMAKE_BUILD_PARALLEL_LEVEL: "3"
     steps:
@@ -35,7 +37,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             native/target/packaging/cache
-          key: gpui-v2-${{ inputs.os }}-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/assets/runtimes.json') }}
+          key: gpui-v3-${{ inputs.os }}-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/assets/runtimes.json') }}
       - name: Check GPUI, engine and package formats
         if: runner.os == 'Linux'
         run: cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --check
