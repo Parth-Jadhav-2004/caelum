@@ -32,11 +32,15 @@ pub fn wav(pcm: &[i16]) -> Vec<u8> {
         };
         let mut writer =
             hound::WavWriter::new(Cursor::new(&mut data), spec).expect("in-memory WAV header");
-        let mut body = writer.get_i16_writer(pcm.len() as u32);
-        for &s in pcm {
-            body.write_sample(s);
+        // Hound reuses its scratch buffer across flushes. Bound it to 32 KiB
+        // even when a whole recording is sent in a single Cloud request.
+        for samples in pcm.chunks(16 * 1024) {
+            let mut body = writer.get_i16_writer(samples.len() as u32);
+            for &s in samples {
+                body.write_sample(s);
+            }
+            body.flush().expect("in-memory WAV samples");
         }
-        body.flush().expect("in-memory WAV samples");
         writer.finalize().expect("in-memory WAV finalization");
     }
     data
@@ -588,6 +592,21 @@ mod tests {
         std::fs::write(&path, data)?;
         assert!(fixture(&path).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn wav_preserves_bytes_across_buffer_boundaries() {
+        let samples = (0..32_769)
+            .map(|i| (i as i16).wrapping_mul(317))
+            .collect::<Vec<_>>();
+        for len in [0, 16_383, 16_384, 16_385, 32_768, 32_769] {
+            let data = wav(&samples[..len]);
+            assert_eq!(data.len(), 44 + 2 * len);
+            assert_eq!(&data[40..44], &((2 * len) as u32).to_le_bytes());
+            for (bytes, sample) in data[44..].as_chunks::<2>().0.iter().zip(&samples) {
+                assert_eq!(*bytes, sample.to_le_bytes());
+            }
+        }
     }
 
     #[test]
