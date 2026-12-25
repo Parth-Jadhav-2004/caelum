@@ -41,6 +41,7 @@ FULL = PACKAGE | {"python", "website"}
         (["website/app.jsx", "native/src/ui/setup.rs"], DESKTOP | {"website"}),
         (["website/app.jsx", "native/assets/update-trust.json"], FULL),
         ([".github/workflows/ci.yml"], FULL),
+        ([".github/workflows/warm-gpui.yml"], FULL),
         (["uv.lock"], {"python"}),
         (["scripts/updates.py"], {"python", "website"}),
         (["unknown-build-input"], FULL),
