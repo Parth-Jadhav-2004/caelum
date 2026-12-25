@@ -72,6 +72,12 @@ pub struct History {
     db: Connection,
 }
 
+// Guard the aggregate itself. Filtering its input still scans every dictation
+// on each open, even when the lifetime total has already been seeded.
+const SEED_TOTALS: &str = "INSERT OR IGNORE INTO usage_totals
+    SELECT 1, (SELECT COALESCE(SUM(word_count), 0) FROM dictations)
+    WHERE NOT EXISTS(SELECT 1 FROM usage_totals WHERE singleton=1)";
+
 impl History {
     pub fn open(profile: &Profile) -> Result<Self> {
         let path = profile.data.join("history.sqlite3");
@@ -109,8 +115,7 @@ impl History {
             }
         }
         // Seed exactly once before pruning, including upgrades from the old schema.
-        tx.execute_batch("INSERT OR IGNORE INTO usage_totals SELECT 1, COALESCE(SUM(word_count),0) FROM dictations
-            WHERE NOT EXISTS(SELECT 1 FROM usage_totals WHERE singleton=1);")?;
+        tx.execute(SEED_TOTALS, [])?;
         tx.commit()?;
         Ok(Self { db })
     }
@@ -252,6 +257,26 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seeded_totals_skip_the_history_scan() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(
+            "CREATE TABLE dictations(word_count INTEGER);
+             INSERT INTO dictations VALUES (2), (3), (4);
+             CREATE TABLE usage_totals(singleton INTEGER PRIMARY KEY, words INTEGER);",
+        )?;
+        let mut seed = db.prepare(SEED_TOTALS)?;
+        assert_eq!(seed.execute([])?, 1);
+        db.execute("DELETE FROM dictations WHERE word_count=2", [])?;
+        seed.reset_status(rusqlite::StatementStatus::FullscanStep);
+        assert_eq!(seed.execute([])?, 0);
+        assert_eq!(seed.get_status(rusqlite::StatementStatus::FullscanStep), 0);
+        let words: i64 = db.query_row("SELECT words FROM usage_totals", [], |r| r.get(0))?;
+        assert_eq!(words, 9);
+        Ok(())
+    }
+
     #[test]
     fn respects_both_privacy_checks_deduplicates_and_retains_lifetime_words() {
         let dir = tempfile::tempdir().unwrap();
