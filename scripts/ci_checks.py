@@ -14,7 +14,15 @@ SITE_TOOLS = {
     "scripts/updates.py",
     "tests/test_website_release.py",
 }
-DOCS = {"README.md", "AGENTS.md", "CONTRIBUTING.md", "DESIGN.md", "native/assets/README.md"}
+DOCS = {
+    "README.md",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "DESIGN.md",
+    "native/assets/README.md",
+    ".github/ISSUE_TEMPLATE/bug.yml",
+    ".github/pull_request_template.md",
+}
 TRUST = {"native/assets/update-public.pem", "native/assets/update-trust.json"}
 # These files are also staged by native/packaging/notices.rs.
 NOTICES = {"LICENSE", "THIRD_PARTY_NOTICES.md"}
@@ -63,6 +71,9 @@ def select(paths):
         elif path in SITE_TOOLS or path == ".github/workflows/website.yml":
             jobs.update({"website", "python"})
         elif path in DOCS or (path.startswith("docs/") and path.endswith((".md", ".png", ".gif"))):
+            continue
+        elif path.startswith("docs/media/downloads/") and path.endswith(".svg"):
+            # README download buttons. The shared website/mark.svg still needs both builds.
             continue
         elif path in LINUX or path.startswith(
             (
