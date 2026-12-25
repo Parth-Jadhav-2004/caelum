@@ -247,7 +247,6 @@ struct Workspace {
     pill_enabled: bool,
     shortcut: Result<(), String>,
     shortcut_label: Option<String>,
-    testing: bool,
     busy: Option<&'static str>,
     notice: Option<(String, bool)>,
     feedback: feedback::Feedback,
@@ -341,7 +340,6 @@ impl Workspace {
             pill: None,
             shortcut: Err("Checking the shortcut…".into()),
             shortcut_label: None,
-            testing: false,
             busy: None,
             notice: None,
             feedback: feedback::Feedback::default(),
@@ -661,13 +659,6 @@ impl Workspace {
                 self.shortcut_label = None;
             }
             Event::ShortcutLabel(label) => self.shortcut_label = Some(label),
-            Event::ShortcutOk => {
-                if self.testing && self.shell.shortcut.is_none() {
-                    self.end_test();
-                    self.checked("shortcut");
-                    self.info("Shortcut detected.");
-                }
-            }
             Event::MicrophoneOk => {
                 self.checked("microphone");
                 self.shell.mic_passed = true;
@@ -738,7 +729,6 @@ impl Workspace {
         self.notice = Some((s.into(), true));
     }
     fn end_test(&mut self) {
-        self.testing = false;
         self.control.send(CaptureAction::TestShortcut(false));
     }
     fn refresh_devices(&mut self, w: &mut Window, cx: &mut Context<Self>) {

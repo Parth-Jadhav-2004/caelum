@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from publish_release import GitHub, checksummed_files, public_assets, reconcile, release_notes
+import publish_release
 from release_candidate import verify
 from sign_release import sign, update_verifier, write_manifest
 
@@ -22,7 +22,7 @@ def tag_for(manifest, rc_number):
     return f"v{manifest['version']}-rc.{rc_number}"
 
 
-class PrereleaseGitHub(GitHub):
+class PrereleaseGitHub(publish_release.GitHub):
     def create(self, tag, sha, notes):
         # The releases list need not reflect a newly created draft yet. Use the
         # create response (including its immutable ID) instead of listing again.
@@ -52,19 +52,18 @@ def publish(directory, sha, run_id, run_attempt, rc_number, private_key, github=
     manifest = testing_manifest(directory, sha, run_id, run_attempt)
     tag = tag_for(manifest, rc_number)
     notes = (
-        release_notes(manifest) + "\nSelect Nightly in Settings → System to install this release candidate. "
+        publish_release.release_notes(manifest) + "\nSelect Nightly in Settings → System to install this release candidate. "
         "Use a disposable profile or back up settings and history before testing.\n"
     )
-    with public_assets(directory, manifest) as stage:
+    with publish_release.public_assets(directory, manifest) as stage:
         sign(stage, private_key, now=manifest["created"], candidate=manifest, nightly=True)
         publish_testing(stage, tag, manifest, notes, github)
 
 
 def publish_testing(directory, tag, manifest, body, github):
-    expected = checksummed_files(directory)
+    expected = publish_release.checksummed_files(directory)
     github = github or PrereleaseGitHub()
-    release = github.release(tag)
-    latest = github.latest_version()
+    release, latest = github.release_state(tag)
     if (latest is not None and tuple(map(int, manifest["version"].split("."))) <= latest
             and (release is None or release.get("draft") is not False)):
         raise ValueError("Bump the candidate version above production before publishing to testing")
@@ -76,17 +75,7 @@ def publish_testing(directory, tag, manifest, body, github):
             release = github.create(tag, manifest["sha"], notes)
     if release is None or release.get("prerelease") is not True:
         raise ValueError("Expected a verified GitHub prerelease")
-    if release["draft"] and (release.get("body") or "").rstrip() != body.rstrip():
-        raise ValueError("Draft belongs to another candidate or its release notes changed")
-    present = reconcile(github, tag, expected, release)
-    if not release["draft"]:
-        print(f"{tag} already published with identical verified assets")
-        return
-    for name in sorted(set(expected) - present):
-        github.upload(tag, directory / name)
-    if reconcile(github, tag, expected, release) != set(expected):
-        raise ValueError("Prerelease is incomplete; keeping draft")
-    github.publish(tag)
+    publish_release.finalize(github, tag, directory, expected, release, body)
 
 
 def verify_testing(directory, sha, run_id, run_attempt, rc_number, github=None):
@@ -97,15 +86,15 @@ def verify_testing(directory, sha, run_id, run_attempt, rc_number, github=None):
     release = github.release(tag)
     if release is None or release.get("draft") is not False or release.get("prerelease") is not True:
         raise ValueError("Publish this exact candidate to testing before production")
-    with public_assets(directory, manifest) as stage:
+    with publish_release.public_assets(directory, manifest) as stage:
         raw = write_manifest(stage, tag[1:], manifest["build"], manifest["created"])
         github.download(tag, "update.json.sig", stage)
         signature = (stage / "update.json.sig").read_bytes()
         update_verifier().verify_manifest(raw.read_bytes(), signature, {
             "target": "windows-x64", "nightly_public_key": manifest["nightly_public_key"],
         }, channel="nightly")
-        expected = checksummed_files(stage)
-        if reconcile(github, tag, expected, release) != set(expected):
+        expected = publish_release.checksummed_files(stage)
+        if publish_release.reconcile(github, tag, expected, release) != set(expected):
             raise ValueError("Testing release does not match the production candidate")
     print(f"Verified testing release {tag}; production will use the same package bytes")
 

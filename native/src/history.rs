@@ -58,13 +58,9 @@ pub struct Summary {
     pub words: i64,
     pub total_words: i64,
     pub today_words: i64,
-    pub week_words: i64,
     pub month_words: i64,
     pub duration_ms: f64,
     pub wpm: f64,
-    pub latency_ms: f64,
-    pub estimated_stt_usd: f64,
-    pub unpriced_sessions: i64,
     pub daily: BTreeMap<NaiveDate, i64>,
     pub activity: BTreeMap<NaiveDate, i64>,
 }
@@ -186,12 +182,20 @@ impl History {
         Ok(())
     }
     pub fn summary(&self) -> Result<Summary> {
-        let mut result=self.db.query_row("SELECT COUNT(*),COALESCE(SUM(word_count),0),COALESCE(SUM(duration_ms),0),
-            COALESCE(AVG(latency_ms),0),COALESCE(SUM(estimated_stt_usd),0),COALESCE(SUM(estimated_stt_usd IS NULL),0),
-            (SELECT words FROM usage_totals WHERE singleton=1) FROM dictations",[],|r|Ok(Summary{
-                sessions:r.get(0)?,words:r.get(1)?,duration_ms:r.get(2)?,latency_ms:r.get(3)?,estimated_stt_usd:r.get(4)?,
-                unpriced_sessions:r.get(5)?,total_words:r.get(6)?,..Default::default()
-            }))?;
+        let mut result = self.db.query_row(
+            "SELECT COUNT(*),COALESCE(SUM(word_count),0),COALESCE(SUM(duration_ms),0),
+            (SELECT words FROM usage_totals WHERE singleton=1) FROM dictations",
+            [],
+            |r| {
+                Ok(Summary {
+                    sessions: r.get(0)?,
+                    words: r.get(1)?,
+                    duration_ms: r.get(2)?,
+                    total_words: r.get(3)?,
+                    ..Default::default()
+                })
+            },
+        )?;
         if result.duration_ms > 0. {
             result.wpm = result.words as f64 * 60_000. / result.duration_ms;
         }
@@ -213,7 +217,6 @@ impl History {
             }
             if let Some(slot) = result.daily.get_mut(&day) {
                 *slot = count;
-                result.week_words += count;
             }
             if day.year() == today.year() && day.month() == today.month() {
                 result.month_words += count;

@@ -1,14 +1,9 @@
-import importlib.util
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location(
-    "scan_privacy", Path(__file__).resolve().parents[1] / "scripts/scan_privacy.py"
-)
-scanner = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(scanner)
+from scripts import scan_privacy as scanner
 
 
 def test_scan_rejects_runtime_files_and_secrets_without_echoing_values(tmp_path):

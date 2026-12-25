@@ -156,24 +156,11 @@ fn insertion_text(text: &str, terminal: bool) -> Option<String> {
     if text.trim().is_empty() {
         return None;
     }
-    let lines = text.replace("\r\n", "\n");
-    if !printable(text)
-        && !(lines.contains(['\n', '\t']) && printable(&lines.replace(['\n', '\t'], " ")))
-    {
+    let line = text.replace("\r\n", "\n").replace(['\n', '\t'], " ");
+    if !printable(&line) {
         return None;
     }
-    if terminal {
-        let line = lines.replace(
-            [
-                '\r', '\n', '\t', '\u{b}', '\u{c}', '\u{1c}', '\u{1d}', '\u{1e}', '\u{85}',
-                '\u{2028}', '\u{2029}',
-            ],
-            " ",
-        );
-        printable(&line).then_some(line)
-    } else {
-        Some(text.to_owned())
-    }
+    Some(if terminal { line } else { text.to_owned() })
 }
 #[cfg(test)]
 mod tests {
@@ -196,7 +183,17 @@ mod tests {
             insertion_text(s, true).as_deref(),
             Some("Intro 1. One 2. Two end")
         );
-        for bad in ["\u{1b}", "a\0b", "a\n\u{7}", "a\u{7f}b", "x\r"] {
+        for bad in [
+            "\u{1b}",
+            "a\0b",
+            "a\n\u{7}",
+            "a\u{7f}b",
+            "x\r",
+            "x\u{2028}y",
+            "x\u{2029}y",
+            "x\n\u{85}",
+            "\r\n\t",
+        ] {
             assert!(insertion_text(bad, true).is_none());
             assert!(insertion_text(bad, false).is_none());
         }

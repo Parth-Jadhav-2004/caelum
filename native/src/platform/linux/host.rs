@@ -84,7 +84,6 @@ fn notifications() -> async_channel::Sender<(&'static str, bool)> {
                     "Caelum",
                     text,
                 ],
-                None,
             ) && let Ok(number) = value.parse::<u32>()
             {
                 id = number;

@@ -198,40 +198,22 @@ async fn timeout<T>(ms: u64, work: impl Future<Output = Result<T>>) -> Result<T>
 }
 
 #[cfg(feature = "desktop")]
-fn command(name: &str, args: &[&str], stdin: Option<&[u8]>) -> Result<String> {
-    smol::block_on(run_command(name, args, stdin))
+fn command(name: &str, args: &[&str]) -> Result<String> {
+    smol::block_on(run_command(name, args))
 }
-pub(crate) async fn run_command(name: &str, args: &[&str], stdin: Option<&[u8]>) -> Result<String> {
+pub(crate) async fn run_command(name: &str, args: &[&str]) -> Result<String> {
     use smol::{
-        io::{AsyncReadExt, AsyncWriteExt},
+        io::AsyncReadExt,
         process::{Command, Stdio},
     };
-    // Some helpers daemonize. Never let a child inherit a pipe we await,
-    // and never expose the transcript as a command-line argument.
     timeout(1750, async {
         let mut child = Command::new(name)
             .args(args)
             .kill_on_drop(true)
-            .stdin(if stdin.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(if stdin.is_none() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
-        if let Some(bytes) = stdin {
-            child
-                .stdin
-                .take()
-                .context("Missing command input.")?
-                .write_all(bytes)
-                .await?;
-        }
         let mut result = String::new();
         if let Some(out) = child.stdout.take() {
             out.take(2_097_153).read_to_string(&mut result).await?;
@@ -246,11 +228,7 @@ pub(crate) async fn run_command(name: &str, args: &[&str], stdin: Option<&[u8]>)
 }
 #[cfg(feature = "desktop")]
 fn hypr_json(name: &str) -> Result<serde_json::Value> {
-    Ok(serde_json::from_str(&command(
-        "hyprctl",
-        &["-j", name],
-        None,
-    )?)?)
+    Ok(serde_json::from_str(&command("hyprctl", &["-j", name])?)?)
 }
 
 #[cfg(feature = "desktop")]
@@ -412,7 +390,7 @@ pub fn diagnostics(
         checks.insert("hyprctl", installed("hyprctl"));
         checks.insert(
             "hyprland_config_clean",
-            command("hyprctl", &["configerrors"], None).is_ok_and(|s| s.is_empty()),
+            command("hyprctl", &["configerrors"]).is_ok_and(|s| s.is_empty()),
         );
         checks.insert("hotkey_available", bindings::inspect(&cfg.hotkey).is_ok());
         checks.insert(

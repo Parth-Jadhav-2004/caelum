@@ -45,13 +45,6 @@ pub struct Model {
     #[serde(default)]
     pub min_mem_total_mb: u64,
     pub min_ram_available_mb: u64,
-    pub reference_wait_ms: Option<u64>,
-    pub wer: WordErrors,
-}
-#[derive(Deserialize)]
-pub struct WordErrors {
-    pub open_asr_latest: Option<f64>,
-    pub open_asr_v1_1: Option<f64>,
 }
 #[derive(Deserialize)]
 pub struct Licence {
@@ -280,17 +273,8 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
 }
 
 pub fn sha256(path: &Path) -> Result<String> {
-    let mut hash = Sha256::new();
-    let mut reader = BufReader::with_capacity(256 * 1024, File::open(path)?);
-    let mut buf = vec![0u8; 128 * 1024];
-    loop {
-        let n = reader.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hash.update(&buf[..n]);
-    }
-    Ok(hex_lower(&hash.finalize()))
+    let (_, digest) = inspect::measure(File::open(path)?, u64::MAX, std::io::sink())?;
+    Ok(digest)
 }
 // Parse from a bounded buffer. A JSON reader on a bare File issues a
 // separate operating-system read for each byte of every model receipt.
@@ -360,6 +344,12 @@ impl Model {
     pub(crate) fn has_current_receipt(&self, p: &Profile) -> bool {
         self.current_receipt(&self.path(p)).is_ok()
     }
+    fn receipt_matches(&self, data: &Value) -> bool {
+        data["id"] == self.id
+            && data["catalog_version"] == CATALOG.version
+            && data["revision"] == self.revision
+            && data["files"] == json!(self.files)
+    }
     fn current_receipt(&self, dir: &Path) -> Result<Value> {
         let receipt = dir.join("receipt.json");
         ensure!(
@@ -368,10 +358,7 @@ impl Model {
         );
         let data: Value = read_receipt(&receipt, 1_048_576)?;
         ensure!(
-            data["id"] == self.id
-                && data["catalog_version"] == CATALOG.version
-                && data["revision"] == self.revision
-                && data["files"] == json!(self.files),
+            self.receipt_matches(&data),
             "Model version or file list changed."
         );
         Ok(data)

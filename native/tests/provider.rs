@@ -12,13 +12,6 @@ use std::{
     thread,
 };
 
-fn with_server(
-    responses: Vec<(&'static str, &'static str)>,
-    run: impl FnOnce(&Online, &mut Config),
-) -> Vec<Vec<u8>> {
-    with_profile(responses, |online, cfg, _| run(online, cfg))
-}
-
 fn with_profile(
     responses: Vec<(&'static str, &'static str)>,
     run: impl FnOnce(&Online, &mut Config, &Profile),
@@ -75,7 +68,13 @@ fn with_profile(
     let mut c = Config::default();
     c.stt.base_url = url.clone();
     c.cleanup.base_url = url;
-    credentials::save(&p, &c.stt.key_env, &uuid::Uuid::new_v4().to_string()).unwrap();
+    credentials::save_for(
+        &p,
+        &c.stt.key_env,
+        &uuid::Uuid::new_v4().to_string(),
+        [c.stt.base_url.as_str()],
+    )
+    .unwrap();
     let online = Online::new(p.clone()).unwrap();
     run(&online, &mut c, &p);
     task.join().unwrap()
@@ -83,7 +82,7 @@ fn with_profile(
 
 #[test]
 fn wav_request_model_list_dictionary_scope_and_refinement() {
-    let requests = with_server(
+    let requests = with_profile(
         vec![
             ("200 OK", r#"{"data":[{"id":"b"},{"id":"a"}]}"#),
             (
@@ -95,7 +94,7 @@ fn wav_request_model_list_dictionary_scope_and_refinement() {
                 r#"{"choices":[{"message":{"content":"Hello, sea lum."}}]}"#,
             ),
         ],
-        |provider, cfg| {
+        |provider, cfg, _| {
             let cancel = AtomicBool::new(false);
             cfg.stt.vocabulary = "A synthetic phrase".into();
             cfg.cleanup
@@ -132,7 +131,7 @@ fn wav_request_model_list_dictionary_scope_and_refinement() {
 }
 #[test]
 fn errors_are_sanitized_and_cleanup_can_fail_without_losing_words() {
-    with_server(
+    with_profile(
         vec![
             (
                 "429 Too Many Requests",
@@ -143,7 +142,7 @@ fn errors_are_sanitized_and_cleanup_can_fail_without_losing_words() {
                 r#"{"choices":[{"finish_reason":"length","message":{"content":"changed"}}]}"#,
             ),
         ],
-        |provider, cfg| {
+        |provider, cfg, _| {
             let stop = AtomicBool::new(false);
             let err = provider
                 .recognize(&cfg.stt, &[100; 1600], 0, &stop)
@@ -215,14 +214,14 @@ fn custom_provider_validates_and_transcribes_without_a_groq_key() {
 fn provider_validation_uses_temporary_keys_and_never_persists_a_rejected_key() {
     use caelum_native::online::TrialKeys;
     use zeroize::Zeroizing;
-    let requests = with_server(
+    let requests = with_profile(
         vec![
             ("401 Unauthorized", "{}"),
             ("200 OK", r#"{"data":[{"id":"old"}]}"#),
             ("200 OK", r#"{"data":[{"id":"ok"}]}"#),
             ("200 OK", r#"{"data":[{"id":"ok"}]}"#),
         ],
-        |provider, cfg| {
+        |provider, cfg, _| {
             cfg.cleanup.model.clear();
             cfg.stt.model = "ok".into();
             let keys = || {
@@ -428,9 +427,9 @@ fn fallback_uses_the_successful_providers_dictionary_scope_and_model() {
 #[test]
 fn refinement_budget_counts_the_preserved_layout_before_trimming() {
     let content = format!("{}.", "é".repeat(151));
-    let requests = with_server(
+    let requests = with_profile(
         vec![("200 OK", r#"{"choices":[{"message":{"content":"wrong"}}]}"#)],
-        |provider, cfg| {
+        |provider, cfg, _| {
             let raw = format!("{content} New line.");
             let result = provider
                 .cleanup(&cfg.cleanup, &raw, "en", &AtomicBool::new(false), || ())

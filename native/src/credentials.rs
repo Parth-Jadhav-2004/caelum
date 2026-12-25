@@ -146,16 +146,10 @@ fn provider_origin(base_url: &str) -> Result<String> {
         .ascii_serialization())
 }
 
-fn lookup_scoped(
-    p: &Profile,
-    name: &str,
-    base_url: Option<&str>,
-) -> Result<Option<Zeroizing<String>>> {
+pub fn lookup_for(p: &Profile, name: &str, base_url: &str) -> Result<Option<Zeroizing<String>>> {
     ensure!(valid_name(name), "Invalid credential name.");
     let required_origin = if p.uses_custom_config() {
-        Some(provider_origin(base_url.context(
-            "A custom settings credential needs a provider origin.",
-        )?)?)
+        Some(provider_origin(base_url)?)
     } else {
         None
     };
@@ -181,12 +175,6 @@ fn lookup_scoped(
         None => environment(p, name)?,
     };
     Ok(key.filter(|s| !s.is_empty()).map(Zeroizing::new))
-}
-pub fn lookup(p: &Profile, name: &str) -> Result<Option<Zeroizing<String>>> {
-    lookup_scoped(p, name, None)
-}
-pub fn lookup_for(p: &Profile, name: &str, base_url: &str) -> Result<Option<Zeroizing<String>>> {
-    lookup_scoped(p, name, Some(base_url))
 }
 /// Storage metadata for the configured keys. No key material is sent to the UI.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -223,9 +211,9 @@ impl Storage {
     }
 }
 
-fn storage_entry(p: &Profile, data: &Records, name: &str, base_url: Option<&str>) -> Storage {
+fn storage_entry(p: &Profile, data: &Records, name: &str, base_url: &str) -> Storage {
     let required_origin = if p.uses_custom_config() {
-        let Some(origin) = base_url.and_then(|url| provider_origin(url).ok()) else {
+        let Ok(origin) = provider_origin(base_url) else {
             return Storage::Missing;
         };
         Some(origin)
@@ -258,22 +246,24 @@ fn storage_entry(p: &Profile, data: &Records, name: &str, base_url: Option<&str>
     }
 }
 
-pub fn storage<const N: usize>(p: &Profile, names: [&str; N]) -> [Storage; N] {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(data) = records(p) else {
-        return [Storage::Unavailable; N];
-    };
-    names.map(|name| storage_entry(p, &data, name, None))
-}
 pub fn storage_for<const N: usize>(p: &Profile, providers: [(&str, &str); N]) -> [Storage; N] {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(data) = records(p) else {
         return [Storage::Unavailable; N];
     };
-    providers.map(|(name, base_url)| storage_entry(p, &data, name, Some(base_url)))
+    providers.map(|(name, base_url)| storage_entry(p, &data, name, base_url))
 }
 
-fn save_scoped(p: &Profile, name: &str, key: &str, origins: BTreeSet<String>) -> Result<()> {
+pub fn save_for<'a>(
+    p: &Profile,
+    name: &str,
+    key: &str,
+    base_urls: impl IntoIterator<Item = &'a str>,
+) -> Result<()> {
+    let origins = base_urls
+        .into_iter()
+        .map(provider_origin)
+        .collect::<Result<BTreeSet<_>>>()?;
     ensure!(
         valid_name(name),
         "Use uppercase letters, digits and underscores for key names."
@@ -297,21 +287,6 @@ fn save_scoped(p: &Profile, name: &str, key: &str, origins: BTreeSet<String>) ->
     }
     data.insert(name.into(), r);
     persist(p, &mut data)
-}
-pub fn save(p: &Profile, name: &str, key: &str) -> Result<()> {
-    save_scoped(p, name, key, BTreeSet::new())
-}
-pub fn save_for<'a>(
-    p: &Profile,
-    name: &str,
-    key: &str,
-    base_urls: impl IntoIterator<Item = &'a str>,
-) -> Result<()> {
-    let origins = base_urls
-        .into_iter()
-        .map(provider_origin)
-        .collect::<Result<BTreeSet<_>>>()?;
-    save_scoped(p, name, key, origins)
 }
 pub fn delete(p: &Profile, name: &str) -> Result<()> {
     ensure!(valid_name(name), "Invalid credential name.");
@@ -485,6 +460,7 @@ mod os {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const ORIGIN: &str = "https://provider.example/v1";
     #[test]
     fn literal_keys_do_not_interpret_shell_or_expand_other_variables() {
         let key = "SERVICE_TEST";
@@ -523,14 +499,39 @@ mod tests {
             &p.config.join("environment"),
             format!("{name}=local-value\n").as_bytes(),
         )?;
-        assert!(lookup(&p, &name)?.is_none());
+        assert!(lookup_for(&p, &name, ORIGIN)?.is_none());
         // Simulate an upgraded profile in this temporary directory. There
         // is no keyring record, so this cannot contact Secret Service.
         p.isolated = false;
-        assert_eq!(lookup(&p, &name)?.unwrap().as_str(), "local-value");
-        assert_eq!(storage(&p, [name.as_str()]), [Storage::Environment]);
+        assert_eq!(
+            lookup_for(&p, &name, ORIGIN)?.unwrap().as_str(),
+            "local-value"
+        );
+        assert_eq!(
+            storage_for(&p, [(name.as_str(), ORIGIN)]),
+            [Storage::Environment]
+        );
         delete(&p, &name)?;
-        assert!(lookup(&p, &name)?.is_none());
+        assert!(lookup_for(&p, &name, ORIGIN)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn custom_keys_require_origins_and_keep_providers_independent() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut p = Profile::open(Some(dir.path().into()))?;
+        p.use_config(&dir.path().join("custom.toml"))?;
+        let other = "https://other.example/v1";
+        let secret = uuid::Uuid::new_v4().to_string();
+        assert!(save_for(&p, "VOICE", &secret, []).is_err());
+        save_for(&p, "VOICE", &secret, [ORIGIN])?;
+        save_for(&p, "TEXT", &secret, [other])?;
+        assert!(lookup_for(&p, "VOICE", other)?.is_none());
+        assert!(lookup_for(&p, "TEXT", ORIGIN)?.is_none());
+        assert!(lookup_for(&p, "VOICE", "https://provider.example:443/other")?.is_some());
+        delete(&p, "VOICE")?;
+        assert!(lookup_for(&p, "VOICE", ORIGIN)?.is_none());
+        assert!(lookup_for(&p, "TEXT", other)?.is_some());
         Ok(())
     }
 
@@ -538,11 +539,14 @@ mod tests {
     fn isolated_keys_round_trip_and_delete() {
         let dir = tempfile::tempdir().unwrap();
         let p = Profile::open(Some(dir.path().into())).unwrap();
-        assert!(lookup(&p, "PATH").unwrap().is_none());
+        assert!(lookup_for(&p, "PATH", ORIGIN).unwrap().is_none());
         let ephemeral = uuid::Uuid::new_v4().to_string();
-        save(&p, "PROVIDER_TEST", &ephemeral).unwrap();
+        save_for(&p, "PROVIDER_TEST", &ephemeral, [ORIGIN]).unwrap();
         assert_eq!(
-            lookup(&p, "PROVIDER_TEST").unwrap().unwrap().as_str(),
+            lookup_for(&p, "PROVIDER_TEST", ORIGIN)
+                .unwrap()
+                .unwrap()
+                .as_str(),
             ephemeral
         );
         #[cfg(windows)]
@@ -551,7 +555,8 @@ mod tests {
                 .unwrap()
                 .contains(&ephemeral)
         );
-        let [stored, unused] = storage(&p, ["PROVIDER_TEST", "MISSING_TEST"]);
+        let [stored, unused] =
+            storage_for(&p, [("PROVIDER_TEST", ORIGIN), ("MISSING_TEST", ORIGIN)]);
         assert_eq!(unused, Storage::Missing);
         assert_eq!(
             stored,
@@ -566,8 +571,11 @@ mod tests {
             !cfg!(windows)
         );
         delete(&p, "PROVIDER_TEST").unwrap();
-        assert_eq!(storage(&p, ["PROVIDER_TEST"]), [Storage::Missing]);
-        assert!(lookup(&p, "PROVIDER_TEST").unwrap().is_none());
-        assert!(save(&p, "bad name", &ephemeral).is_err());
+        assert_eq!(
+            storage_for(&p, [("PROVIDER_TEST", ORIGIN)]),
+            [Storage::Missing]
+        );
+        assert!(lookup_for(&p, "PROVIDER_TEST", ORIGIN).unwrap().is_none());
+        assert!(save_for(&p, "bad name", &ephemeral, [ORIGIN]).is_err());
     }
 }
