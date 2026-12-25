@@ -31,13 +31,19 @@ jobs:
             libfontconfig-dev libwayland-dev libxkbcommon-dev libxcb1-dev \
             libxkbcommon-x11-dev libvulkan1 libasound2-dev libpulse-dev \
             cmake ninja-build patchelf
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
+      # Cargo 1.100 keeps each dependency's outputs and fingerprints under build/.
+      # Match immediate children so the archive never includes our workspace crate.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: deps
+        with: &dependencies
           path: |
-            ~/.cargo/registry
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
             ~/.cargo/git
             native/target/packaging/cache
-          key: gpui-v3-${{ inputs.os }}-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/assets/runtimes.json') }}
+            native/target/debug/build/*
+            !native/target/debug/build/caelum-native
+          key: gpui-v4-${{ inputs.os }}-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'native/.cargo/config.toml', 'native/assets/runtimes.json') }}
       - name: Check GPUI, engine and package formats
         if: runner.os == 'Linux'
         run: cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --check
@@ -54,3 +60,7 @@ jobs:
           cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --check
       - run: git diff --exit-code --name-status HEAD --
         working-directory: .
+      # PR caches are private to one merge ref and evict dependencies shared by all PRs.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/dev' && steps.deps.outputs.cache-hit != 'true'
+        with: *dependencies
