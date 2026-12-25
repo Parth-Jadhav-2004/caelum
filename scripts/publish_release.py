@@ -2,6 +2,7 @@
 """Promote tested bytes, resume drafts, and never replace published release assets."""
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -92,6 +93,19 @@ class GitHub:
             check=True,
         )
 
+    @contextmanager
+    def asset_stream(self, tag, name):
+        command = ["gh", "release", "download", tag, "--pattern", name, "--output", "-"]
+        with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
+            try:
+                yield process.stdout
+            except BaseException:
+                # Stop the download immediately if it exceeds the verified size.
+                process.kill()
+                raise
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, command)
+
     def upload(self, tag, path):
         # Deliberately no --clobber: changed bytes require a new version.
         subprocess.run(["gh", "release", "upload", tag, str(path)], check=True)
@@ -124,24 +138,29 @@ def checksummed_files(directory):
     return entries
 
 
-def reconcile(github, tag, directory, expected, release):
+def reconcile(github, tag, expected, release):
     # Fetch all asset pages: large provenance sets must not be silently truncated.
     assets = github.api(f"repos/{{owner}}/{{repo}}/releases/{release['id']}/assets?per_page=100")
     names = [asset["name"] for asset in assets]
     if len(names) != len(set(names)) or set(names) - set(expected):
         raise ValueError("Release has duplicate or unexpected assets")
-    with tempfile.TemporaryDirectory(prefix="caelum-release-verify-") as work:
-        for asset in assets:
-            name = asset["name"]
-            if asset["state"] != "uploaded" or asset["size"] != expected[name]["size"]:
-                raise ValueError(
-                    f"Release asset is incomplete: {name}; remove the failed draft upload before retrying"
-                )
-            github.download(tag, name, Path(work))
-            if digest(Path(work) / name) != expected[name]:
-                raise ValueError(
-                    f"Release asset differs: {name}; existing assets are never replaced"
-                )
+    for asset in assets:
+        name = asset["name"]
+        remaining = expected[name]["size"]
+        if asset["state"] != "uploaded" or asset["size"] != remaining:
+            raise ValueError(
+                f"Release asset is incomplete: {name}; remove the failed draft upload before retrying"
+            )
+        # Read one byte past the local size to detect extra content even if the API size matches.
+        checksum = hashlib.sha256()
+        with github.asset_stream(tag, name) as stream:
+            while chunk := stream.read(min(1024 * 1024, remaining + 1)):
+                remaining -= len(chunk)
+                if remaining < 0:
+                    raise ValueError(f"Release asset exceeds expected size: {name}")
+                checksum.update(chunk)
+        if remaining or checksum.hexdigest() != expected[name]["sha256"]:
+            raise ValueError(f"Release asset differs: {name}; existing assets are never replaced")
     if not release["draft"] and set(names) != set(expected):
         raise ValueError("Published release is incomplete; it cannot be modified by this publisher")
     return set(names)
@@ -200,13 +219,13 @@ def publish_stable(directory, manifest, notes, github):
         raise ValueError("Expected a stable release")
     if release["draft"] and (release.get("body") or "").rstrip() != notes.rstrip():
         raise ValueError("Draft belongs to another candidate or its release notes changed")
-    present = reconcile(github, tag, directory, expected, release)
+    present = reconcile(github, tag, expected, release)
     if not release["draft"]:
         print(f"{tag} already published with identical verified assets")
         return
     for name in sorted(set(expected) - present):
         github.upload(tag, directory / name)
-    complete = reconcile(github, tag, directory, expected, github.release(tag))
+    complete = reconcile(github, tag, expected, github.release(tag))
     if complete != set(expected):
         raise ValueError("Release is incomplete; keeping draft")
     github.publish(tag)
