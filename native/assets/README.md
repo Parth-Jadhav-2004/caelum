@@ -13,3 +13,14 @@ The manifest records only binaries linked or loaded by the native app. No wheel,
 ## Model developer marks
 
 The monochrome OpenAI and full-color NVIDIA, Cohere and Hugging Face SVGs in [brands](brands/) are from [Lobe Icons](https://github.com/lobehub/lobe-icons/tree/c71762f85b4eb965f369de91a1063cd5cebbd623/packages/static-svg/icons) under the [MIT license](brands/LICENSE). The marks identify model developers. Their owners retain their trademarks.
+
+## Caelum mark
+
+The app tile in [caelum.svg](icons/hicolor/scalable/apps/caelum.svg) defines the
+Refined Wave proportions. Keep the same path and stroke geometry in the symbolic,
+tray and website marks (using their existing foreground colors). Render the tile
+at 32 and 128 pixels for the PNGs, and at 16, 32, 48, 64 and 128 pixels for the
+Windows ICO (32-bit uncompressed DIB entries). Render the tile-free light mark
+at 32 pixels into straight, row-major RGBA bytes for `tray.rgba`. Keep the website
+favicon tile consistent with the launcher. Recording, paused and error tray
+states are separate artworks and must remain distinguishable.
