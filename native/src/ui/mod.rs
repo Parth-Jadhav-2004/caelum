@@ -744,10 +744,16 @@ impl Workspace {
         });
     }
     fn refresh(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        // A newer History search can supersede this read before it finishes.
+        self.activity.needs_summary = true;
+        self.refresh_rows(w, cx);
+    }
+    fn refresh_rows(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.invalid.is_some() {
             return;
         }
         let revision = self.activity.begin();
+        let needs_summary = self.activity.needs_summary;
         let p = self.profile.clone();
         let (query, limit, opts) = (
             self.query.clone(),
@@ -758,7 +764,7 @@ impl Workspace {
         background(
             w,
             cx,
-            move || activity::Activity::read(&p, &opts, &query, limit),
+            move || activity::Activity::read(&p, &opts, &query, limit, needs_summary),
             move |v, result, _, _| {
                 v.activity.apply(revision, result);
             },

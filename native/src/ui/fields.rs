@@ -177,7 +177,7 @@ impl Workspace {
                                 .await;
                             let _ = weak.update_in(cx, |view, w, cx| {
                                 if view.activity.current(revision) {
-                                    view.refresh(w, cx);
+                                    view.refresh_rows(w, cx);
                                 }
                             });
                         })

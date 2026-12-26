@@ -696,7 +696,7 @@ impl Workspace {
             Cmd::RetryActivity => self.refresh(w, cx),
             Cmd::More => {
                 self.limit = self.limit.saturating_add(50);
-                self.refresh(w, cx);
+                self.refresh_rows(w, cx);
             }
             Cmd::Month(delta) => {
                 let next = if delta == 0 {
