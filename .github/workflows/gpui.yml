@@ -29,9 +29,7 @@ jobs:
         run: |
           # Invoke the rustup proxy in native/ so it reads the desktop toolchain.
           # Cargo still checks the toolchain if this warmup fails.
-          $warmup = Start-Process rustc -ArgumentList '--version' -WorkingDirectory $PWD -PassThru -WindowStyle Hidden `
-            -RedirectStandardOutput "$env:RUNNER_TEMP/rust-version.txt" `
-            -RedirectStandardError "$env:RUNNER_TEMP/rustup.log"
+          $warmup = Start-Process rustc -ArgumentList '--version' -WorkingDirectory $PWD -PassThru -WindowStyle Hidden
           "RUST_WARMUP_PID=$($warmup.Id)" >> $env:GITHUB_ENV
       - name: Install GPUI and audio development libraries
         if: runner.os == 'Linux'
@@ -71,7 +69,7 @@ jobs:
           $env:CL = '/utf-8'
           $env:CMAKE_GENERATOR = 'Ninja'
           Get-Process -Id $env:RUST_WARMUP_PID -ErrorAction SilentlyContinue | Wait-Process
-          Get-Content "$env:RUNNER_TEMP/rustup.log", "$env:RUNNER_TEMP/rust-version.txt"
+          rustc --version
           cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --check
       - run: git diff --exit-code --name-status HEAD --
         working-directory: .
