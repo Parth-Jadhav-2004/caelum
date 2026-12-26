@@ -1,7 +1,7 @@
 import Head from "next/head";
 import { siteOrigin } from "./navigation";
 
-const previewImage = siteOrigin + "/og.png?v=2";
+const previewImage = siteOrigin + "/og.png?v=3";
 const imageAlt = "Caelum voice dictation over a monochrome river valley.";
 
 export default function PageHead({
@@ -15,7 +15,7 @@ export default function PageHead({
       <title>{title}</title>
       <meta name="description" content={description} />
       <link rel="canonical" href={canonical} />
-      <link rel="icon" href="/mark.svg" />
+      <link rel="icon" href="/favicon.svg" />
       <meta property="og:url" content={canonical} />
       <meta property="og:type" content="website" />
       <meta property="og:title" content={title} />

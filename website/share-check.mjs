@@ -23,6 +23,7 @@ for (const [route, title] of [["/", "Caelum \u2014 Voice dictation for Windows a
     }
 
     assert.deepEqual([...head.matchAll(/<title[^>]*>(.*?)<\/title>/g)].map(m => m[1]), [title]);
+    assert.equal(value("icon"), "/favicon.svg");
     assert.equal(value("canonical"), siteOrigin + route);
     assert.equal(value("og:url"), siteOrigin + route);
     assert.equal(value("twitter:card"), "summary_large_image");
