@@ -56,6 +56,8 @@ jobs:
             !native/target/release/build/transcribe-cpp-sys
           key: installer-v1-windows-2025-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'native/.cargo/config.toml', 'native/assets/runtimes.json') }}
       - name: Build GPUI installer and verify isolated installation
+        # A dev push only seeds dependencies. Every PR still exercises its own installer.
+        if: github.event_name != 'push' || steps.deps.outputs.cache-hit != 'true'
         shell: pwsh
         env:
           TESTED_BY_GPUI: ${{ inputs.tested_by_gpui }}
