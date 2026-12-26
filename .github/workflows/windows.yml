@@ -8,21 +8,53 @@ on:
       rc_number:
         type: string
   workflow_dispatch:
+  # Seed the PR cache from trusted builds when dependencies change.
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/windows.yml
+      - native/rust-toolchain.toml
+      - native/Cargo.lock
+      - native/Cargo.toml
+      - native/.cargo/config.toml
+      - native/assets/runtimes.json
 permissions:
   contents: read
 
 concurrency:
-  group: windows-installer-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: windows-installer-${{ github.event_name == 'push' && 'warm-dev' || github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
   installer:
     runs-on: windows-2025
     timeout-minutes: 60
+    env:
+      SMOKE_BUILD: ${{ !inputs.rc_number && (github.event_name == 'pull_request' || github.event_name == 'push') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      # Rebuild Caelum and rerun the build scripts that stage runtime DLLs
+      # outside Cargo's per-crate build directories.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: deps
+        if: env.SMOKE_BUILD == 'true'
+        with: &dependencies
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git
+            native/target/packaging/cache
+            native/target/debug/build/*
+            !native/target/debug/build/caelum-native
+            !native/target/debug/build/sherpa-onnx-sys
+            !native/target/debug/build/transcribe-cpp-sys
+            native/target/release/build/*
+            !native/target/release/build/caelum-native
+            !native/target/release/build/sherpa-onnx-sys
+            !native/target/release/build/transcribe-cpp-sys
+          key: installer-v1-windows-2025-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'native/.cargo/config.toml', 'native/assets/runtimes.json') }}
       - name: Build GPUI installer and verify isolated installation
         shell: pwsh
         env:
@@ -47,6 +79,12 @@ jobs:
           python -c "import os,sys; sys.path.insert(0,'scripts'); from candidate_identity import candidate_fields; os.environ['CAELUM_RC_NUMBER'] = os.getenv('CAELUM_RC_NUMBER') or '1'; candidate_fields()"
           $env:CL = '/utf-8'
           $env:CMAKE_GENERATOR = 'Ninja'
+          # Keep release-mode behavior for upgrade tests. Manual and candidate
+          # builds always use the shipping optimization and ThinLTO settings.
+          if ($env:SMOKE_BUILD -eq 'true') {
+            $env:CARGO_PROFILE_RELEASE_LTO = 'off'
+            $env:CARGO_PROFILE_RELEASE_OPT_LEVEL = '1'
+          }
           $env:PATH += ";${env:ProgramFiles(x86)}\NSIS"
           if (!(Get-Command makensis -ErrorAction SilentlyContinue)) {
             choco install nsis --yes --no-progress
@@ -74,9 +112,13 @@ jobs:
           $version = python -c "import tomllib; print(tomllib.load(open('native/Cargo.toml','rb'))['package']['version'])"
           Copy-Item $installer.FullName "dist/candidate/caelum-$version-x64-setup.exe"
           python -c "import sys,json,os; sys.path.insert(0,'scripts'); from candidate_identity import candidate_fields; print(json.dumps(dict(candidate_fields(), target='windows-x64', version='$version', source=os.environ['GITHUB_SHA'])))" > dist/candidate/build-info-windows-x64.json
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.deps.outputs.cache-hit != 'true'
+        with: *dependencies
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name != 'push'
         with:
-          name: Caelum-Windows-x64
+          name: ${{ env.SMOKE_BUILD == 'true' && 'Caelum-Windows-x64-smoke' || 'Caelum-Windows-x64' }}
           compression-level: 0
           path: |
             dist/candidate/*.exe
