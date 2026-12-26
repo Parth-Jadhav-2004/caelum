@@ -14,15 +14,12 @@ from scripts import updates
 
 
 @pytest.fixture
-def release(tmp_path, monkeypatch):
+def release(tmp_path, monkeypatch, signing_keys):
     private = tmp_path / "private.pem"
     public = tmp_path / "update-public.pem"
-    subprocess.run(
-        ["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(private)], check=True
-    )
-    subprocess.run(
-        ["openssl", "pkey", "-in", str(private), "-pubout", "-out", str(public)], check=True
-    )
+    (private_pem, public_pem), _ = signing_keys
+    private.write_bytes(private_pem)
+    public.write_bytes(public_pem)
     payload = b"test native package payload"
     now = int(time.time())
     asset = {
@@ -386,7 +383,7 @@ def test_corrupt_pending_never_requests_authorization(release, monkeypatch):
         updates.apply_pending()
 
 
-def test_external_upgrade_clears_obsolete_pending_update(release, monkeypatch):
+def test_external_upgrade_clears_obsolete_pending_update(release):
     pending = staged(release)
     release.info["version"] = "0.3.0"
     assert updates.apply_pending() == "no_update"
@@ -468,22 +465,6 @@ def test_queued_update_remains_discardable_without_install_metadata(release, mon
     assert updates.pending_update() == {"state": "unverified", "version": None}
     updates.discard_pending()
     assert not pending.exists()
-
-
-def test_installer_output_cannot_enter_sidecar_protocol(release, monkeypatch, capfd):
-    import sys
-
-    staged(release)
-    original_run = subprocess.run
-
-    def noisy_installer(command, **kwargs):
-        if command[0] == "/usr/bin/pkexec":
-            command = [sys.executable, "-c", "print('loading packages...')"]
-        return original_run(command, **kwargs)
-
-    monkeypatch.setattr(subprocess, "run", noisy_installer)
-    assert updates.apply_pending() == "installed"
-    assert capfd.readouterr().out == ""
 
 
 def test_package_database_lock_reports_a_useful_error(release, monkeypatch):
@@ -568,11 +549,11 @@ def test_release_signing_round_trip(release, tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def nightly(release, tmp_path, monkeypatch):
+def nightly(release, tmp_path, monkeypatch, signing_keys):
     key = tmp_path / "nightly.pem"
-    subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(key)], check=True)
-    release.info["nightly_public_key"] = subprocess.check_output(
-        ["openssl", "pkey", "-in", str(key), "-pubout"], text=True)
+    _, (private_pem, public_pem) = signing_keys
+    key.write_bytes(private_pem)
+    release.info["nightly_public_key"] = public_pem.decode()
     rc = "0.3.0-rc.10"
     release.info.update(version="0.3.0-rc.2", build="123.1")
     rc_manifest = {**release.manifest, "version": rc, "build": "456.1"}

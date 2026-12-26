@@ -15,12 +15,22 @@ jobs:
       run:
         working-directory: native
     env:
+      # Keep the running packager in target/engine, but reuse compatible test dependencies.
+      CARGO_BUILD_BUILD_DIR: target
       CARGO_BUILD_JOBS: "3"
       CMAKE_BUILD_PARALLEL_LEVEL: "3"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Start installing the pinned Rust toolchain during cache restore
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Invoke the rustup proxy in native/ so it reads the desktop toolchain.
+          # Cargo still checks the toolchain if this warmup fails.
+          $warmup = Start-Process rustc -ArgumentList '--version' -WorkingDirectory $PWD -PassThru -WindowStyle Hidden
+          "RUST_WARMUP_PID=$($warmup.Id)" >> $env:GITHUB_ENV
       - name: Install GPUI and audio development libraries
         if: runner.os == 'Linux'
         run: |
@@ -29,13 +39,22 @@ jobs:
             libfontconfig-dev libwayland-dev libxkbcommon-dev libxcb1-dev \
             libxkbcommon-x11-dev libvulkan1 libasound2-dev libpulse-dev \
             cmake ninja-build patchelf
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
+      # Cargo 1.100 keeps each dependency's outputs and fingerprints under build/.
+      # Always rebuild Caelum and rerun native build scripts that copy shared
+      # libraries outside build/ into the profile directory for the tests.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: deps
+        with: &dependencies
           path: |
-            ~/.cargo/registry
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
             ~/.cargo/git
             native/target/packaging/cache
-          key: gpui-v2-${{ inputs.os }}-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/assets/runtimes.json') }}
+            native/target/debug/build/*
+            !native/target/debug/build/caelum-native
+            !native/target/debug/build/sherpa-onnx-sys
+            !native/target/debug/build/transcribe-cpp-sys
+          key: gpui-v4-${{ inputs.os }}-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'native/.cargo/config.toml', 'native/assets/runtimes.json') }}
       - name: Check GPUI, engine and package formats
         if: runner.os == 'Linux'
         run: cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --check
@@ -49,6 +68,12 @@ jobs:
           & (Join-Path $vs 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           $env:CL = '/utf-8'
           $env:CMAKE_GENERATOR = 'Ninja'
+          Get-Process -Id $env:RUST_WARMUP_PID -ErrorAction SilentlyContinue | Wait-Process
+          rustc --version
           cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --check
       - run: git diff --exit-code --name-status HEAD --
         working-directory: .
+      # PR caches are private to one merge ref and evict dependencies shared by all PRs.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/dev' && steps.deps.outputs.cache-hit != 'true'
+        with: *dependencies

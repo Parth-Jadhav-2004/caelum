@@ -34,9 +34,12 @@ impl Drop for Chunks {
     }
 }
 impl Chunks {
+    pub(crate) fn enabled(cfg: &Config) -> bool {
+        cfg.app.strategy == "chunked" && cfg.stt.engine == "online" && cfg.stt.fallback == "none"
+    }
+
     pub fn start(cfg: &Config, online: Online) -> Option<Self> {
-        if cfg.app.strategy != "chunked" || cfg.stt.engine != "online" || cfg.stt.fallback != "none"
-        {
+        if !Self::enabled(cfg) {
             return None;
         }
         let (jobs, rx) = async_channel::unbounded::<Job>();

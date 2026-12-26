@@ -159,12 +159,6 @@ p {
 .github:hover {
   background: #252525;
 }
-small {
-  display: block;
-  color: var(--muted);
-  font-size: 14px;
-  margin-top: 18px;
-}
 .down {
   position: absolute;
   bottom: 32px;
@@ -177,7 +171,7 @@ small {
   grid-template-columns: 26% 68%;
   gap: 6%;
   padding: 90px 0;
-  align-items: center;
+  align-items: start;
 }
 h2 {
   font-size: clamp(48px, 5vw, 86px);
@@ -186,8 +180,8 @@ h2 {
 .faq p {
   font-size: 17px;
   color: var(--muted);
-  max-width: 380px;
-  margin: 20px 0 26px;
+  max-width: 55ch;
+  margin: 0 0 26px;
 }
 .tabs {
   gap: 5px;
@@ -199,9 +193,6 @@ h2 {
   padding: 12px;
 }
 
-.faq {
-  align-items: start;
-}
 h3 button {
   padding: 22px 0;
   width: 100%;
@@ -214,11 +205,6 @@ h3 button[data-state="open"] svg {
 }
 .question {
   border-bottom: 1px solid var(--line);
-}
-
-.faq p {
-  max-width: 55ch;
-  margin-top: 0;
 }
 
 .downloads {
@@ -253,13 +239,11 @@ h3 button[data-state="open"] svg {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  padding: 6px 0;
 }
 .copy {
   font-size: 14px;
   margin-bottom: 16px;
-}
-.copy div {
-  padding: 6px 0;
 }
 .copy button {
   padding: 6px;
@@ -296,9 +280,6 @@ code {
   }
   header nav {
     margin-left: auto;
-    margin-right: 18px;
-    gap: 18px;
-    font-size: 14px;
   }
   header nav a:nth-child(2),
   header nav a:last-child,
@@ -324,17 +305,6 @@ code {
     min-height: 46px;
     padding: 0 15px;
     gap: 6px;
-  }
-  small {
-    font-size: 13px;
-    margin-top: 14px;
-  }
-
-}
-@media (max-width: 360px) {
-  .tabs button {
-    padding: 10px 6px;
-    font-size: 13px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -493,7 +463,7 @@ nav a:hover,
 }
 .frontEdge {
   aspect-ratio: 1376/55;
-  background: url("/front-edge.png") 31.91% 46.5% / 125.51% auto
+  background: url("./public/front-edge.png") 31.91% 46.5% / 125.51% auto
     no-repeat;
   mix-blend-mode: screen;
 }
@@ -502,7 +472,7 @@ nav a:hover,
   inset: 3.36% 1.8% 1.5%;
   overflow: hidden;
   border-radius: 1.25cqw;
-  background: #151719 url("/wallpaper.webp") center/100% 100% no-repeat;
+  background: #151719 url("./public/wallpaper.webp") center/100% 100% no-repeat;
   color: #202124;
 }
 .appWindow {
@@ -552,7 +522,7 @@ nav a:hover,
   width: clamp(46px, 11cqw, 120px);
   border-radius: 999px;
   background: #18181b;
-  fill: #e7e7ea;
+  fill: white;
   box-shadow: 0 2px 8px #0005;
 }
 .keys {
@@ -583,10 +553,6 @@ kbd {
   background: white;
   color: #18181b;
   box-shadow: none;
-}
-[data-phase="starting"] .meter,
-[data-phase="listening"] .meter {
-  fill: white;
 }
 [data-phase="inserted"] .keys {
   opacity: 0;

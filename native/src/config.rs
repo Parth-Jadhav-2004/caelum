@@ -93,6 +93,14 @@ pub struct Speech {
     pub overlap_seconds: f64,
     pub concurrency: u32,
 }
+impl Speech {
+    pub(crate) fn decoder_threads(&self) -> usize {
+        match self.local_threads {
+            0 => crate::models::logical_cores().saturating_sub(1).clamp(1, 4),
+            n => n as usize,
+        }
+    }
+}
 impl Default for Speech {
     fn default() -> Self {
         Self {
@@ -331,18 +339,12 @@ impl Config {
             ),
             "Unknown reasoning effort."
         );
-        validate_shortcut(&a.hotkey)?;
+        let first = shortcut_parts(&a.hotkey)?;
         if !a.alternate_hotkey.is_empty() {
-            validate_shortcut(&a.alternate_hotkey)?;
-            let parts = |key: &str| {
-                key.split('+')
-                    .map(|v| v.trim().to_uppercase())
-                    .collect::<std::collections::BTreeSet<_>>()
-            };
-            let first = parts(&a.hotkey);
-            let other = parts(&a.alternate_hotkey);
+            let other = shortcut_parts(&a.alternate_hotkey)?;
             ensure!(
-                !first.is_subset(&other) && !other.is_subset(&first),
+                first.iter().any(|key| !other.contains(key))
+                    && other.iter().any(|key| !first.contains(key)),
                 "Choose distinct shortcuts without overlapping key combinations."
             );
         }
@@ -374,6 +376,10 @@ pub fn validate_url(url: &str) -> Result<reqwest::Url> {
 }
 
 pub fn validate_shortcut(hotkey: &str) -> Result<()> {
+    shortcut_parts(hotkey).map(|_| ())
+}
+
+fn shortcut_parts(hotkey: &str) -> Result<Vec<&str>> {
     let parts: Vec<_> = hotkey.split('+').map(str::trim).collect();
     ensure!(
         parts.len() >= 2 && parts.len() <= 5,
@@ -393,7 +399,7 @@ pub fn validate_shortcut(hotkey: &str) -> Result<()> {
         );
         ensure!(!parts[..i].contains(key), "A shortcut cannot repeat a key.");
     }
-    Ok(())
+    Ok(parts)
 }
 
 #[cfg(test)]
@@ -449,10 +455,12 @@ mod tests {
             for theme in ["system", "light", "dark"] {
                 settings.desktop.color_theme = palette.into();
                 settings.desktop.theme = theme.into();
-                profile.save(&settings)?;
-                assert_eq!(profile.load()?, settings);
+                settings.validate()?;
             }
         }
+        // Exercise persistence once with non-default settings.
+        profile.save(&settings)?;
+        assert_eq!(profile.load()?, settings);
         let before = std::fs::read(&profile.settings)?;
         settings.app.recording_mode = "invalid".into();
         assert!(profile.save(&settings).is_err());
@@ -481,6 +489,9 @@ mod tests {
             "[app]\nunknown=1",
             "[stt]\nconcurrency=0",
             "[app]\nhotkey='CTRL + CTRL'",
+            "[app]\nhotkey='CTRL + ALT'\nalternate_hotkey='ALT + CTRL'",
+            "[app]\nhotkey='CTRL + F7'\nalternate_hotkey='SHIFT + CTRL + F7'",
+            "[app]\nhotkey='SHIFT + CTRL + F7'\nalternate_hotkey='CTRL + F7'",
             "[stt]\nbase_url='http://example.org'",
             "[stt]\nbase_url='https://key@example.org'",
             "[desktop]\nstt_usd_per_hour=nan",

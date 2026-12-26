@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -59,7 +60,7 @@ def test_arch_recipe_binds_source(arch_recipe):
 
 
 @pytest.fixture
-def release_candidate(tmp_path, monkeypatch):
+def release_candidate(tmp_path, monkeypatch, signing_keys):
     root = tmp_path / "source"
     root.mkdir()
     actual = Path(__file__).resolve().parents[1]
@@ -79,29 +80,18 @@ def release_candidate(tmp_path, monkeypatch):
     (root / "CHANGELOG.md").write_text(
         f"# Changelog\n\n## {value}\n\nVerified user-visible changes.\n"
     )
+    (stable_key, stable_public), (nightly_key, nightly_public) = signing_keys
     key = tmp_path / "private.pem"
-    subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(key)], check=True)
-    subprocess.run(
-        [
-            "openssl",
-            "pkey",
-            "-in",
-            str(key),
-            "-pubout",
-            "-out",
-            str(root / "native/assets/update-public.pem"),
-        ],
-        check=True,
-    )
-    nightly_key = tmp_path / "nightly.pem"
-    subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(nightly_key)], check=True)
-    nightly_public = subprocess.check_output(["openssl", "pkey", "-in", str(nightly_key), "-pubout"], text=True)
-    identity = {"rc_number": "1", "build": "123.1", "nightly_public_key": nightly_public.strip(),
+    key.write_bytes(stable_key)
+    (root / "native/assets/update-public.pem").write_bytes(stable_public)
+    (tmp_path / "nightly.pem").write_bytes(nightly_key)
+    identity = {"rc_number": "1", "build": "123.1", "nightly_public_key": nightly_public.decode().strip(),
                 "sha": "a" * 40, "version": value, "run_id": "123", "run_attempt": "1",
                 "rustup_bootstrap": rustup_bootstrap.identity()}
     monkeypatch.setattr(candidate, "source_identity", lambda: identity)
     assets = tmp_path / "assets"
     assets.mkdir()
+    locks = {name: candidate.digest(root / name)["sha256"] for name in candidate.LOCKS}
     for target, name in candidate.package_names(value).items():
         (assets / name).write_bytes(f"package for {target}".encode())
         info = {
@@ -110,10 +100,7 @@ def release_candidate(tmp_path, monkeypatch):
             "package": name,
             "asset": candidate.digest(assets / name),
             "checks": ["package-install", "native-tests", "isolated-catalog", "gpui-meter"],
-            "locks": {
-                name: candidate.digest(root / name)["sha256"]
-                for name in candidate.LOCKS
-            },
+            "locks": locks,
         }
         (assets / f"build-info-{target}.json").write_text(json.dumps(info))
     (assets / "build-info-windows-x64.json").write_text(json.dumps({
@@ -125,6 +112,22 @@ def release_candidate(tmp_path, monkeypatch):
     return assets, identity, key
 
 
+def test_release_state_uses_one_paginated_snapshot(monkeypatch):
+    draft = {"tag_name": "v1.0.0", "draft": True, "prerelease": False}
+    stable = {"tag_name": "v0.5.9", "draft": False, "prerelease": False}
+    pages = [[stable, {**stable, "tag_name": "v2.0.0", "prerelease": True}],
+             [draft, {**stable, "tag_name": "v0.1.0"}]]
+    calls = []
+
+    def listing(command, **kwargs):
+        calls.append(command)
+        return json.dumps(pages)
+
+    monkeypatch.setattr(subprocess, "check_output", listing)
+    assert publisher.GitHub().release_state("v1.0.0") == (draft, (0, 5, 9))
+    assert len(calls) == 1 and "--paginate" in calls[0] and "--slurp" in calls[0]
+
+
 class GitHub:
     def __init__(self):
         self.info = None
@@ -133,9 +136,10 @@ class GitHub:
         self.upload_count = 0
         self.interrupt = False
         self.publish_count = 0
+        self.latest = None
 
-    def latest_version(self):
-        return None
+    def release_state(self, tag):
+        return self.release(tag), self.latest
 
     def ensure_tag(self, tag, sha):
         if self.tag_sha and self.tag_sha != sha:
@@ -166,6 +170,9 @@ class GitHub:
     def download(self, tag, name, directory):
         (directory / name).write_bytes(self.assets[name])
 
+    def asset_stream(self, tag, name):
+        return io.BytesIO(self.assets[name])
+
     def publish(self, tag):
         self.info["draft"] = False
         self.publish_count += 1
@@ -180,6 +187,44 @@ class PrereleaseGitHub(GitHub):
 
     def release(self, tag):
         return self.info if getattr(self, "tag", None) == tag else None
+
+
+@pytest.mark.parametrize("change", ["exact", "short", "long", "same-size"])
+def test_reconcile_checks_stream_even_when_api_size_matches(monkeypatch, change):
+    github = GitHub()
+    data = b"x" * (1024 * 1024 + 1)
+    github.assets["package"] = data
+    expected = {"package": {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}}
+    payload = {
+        "exact": data, "short": data[:-1], "long": data + b"extra", "same-size": data[:-1] + b"y",
+    }[change]
+
+    class Download(io.BytesIO):
+        def read(self, size=-1):
+            assert 0 < size <= 1024 * 1024
+            assert self.tell() + size <= len(data) + 1
+            return super().read(size)
+
+    monkeypatch.setattr(github, "asset_stream", lambda tag, name: Download(payload))
+    error = pytest.raises(ValueError, match="differs|exceeds")
+    with nullcontext() if change == "exact" else error:
+        assert publisher.reconcile(github, "tag", expected, {"id": 1, "draft": True}) == {"package"}
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_asset_stream_preserves_binary_and_requires_success(monkeypatch, status):
+    popen = subprocess.Popen
+
+    def download(command, **kwargs):
+        assert command == ["gh", "release", "download", "tag", "--pattern", "pkg", "--output", "-"]
+        script = f"import sys; sys.stdout.buffer.write(bytes(range(256))); sys.exit({status})"
+        return popen([sys.executable, "-c", script], **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", download)
+    github = publisher.GitHub()
+    with pytest.raises(subprocess.CalledProcessError) if status else nullcontext():
+        with github.asset_stream("tag", "pkg") as stream:
+            assert stream.read() == bytes(range(256))
 
 
 def publish_preview(data, github, rc_number="1"):
@@ -276,21 +321,19 @@ def test_another_rc_does_not_satisfy_production_testing_gate(release_candidate):
                                identity["run_attempt"], "2", github)
 
 
-def test_testing_rejects_a_version_already_in_production(release_candidate, monkeypatch):
+def test_testing_rejects_a_version_already_in_production(release_candidate):
     github = PrereleaseGitHub()
-    monkeypatch.setattr(github, "latest_version", lambda: (999, 0, 0))
+    github.latest = (999, 0, 0)
     with pytest.raises(ValueError, match="above production"):
         publish_preview(release_candidate, github)
     assert github.info is None and not github.assets
 
 
-def test_published_testing_rerun_after_production_remains_an_immutable_noop(
-    release_candidate, monkeypatch,
-):
+def test_published_testing_rerun_after_production_remains_an_immutable_noop(release_candidate):
     github = PrereleaseGitHub()
     publish_preview(release_candidate, github)
     uploads = github.upload_count
-    monkeypatch.setattr(github, "latest_version", lambda: (999, 0, 0))
+    github.latest = (999, 0, 0)
     publish_preview(release_candidate, github)
     assert github.upload_count == uploads and github.publish_count == 1
 
@@ -511,9 +554,21 @@ def test_candidate_verification_rejects_bad_evidence(release_candidate, failure)
         candidate.verify(assets, identity["sha"], identity["run_id"], identity["run_attempt"], now)
 
 
-def test_promotion_cannot_roll_back_latest_stable(release_candidate, monkeypatch):
+def test_candidate_checks_locks_on_the_last_target(release_candidate):
+    assets, identity, _ = release_candidate
+    target = next(reversed(candidate.package_names(identity["version"])))
+    record = assets / f"build-info-{target}.json"
+    info = json.loads(record.read_text())
+    info["locks"]["uv.lock"] = "0" * 64
+    record.write_text(json.dumps(info))
+    (assets / "candidate.json").unlink()
+    with pytest.raises(ValueError, match="Candidate lockfile mismatch"):
+        candidate.assemble(assets)
+
+
+def test_promotion_cannot_roll_back_latest_stable(release_candidate):
     github = GitHub()
-    monkeypatch.setattr(github, "latest_version", lambda: (999, 0, 0))
+    github.latest = (999, 0, 0)
     with pytest.raises(ValueError, match="older stable"):
         promote(release_candidate, github)
     assert github.info is None and not github.assets

@@ -7,6 +7,16 @@ pub(super) const PROVIDERS: &[(&str, &str)] = &[
     ("custom", "Custom provider"),
 ];
 
+pub(super) const LANGUAGES: &[(&str, &str)] = &[
+    ("", "Auto"),
+    ("en", "English"),
+    ("hi", "Hindi"),
+    ("es", "Spanish"),
+    ("fr", "French"),
+    ("de", "German"),
+    ("ja", "Japanese"),
+];
+
 pub(super) fn provider_id(url: &str) -> &'static str {
     match url.trim().trim_end_matches('/') {
         online::GROQ => "groq",
@@ -222,21 +232,7 @@ impl Workspace {
             .child(self.setting(
                 "Language",
                 "",
-                self.dropdown(
-                    "language",
-                    "Language",
-                    &lang,
-                    &[
-                        ("", "Auto"),
-                        ("en", "English"),
-                        ("hi", "Hindi"),
-                        ("es", "Spanish"),
-                        ("fr", "French"),
-                        ("de", "German"),
-                        ("ja", "Japanese"),
-                    ],
-                    cx,
-                ),
+                self.dropdown("language", "Language", &lang, LANGUAGES, cx),
                 true,
             ))
     }

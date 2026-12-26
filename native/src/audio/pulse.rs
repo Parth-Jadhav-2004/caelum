@@ -47,7 +47,7 @@ async fn sources() -> Option<Vec<Source>> {
     if !installed("pactl") || !installed("parec") {
         return None;
     }
-    let response = run_command("pactl", &["--format=json", "list", "sources"], None)
+    let response = run_command("pactl", &["--format=json", "list", "sources"])
         .await
         .ok()?;
     let mut list: Vec<Source> = serde_json::from_str(&response).ok()?;
@@ -131,9 +131,7 @@ pub(super) fn resolve(selection: Option<&Microphone>) -> Result<Option<String>> 
             return Ok(None);
         };
         let default = if selection.is_none() {
-            run_command("pactl", &["get-default-source"], None)
-                .await
-                .ok()
+            run_command("pactl", &["get-default-source"]).await.ok()
         } else {
             None
         };

@@ -2,6 +2,19 @@ use super::*;
 use chrono::DateTime;
 use std::cell::Cell;
 
+const HOME_HISTORY_ROWS: u32 = 3;
+
+impl Page {
+    pub(super) fn history_limit(self, latest: Option<&Entry>, limit: u32) -> u32 {
+        // Insertion help also looks for an undelivered result beyond the preview.
+        if self == Self::Home && latest.is_none_or(|entry| entry.copied == 0) {
+            HOME_HISTORY_ROWS
+        } else {
+            limit
+        }
+    }
+}
+
 fn insertion_help(entry: &Entry, activity: &activity::Activity) -> Option<&'static str> {
     if entry.copied == 0 {
         return None;
@@ -651,7 +664,7 @@ impl Workspace {
                 vstack().gap(px(12.)).children(
                     entries
                         .iter()
-                        .take(3)
+                        .take(HOME_HISTORY_ROWS as usize)
                         .map(|entry| self.history_row(entry, None, cx)),
                 )
             } else {
@@ -1043,7 +1056,16 @@ fn delete_cmd(id: Option<String>) -> Cmd {
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, activity, insertion_help};
+    use super::{Entry, Page, activity, insertion_help};
+
+    #[test]
+    fn only_home_limits_history_to_the_preview() {
+        assert_eq!(Page::Home.history_limit(None, 50), 3);
+        assert_eq!(Page::Home.history_limit(Some(&Entry::default()), 50), 3);
+        assert_eq!(Page::History.history_limit(None, 50), 50);
+        assert_eq!(Page::History.history_limit(None, 100), 100);
+        assert_eq!(Page::Insights.history_limit(None, 50), 50);
+    }
 
     #[test]
     fn insertion_help_only_suggests_copy_for_current_saved_results() {
@@ -1054,10 +1076,12 @@ mod tests {
             ..Default::default()
         };
         assert!(!insertion_help(&entry, &activity).unwrap().contains("Copy"));
-        activity.rows = Some(vec![Entry {
-            id: entry.id.clone(),
-            ..Default::default()
-        }]);
+        let limit = Page::Home.history_limit(Some(&entry), 50);
+        assert_eq!(limit, 50);
+        let mut rows = vec![Entry::default(); 3];
+        rows.push(entry.clone());
+        rows.truncate(limit as usize);
+        activity.rows = Some(rows);
         assert!(
             insertion_help(&entry, &activity)
                 .unwrap()

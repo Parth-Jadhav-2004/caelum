@@ -255,15 +255,7 @@ impl Workspace {
                         "language",
                         "Dictation language",
                         &self.value("language", cx),
-                        &[
-                            ("", "Auto"),
-                            ("en", "English"),
-                            ("hi", "Hindi"),
-                            ("es", "Spanish"),
-                            ("fr", "French"),
-                            ("de", "German"),
-                            ("ja", "Japanese"),
-                        ],
+                        settings::LANGUAGES,
                         cx,
                     )),
             )

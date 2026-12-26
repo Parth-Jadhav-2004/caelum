@@ -46,8 +46,7 @@ impl Engine {
         check(&stop)
     }
     pub fn chunks(&self, cfg: &Config) -> Option<Chunks> {
-        if cfg.app.strategy == "chunked" && cfg.stt.engine == "online" && cfg.stt.fallback == "none"
-        {
+        if Chunks::enabled(cfg) {
             Chunks::start(cfg, self.online().ok()?.clone())
         } else {
             None
@@ -123,6 +122,33 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_chunked_cloud_without_fallback_initializes_uploads() {
+        let root = tempfile::tempdir().unwrap();
+        let profile = Profile::open(Some(root.path().into())).unwrap();
+        for (route, fallback) in [
+            ("local", "none"),
+            ("local", "online"),
+            ("online", "local"),
+            ("online", "none"),
+        ] {
+            for strategy in ["single", "chunked"] {
+                let engine = Engine::new(profile.clone());
+                let mut cfg = Config::default();
+                cfg.app.strategy = strategy.into();
+                cfg.stt.engine = route.into();
+                cfg.stt.fallback = fallback.into();
+                let expected = (strategy, route, fallback) == ("chunked", "online", "none");
+                assert_eq!(engine.chunks(&cfg).is_some(), expected);
+                assert_eq!(engine.online.get().is_some(), expected);
+                assert_eq!(
+                    Chunks::start(&cfg, Online::new(profile.clone()).unwrap()).is_some(),
+                    expected
+                );
+            }
+        }
+    }
+
     #[test]
     fn offline_missing_model_and_cancellation_never_init_network() {
         let root = tempfile::tempdir().unwrap();

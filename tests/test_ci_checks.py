@@ -15,6 +15,13 @@ FULL = PACKAGE | {"python", "website"}
     [
         (["README.md"], set()),
         (["docs/install.md", "docs/media/dictation.gif"], set()),
+        (["README.md", "docs/media/downloads/windows-x64.svg", "docs/releasing.md"], set()),
+        ([".github/ISSUE_TEMPLATE/bug.yml"], set()),
+        ([".github/pull_request_template.md"], set()),
+        ([".github/pull_request_template.md", ".github/workflows/publish.yml"], {"python"}),
+        (["docs/media/downloads/debian-12.svg", "website/mark.svg"], DESKTOP | {"website"}),
+        (["docs/media/downloads/unknown.bin"], FULL),
+        ([".github/workflows/unknown.yml"], FULL),
         (["docs/privacy.md", "CHANGELOG.md"], {"website"}),
         (["website/app.jsx", "website/package-lock.json"], {"website"}),
         (["scripts/update-website-release.py"], {"website", "python"}),
@@ -34,6 +41,7 @@ FULL = PACKAGE | {"python", "website"}
         (["website/app.jsx", "native/src/ui/setup.rs"], DESKTOP | {"website"}),
         (["website/app.jsx", "native/assets/update-trust.json"], FULL),
         ([".github/workflows/ci.yml"], FULL),
+        ([".github/workflows/warm-gpui.yml"], FULL),
         (["uv.lock"], {"python"}),
         (["scripts/updates.py"], {"python", "website"}),
         (["unknown-build-input"], FULL),
@@ -94,6 +102,9 @@ def test_candidate_is_manual_and_runs_full_checks_and_packages():
     assert "separate_installer: true" in release
     assert "uses: ./.github/workflows/windows.yml" in release
     assert "rc_number: ${{ needs.identity.outputs.rc }}" in release
+    package, assemble = release.split("\n  package:\n", 1)[1].split("\n  assemble:\n", 1)
+    assert "    needs: identity\n" in package
+    assert "    needs: [checks, package, windows, identity]\n" in assemble
     for target in ["ubuntu-24.04", "ubuntu-26.04", "debian-12", "arch", "fedora-43"]:
         assert f"target: {target}," in release
 
@@ -150,20 +161,27 @@ def results(selected):
     }
 
 
-@pytest.mark.parametrize("selected", [set(), {"website"}, DESKTOP, FULL])
+@pytest.mark.parametrize("selected", [set(), DESKTOP, FULL])
 def test_intentional_skips(selected):
     validate(results(selected), False)
 
 
 @pytest.mark.parametrize("job", sorted(FULL | {"changes", "source"}))
-@pytest.mark.parametrize("result", ["failure", "cancelled", "skipped", None])
-def test_applicable_job_must_succeed(job, result):
+def test_applicable_job_cannot_be_skipped(job):
+    needs = results(FULL)
+    needs[job]["result"] = "skipped"
+    with pytest.raises(ValueError, match=job):
+        validate(needs, False)
+
+
+@pytest.mark.parametrize("result", ["failure", "cancelled", None])
+def test_unsuccessful_or_missing_result_is_rejected(result):
     needs = results(FULL)
     if result is None:
-        del needs[job]
+        del needs["windows"]
     else:
-        needs[job]["result"] = result
-    with pytest.raises((KeyError, ValueError)):
+        needs["windows"]["result"] = result
+    with pytest.raises(ValueError, match="windows"):
         validate(needs, False)
 
 
@@ -178,5 +196,3 @@ def test_candidate_has_separate_installer_gate():
     needs = results(FULL)
     needs["installer"]["result"] = "skipped"
     validate(needs, True)
-    with pytest.raises(ValueError):
-        validate(needs, False)

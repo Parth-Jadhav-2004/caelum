@@ -228,9 +228,6 @@ impl Local {
                     check(&stop)?;
                     let mut loaded = d.status();
                     loaded.decode_ms = began.elapsed().as_secs_f64() * 1000.;
-                    if !t.text.is_empty() {
-                        let _ = save_stats(&p, &loaded);
-                    }
                     worker.publish(loaded);
                     Ok(t)
                 })();
@@ -340,18 +337,6 @@ impl Local {
         }
     }
 }
-fn save_stats(p: &Profile, loaded: &Loaded) -> anyhow::Result<()> {
-    let path = p.data.join("models/stats.json");
-    let mut map = crate::profile::read_private(&path, true)?
-        .and_then(|b| serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&b).ok())
-        .unwrap_or_default();
-    map.insert(
-        loaded.id.clone(),
-        serde_json::json!({"decode_ms":loaded.decode_ms}),
-    );
-    crate::profile::write_private(&path, &serde_json::to_vec(&map)?)
-}
-
 #[cfg(not(feature = "local"))]
 struct Decoder;
 #[cfg(not(feature = "local"))]
@@ -462,11 +447,7 @@ mod native {
                 language = "en".into();
             }
             let dir = model.path(p);
-            let threads = if cfg.local_threads == 0 {
-                models::logical_cores().saturating_sub(1).clamp(1, 4) as i32
-            } else {
-                cfg.local_threads as i32
-            };
+            let threads = cfg.decoder_threads() as i32;
             #[cfg(windows)]
             runtime(cuda.then(|| crate::models::nvidia::directory(p).join("lib")))
                 .map_err(|_| Failure::LocalSetup)?;
@@ -1286,6 +1267,7 @@ mod tests {
             phrases(&format!("{}abc", "ø".repeat(4000))),
             ["ø".repeat(128)]
         );
+        assert_eq!(filter("[Music]", ""), "");
         assert_eq!(filter("___ …!", "___"), "");
         assert_eq!(filter("\u{0345}", ""), "");
         assert_eq!(
@@ -1302,8 +1284,5 @@ mod tests {
         );
         assert!(looping(&"test ".repeat(10), 16000));
         assert!(!looping("a short dictation", 16000));
-        assert_eq!(filter("One, two. Some text", "one, two"), "Some text");
-        assert_eq!(filter("One", "one"), "One");
-        assert_eq!(filter("[Music]", ""), "");
     }
 }

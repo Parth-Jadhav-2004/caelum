@@ -92,18 +92,9 @@ pub(super) fn blocks(old: &[String], new: &[String], layout: bool) -> Option<Vec
         }
     }
     found.sort_unstable_by_key(|block| block.old);
-    let mut result: Vec<Block> = Vec::with_capacity(found.len());
-    for block in found {
-        if let Some(last) = result.last_mut()
-            && last.old + last.len == block.old
-            && last.new + last.len == block.new
-        {
-            last.len += block.len;
-        } else {
-            result.push(block);
-        }
-    }
-    Some(result)
+    // Each anchor already consumed every matching neighbor on both sides
+    // before its remaining left and right ranges were searched.
+    Some(found)
 }
 
 #[cfg(test)]
@@ -121,6 +112,23 @@ mod tests {
                 old: 0,
                 new: 2,
                 len: 2
+            }]
+        );
+    }
+
+    #[test]
+    fn popular_tokens_extend_anchors_without_leaving_adjacent_blocks() {
+        let mut old = vec!["and".to_owned(); 205];
+        old[100] = "anchor".into();
+        let mut new = old.clone();
+        new[201] = "or".into();
+        let matches = blocks(&old, &new, true).unwrap();
+        assert_eq!(
+            matches,
+            [Block {
+                old: 0,
+                new: 0,
+                len: 201
             }]
         );
     }

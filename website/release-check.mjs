@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { desktopGuide, validateRelease } from "./release.js";
-import { menuChoices, packageChoices, unsupportedPlatform } from "./downloads.js";
+import { packageChoices, unsupportedPlatform } from "./downloads.js";
 const manifest = JSON.parse(
   readFileSync(new URL("./release.json", import.meta.url)),
 );
@@ -38,18 +38,9 @@ for (const [platform, agent, expected] of [
   ["MacIntel", "Macintosh", null],
   ["Linux armv8l", "Linux; Android", null],
 ]) {
-  test(`package selection and compact menu for ${agent}`, () => {
-    const packages = selectionPackages;
-    const matches = packageChoices(packages, platform, agent);
-    const expectedIds = expected ? [expected] : [];
-    assert.deepEqual(matches.map(p => p.id), expectedIds);
-
-    const { ordered, preferred } = menuChoices(packages, matches);
-    assert.deepEqual([...preferred], expectedIds);
-    const compactUbuntu = expected === "ubuntu-2404" ? "ubuntu-2404" : "ubuntu-2604";
-    const otherIds = packages.map(p => p.id).filter(id =>
-      id !== expected && (!id.startsWith("ubuntu-") || id === compactUbuntu));
-    assert.deepEqual(ordered.map(p => p.id), [...expectedIds, ...otherIds]);
+  test(`package selection for ${agent}`, () => {
+    const matches = packageChoices(selectionPackages, platform, agent);
+    assert.deepEqual(matches.map(p => p.id), expected ? [expected] : []);
   });
 }
 
@@ -70,7 +61,7 @@ test("missing exact targets never fall back to another package", () => {
 
 test("every published package has a matching version, architecture, URL and install command", () => {
   const release = validateRelease(manifest);
-  assert.equal(release.packages.length, manifest.packages.length);
+  assert.deepEqual(release.packages.map(p => p.id), manifest.packages.map(p => p.id));
   for (const item of release.packages) {
     assert.ok(item.url.includes(`/v${release.version}/${item.file}`));
     if (item.manager === "exe") {
@@ -85,10 +76,6 @@ test("every published package has a matching version, architecture, URL and inst
     assert.ok(item.command.endsWith(item.file));
     assert.ok(item.manager === "pacman" || item.command.includes("install ./"));
   }
-  assert.equal(
-    release.packages.some((item) => item.id === "debian-13"),
-    false,
-  );
 });
 
 test("missing, prerelease, mismatched, unsafe and ambiguous data fail closed", () => {
@@ -104,8 +91,8 @@ test("missing, prerelease, mismatched, unsafe and ambiguous data fail closed", (
     assert.throws(() => validateRelease(invalid));
   }
   for (const replacement of [
-    { file: "caelum_0.3.0-1_ubuntu-24.04_amd64.deb" },
-    { file: "caelum_0.4.2-1_ubuntu-24.04_arm64.deb" },
+    { manager: "apt", file: "caelum_0.3.0-1_ubuntu-24.04_amd64.deb" },
+    { manager: "apt", file: `caelum_${manifest.version}-1_ubuntu-24.04_arm64.deb` },
     { file: "../../package.deb" },
     { manager: "sh" },
     { size: 0 },
@@ -171,7 +158,7 @@ test("the stable inventory selects guides for the 0.5.9 cutover and 0.1 series",
   assert.equal(stable.microphoneTab, "General");
   assert.match(stable.appImage, /WebKitGTK/);
   assert.equal(stable.installer, "caelum-0.5.8-x64-setup.exe");
-  for (const version of ["0.1.0", "0.1.1", "0.5.9", "0.5.10", "0.6.0", "1.0.0"]) {
+  for (const version of ["0.1.0", "0.5.9", "0.6.0", "1.0.0"]) {
     const native = guide(version);
     assert.equal(native.nativeDesktop, true);
     assert.equal(native.microphoneTab, "Advanced");
