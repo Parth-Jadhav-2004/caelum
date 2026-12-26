@@ -380,8 +380,19 @@ impl Model {
         }
         Ok(())
     }
+    #[cfg(any(feature = "desktop", test))]
     pub fn partial(&self, p: &Profile) -> u64 {
         let dir = p.data.join("models/.download").join(&self.id);
+        // Most models in a catalog refresh have no staging directory.
+        if dir
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            return 0;
+        }
+        self.partial_in(&dir)
+    }
+    fn partial_in(&self, dir: &Path) -> u64 {
         let length = |path: PathBuf| {
             path.symlink_metadata()
                 .ok()
@@ -542,7 +553,7 @@ impl Model {
                 done: 0,
                 last: Instant::now() - Duration::from_secs(1),
             };
-            let needed = total.saturating_sub(self.partial(p))
+            let needed = total.saturating_sub(self.partial_in(&work))
                 + 200_000_000
                 + if matches!(source, Source::Archive { .. }) {
                     self.disk_bytes
@@ -837,6 +848,31 @@ mod tests {
             crate::profile::write_private(&path, invalid.as_bytes())?;
             assert_eq!(pending_selection(&open()?)?, None);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn partial_rechecks_missing_staging_and_counts_each_weight_once() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let p = Profile::open(Some(root.path().to_owned()))?;
+        let model = find("parakeet-v3").unwrap();
+        let dir = p.data.join("models/.download").join(&model.id);
+        assert_eq!(model.partial(&p), 0);
+        assert!(!dir.exists());
+
+        let install = dir.join("install");
+        fs::create_dir_all(&install)?;
+        let first = &model.files[0].path;
+        let second = &model.files[1].path;
+        fs::write(install.join(first), [0; 5])?;
+        fs::write(dir.join(format!("{first}.part")), [0; 2])?;
+        fs::write(install.join(second), [0; 1])?;
+        fs::write(dir.join(format!("{second}.part")), [0; 3])?;
+        let archive = dir.join("archive.tar.bz2.part");
+        fs::write(&archive, [0; 7])?;
+        assert_eq!(model.partial(&p), 8);
+        fs::write(&archive, [0; 10])?;
+        assert_eq!(model.partial(&p), 10);
         Ok(())
     }
 
