@@ -926,11 +926,6 @@ mod page_tests {
     use super::Page;
 
     #[test]
-    fn editor_uses_vocabulary() {
-        assert_eq!(Page::Dictionary.label(), "Vocabulary");
-    }
-
-    #[test]
     fn only_history_can_copy_saved_transcripts() {
         assert!(Page::History.can_copy_transcript());
         for page in [

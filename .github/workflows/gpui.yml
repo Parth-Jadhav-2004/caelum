@@ -23,6 +23,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Start installing the pinned Rust toolchain during cache restore
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Invoke the rustup proxy in native/ so it reads the desktop toolchain.
+          # Cargo still checks the toolchain if this warmup fails.
+          $warmup = Start-Process rustc -ArgumentList '--version' -WorkingDirectory $PWD -PassThru -WindowStyle Hidden
+          "RUST_WARMUP_PID=$($warmup.Id)" >> $env:GITHUB_ENV
       - name: Install GPUI and audio development libraries
         if: runner.os == 'Linux'
         run: |
@@ -60,6 +68,8 @@ jobs:
           & (Join-Path $vs 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           $env:CL = '/utf-8'
           $env:CMAKE_GENERATOR = 'Ninja'
+          Get-Process -Id $env:RUST_WARMUP_PID -ErrorAction SilentlyContinue | Wait-Process
+          rustc --version
           cargo run --locked --target-dir target/engine --no-default-features --features package --bin caelum-package -- --check
       - run: git diff --exit-code --name-status HEAD --
         working-directory: .

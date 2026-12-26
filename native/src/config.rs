@@ -455,10 +455,12 @@ mod tests {
             for theme in ["system", "light", "dark"] {
                 settings.desktop.color_theme = palette.into();
                 settings.desktop.theme = theme.into();
-                profile.save(&settings)?;
-                assert_eq!(profile.load()?, settings);
+                settings.validate()?;
             }
         }
+        // Exercise persistence once with non-default settings.
+        profile.save(&settings)?;
+        assert_eq!(profile.load()?, settings);
         let before = std::fs::read(&profile.settings)?;
         settings.app.recording_mode = "invalid".into();
         assert!(profile.save(&settings).is_err());

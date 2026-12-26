@@ -60,7 +60,7 @@ def test_arch_recipe_binds_source(arch_recipe):
 
 
 @pytest.fixture
-def release_candidate(tmp_path, monkeypatch):
+def release_candidate(tmp_path, monkeypatch, signing_keys):
     root = tmp_path / "source"
     root.mkdir()
     actual = Path(__file__).resolve().parents[1]
@@ -80,29 +80,18 @@ def release_candidate(tmp_path, monkeypatch):
     (root / "CHANGELOG.md").write_text(
         f"# Changelog\n\n## {value}\n\nVerified user-visible changes.\n"
     )
+    (stable_key, stable_public), (nightly_key, nightly_public) = signing_keys
     key = tmp_path / "private.pem"
-    subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(key)], check=True)
-    subprocess.run(
-        [
-            "openssl",
-            "pkey",
-            "-in",
-            str(key),
-            "-pubout",
-            "-out",
-            str(root / "native/assets/update-public.pem"),
-        ],
-        check=True,
-    )
-    nightly_key = tmp_path / "nightly.pem"
-    subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(nightly_key)], check=True)
-    nightly_public = subprocess.check_output(["openssl", "pkey", "-in", str(nightly_key), "-pubout"], text=True)
-    identity = {"rc_number": "1", "build": "123.1", "nightly_public_key": nightly_public.strip(),
+    key.write_bytes(stable_key)
+    (root / "native/assets/update-public.pem").write_bytes(stable_public)
+    (tmp_path / "nightly.pem").write_bytes(nightly_key)
+    identity = {"rc_number": "1", "build": "123.1", "nightly_public_key": nightly_public.decode().strip(),
                 "sha": "a" * 40, "version": value, "run_id": "123", "run_attempt": "1",
                 "rustup_bootstrap": rustup_bootstrap.identity()}
     monkeypatch.setattr(candidate, "source_identity", lambda: identity)
     assets = tmp_path / "assets"
     assets.mkdir()
+    locks = {name: candidate.digest(root / name)["sha256"] for name in candidate.LOCKS}
     for target, name in candidate.package_names(value).items():
         (assets / name).write_bytes(f"package for {target}".encode())
         info = {
@@ -111,10 +100,7 @@ def release_candidate(tmp_path, monkeypatch):
             "package": name,
             "asset": candidate.digest(assets / name),
             "checks": ["package-install", "native-tests", "isolated-catalog", "gpui-meter"],
-            "locks": {
-                name: candidate.digest(root / name)["sha256"]
-                for name in candidate.LOCKS
-            },
+            "locks": locks,
         }
         (assets / f"build-info-{target}.json").write_text(json.dumps(info))
     (assets / "build-info-windows-x64.json").write_text(json.dumps({

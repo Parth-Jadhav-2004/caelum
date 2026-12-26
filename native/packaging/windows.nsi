@@ -1,7 +1,11 @@
 Unicode true
 RequestExecutionLevel user
+!if "$%CAELUM_INSTALLER_SMOKE%" == "true"
+SetCompressor zlib
+!else
 SetCompressor /SOLID lzma
 SetCompressorDictSize 32
+!endif
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"

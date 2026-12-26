@@ -1,7 +1,7 @@
 import os
+import shutil
 import subprocess
 import sys
-from pathlib import Path
 
 from scripts import scan_privacy as scanner
 
@@ -27,15 +27,23 @@ def test_examples_and_public_key_are_allowed(tmp_path):
 
 
 def test_repository_scan_handles_container_ownership_and_other_working_directory(tmp_path):
-    result = subprocess.run(
-        [sys.executable, str(Path(scanner.__file__).resolve())],
-        cwd=tmp_path,
-        env={**os.environ, "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"},
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert "Privacy scan passed" in result.stdout
+    # The source job scans the whole checkout. Exercise the CLI against a tiny
+    # repository so this also proves that only tracked files are inspected.
+    repo = tmp_path / "repo"
+    scripts = repo / "scripts"
+    scripts.mkdir(parents=True)
+    cli = scripts / "scan_privacy.py"
+    shutil.copyfile(scanner.__file__, cli)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    database = repo / "history.sqlite3"
+    database.touch()
+    command = [sys.executable, str(cli)]
+    env = {**os.environ, "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
+    subprocess.run(command, cwd=tmp_path, env=env, check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "--force", database.name], check=True)
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert "history.sqlite3: private runtime file" in result.stderr
 
 
 def test_only_the_exact_compile_flags_can_use_the_cargo_config_exception(tmp_path, monkeypatch):

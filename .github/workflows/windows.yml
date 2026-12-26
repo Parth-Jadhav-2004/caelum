@@ -30,7 +30,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 60
     env:
-      SMOKE_BUILD: ${{ !inputs.rc_number && (github.event_name == 'pull_request' || github.event_name == 'push') }}
+      CAELUM_INSTALLER_SMOKE: ${{ !inputs.rc_number && (github.event_name == 'pull_request' || github.event_name == 'push') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -39,8 +39,19 @@ jobs:
       # outside Cargo's per-crate build directories.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: deps
-        if: env.SMOKE_BUILD == 'true'
+        if: env.CAELUM_INSTALLER_SMOKE == 'true'
         with: &dependencies
+          path: |
+            native/target/release/build/*
+            !native/target/release/build/caelum-native
+            !native/target/release/build/sherpa-onnx-sys
+            !native/target/release/build/transcribe-cpp-sys
+          key: installer-v2-windows-2025-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'native/.cargo/config.toml', 'native/assets/runtimes.json') }}
+      # Reuse the packager and runtime dependencies even on a cold installer
+      # build. The paths and key must match the Windows cache in gpui.yml.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: env.CAELUM_INSTALLER_SMOKE == 'true' && (github.event_name != 'push' || steps.deps.outputs.cache-hit != 'true')
+        with:
           path: |
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
@@ -50,12 +61,10 @@ jobs:
             !native/target/debug/build/caelum-native
             !native/target/debug/build/sherpa-onnx-sys
             !native/target/debug/build/transcribe-cpp-sys
-            native/target/release/build/*
-            !native/target/release/build/caelum-native
-            !native/target/release/build/sherpa-onnx-sys
-            !native/target/release/build/transcribe-cpp-sys
-          key: installer-v1-windows-2025-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'native/.cargo/config.toml', 'native/assets/runtimes.json') }}
+          key: gpui-v4-windows-2025-${{ runner.arch }}-${{ hashFiles('native/rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'native/.cargo/config.toml', 'native/assets/runtimes.json') }}
       - name: Build GPUI installer and verify isolated installation
+        # A dev push only seeds dependencies. Every PR still exercises its own installer.
+        if: github.event_name != 'push' || steps.deps.outputs.cache-hit != 'true'
         shell: pwsh
         env:
           TESTED_BY_GPUI: ${{ inputs.tested_by_gpui }}
@@ -81,9 +90,9 @@ jobs:
           $env:CMAKE_GENERATOR = 'Ninja'
           # Keep release-mode behavior for upgrade tests. Manual and candidate
           # builds always use the shipping optimization and ThinLTO settings.
-          if ($env:SMOKE_BUILD -eq 'true') {
+          if ($env:CAELUM_INSTALLER_SMOKE -eq 'true') {
             $env:CARGO_PROFILE_RELEASE_LTO = 'off'
-            $env:CARGO_PROFILE_RELEASE_OPT_LEVEL = '1'
+            $env:CARGO_PROFILE_RELEASE_OPT_LEVEL = '0'
           }
           $env:PATH += ";${env:ProgramFiles(x86)}\NSIS"
           if (!(Get-Command makensis -ErrorAction SilentlyContinue)) {
@@ -118,7 +127,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: github.event_name != 'push'
         with:
-          name: ${{ env.SMOKE_BUILD == 'true' && 'Caelum-Windows-x64-smoke' || 'Caelum-Windows-x64' }}
+          name: ${{ env.CAELUM_INSTALLER_SMOKE == 'true' && 'Caelum-Windows-x64-smoke' || 'Caelum-Windows-x64' }}
           compression-level: 0
           path: |
             dist/candidate/*.exe

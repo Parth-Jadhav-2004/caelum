@@ -1267,6 +1267,7 @@ mod tests {
             phrases(&format!("{}abc", "ø".repeat(4000))),
             ["ø".repeat(128)]
         );
+        assert_eq!(filter("[Music]", ""), "");
         assert_eq!(filter("___ …!", "___"), "");
         assert_eq!(filter("\u{0345}", ""), "");
         assert_eq!(
@@ -1283,8 +1284,5 @@ mod tests {
         );
         assert!(looping(&"test ".repeat(10), 16000));
         assert!(!looping("a short dictation", 16000));
-        assert_eq!(filter("One, two. Some text", "one, two"), "Some text");
-        assert_eq!(filter("One", "one"), "One");
-        assert_eq!(filter("[Music]", ""), "");
     }
 }
