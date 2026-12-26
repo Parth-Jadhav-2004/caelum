@@ -2,6 +2,8 @@ import { Chat, Notes } from "./Workspaces";
 import { useEffect, useRef, useState } from "react";
 import * as ToggleGroup from "@radix-ui/react-toggle-group";
 import { Hash, Mail, FileText } from "lucide-react";
+import gmail from "./public/gmail.webp";
+import macbook from "./public/macbook.webp";
 
 const apps = [
   {
@@ -80,7 +82,7 @@ function Meter({ phase }) {
 function Email({ children }) {
   return (
     <>
-      <img src="/gmail.webp" alt="" />
+      <img src={gmail.src} alt="" />
       {children}
     </>
   );
@@ -135,7 +137,7 @@ function Screen({ app }) {
       <div className="lid" aria-hidden="true">
         <img
           className="frame"
-          src="/macbook.webp"
+          src={macbook.src}
           width="2400"
           height="1720"
           alt=""
