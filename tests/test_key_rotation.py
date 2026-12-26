@@ -12,14 +12,11 @@ import pytest
 from scripts import updates
 
 
-def keypair(root, name):
+def keypair(root, name, pair):
     private, public = root / f"{name}.pem", root / f"{name}-public.pem"
-    subprocess.run(
-        ["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(private)], check=True
-    )
-    subprocess.run(
-        ["openssl", "pkey", "-in", str(private), "-pubout", "-out", str(public)], check=True
-    )
+    private_pem, public_pem = pair
+    private.write_bytes(private_pem)
+    public.write_bytes(public_pem)
     return private, public
 
 
@@ -35,9 +32,9 @@ def record(public, revoked=False):
 
 
 @pytest.fixture
-def rotation(tmp_path, monkeypatch):
-    old, old_public = keypair(tmp_path, "old")
-    new, new_public = keypair(tmp_path, "new")
+def rotation(tmp_path, monkeypatch, signing_keys):
+    old, old_public = keypair(tmp_path, "old", signing_keys[0])
+    new, new_public = keypair(tmp_path, "new", signing_keys[1])
     (tmp_path / "update-public.pem").write_bytes(old_public.read_bytes())
     policy = tmp_path / "update-trust.json"
     policy.write_text(json.dumps({"schema": 1, "keys": [record(old_public), record(new_public)]}))

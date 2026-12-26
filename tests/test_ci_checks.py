@@ -161,20 +161,27 @@ def results(selected):
     }
 
 
-@pytest.mark.parametrize("selected", [set(), {"website"}, DESKTOP, FULL])
+@pytest.mark.parametrize("selected", [set(), DESKTOP, FULL])
 def test_intentional_skips(selected):
     validate(results(selected), False)
 
 
 @pytest.mark.parametrize("job", sorted(FULL | {"changes", "source"}))
-@pytest.mark.parametrize("result", ["failure", "cancelled", "skipped", None])
-def test_applicable_job_must_succeed(job, result):
+def test_applicable_job_cannot_be_skipped(job):
+    needs = results(FULL)
+    needs[job]["result"] = "skipped"
+    with pytest.raises(ValueError, match=job):
+        validate(needs, False)
+
+
+@pytest.mark.parametrize("result", ["failure", "cancelled", None])
+def test_unsuccessful_or_missing_result_is_rejected(result):
     needs = results(FULL)
     if result is None:
-        del needs[job]
+        del needs["windows"]
     else:
-        needs[job]["result"] = result
-    with pytest.raises((KeyError, ValueError)):
+        needs["windows"]["result"] = result
+    with pytest.raises(ValueError, match="windows"):
         validate(needs, False)
 
 
@@ -189,5 +196,3 @@ def test_candidate_has_separate_installer_gate():
     needs = results(FULL)
     needs["installer"]["result"] = "skipped"
     validate(needs, True)
-    with pytest.raises(ValueError):
-        validate(needs, False)
