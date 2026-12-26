@@ -108,20 +108,6 @@ impl Workspace {
         self.arm_practice(w);
         Ok(())
     }
-    pub(super) fn save_setup_changes(
-        &mut self,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<()> {
-        let next = self.draft_values(cx)?;
-        platform::validate_hotkey(&self.cfg.app, &next.app)?;
-        if self.cfg != next {
-            self.store_settings(next, w, cx)?;
-        }
-        self.draft = self.cfg.clone();
-        self.dirty = false;
-        Ok(())
-    }
     fn start_local_setup(
         &mut self,
         defer: bool,
@@ -145,7 +131,7 @@ impl Workspace {
         if self.cfg.stt.engine != "local" || defer {
             self.draft.stt.local_model.clear();
         }
-        self.save_setup_changes(w, cx)?;
+        self.commit_draft(w, cx)?;
         if let Some(m) = chosen {
             self.library.selected = Some(m.id.clone());
             if self.library.installed.get(&m.id) == Some(&true) {
@@ -327,7 +313,7 @@ impl Workspace {
                         self.setup_step(1, w, cx)?;
                     }
                     1 => {
-                        self.save_setup_changes(w, cx)?;
+                        self.commit_draft(w, cx)?;
                         self.setup_step(2, w, cx)?;
                     }
                     2 if local => self.start_local_setup(false, w, cx)?,

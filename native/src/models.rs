@@ -45,13 +45,6 @@ pub struct Model {
     #[serde(default)]
     pub min_mem_total_mb: u64,
     pub min_ram_available_mb: u64,
-    pub reference_wait_ms: Option<u64>,
-    pub wer: WordErrors,
-}
-#[derive(Deserialize)]
-pub struct WordErrors {
-    pub open_asr_latest: Option<f64>,
-    pub open_asr_v1_1: Option<f64>,
 }
 #[derive(Deserialize)]
 pub struct Licence {
@@ -280,17 +273,8 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
 }
 
 pub fn sha256(path: &Path) -> Result<String> {
-    let mut hash = Sha256::new();
-    let mut reader = BufReader::with_capacity(256 * 1024, File::open(path)?);
-    let mut buf = vec![0u8; 128 * 1024];
-    loop {
-        let n = reader.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hash.update(&buf[..n]);
-    }
-    Ok(hex_lower(&hash.finalize()))
+    let (_, digest) = inspect::measure(File::open(path)?, u64::MAX, std::io::sink())?;
+    Ok(digest)
 }
 // Parse from a bounded buffer. A JSON reader on a bare File issues a
 // separate operating-system read for each byte of every model receipt.
@@ -360,6 +344,12 @@ impl Model {
     pub(crate) fn has_current_receipt(&self, p: &Profile) -> bool {
         self.current_receipt(&self.path(p)).is_ok()
     }
+    fn receipt_matches(&self, data: &Value) -> bool {
+        data["id"] == self.id
+            && data["catalog_version"] == CATALOG.version
+            && data["revision"] == self.revision
+            && data["files"] == json!(self.files)
+    }
     fn current_receipt(&self, dir: &Path) -> Result<Value> {
         let receipt = dir.join("receipt.json");
         ensure!(
@@ -368,10 +358,7 @@ impl Model {
         );
         let data: Value = read_receipt(&receipt, 1_048_576)?;
         ensure!(
-            data["id"] == self.id
-                && data["catalog_version"] == CATALOG.version
-                && data["revision"] == self.revision
-                && data["files"] == json!(self.files),
+            self.receipt_matches(&data),
             "Model version or file list changed."
         );
         Ok(data)
@@ -393,8 +380,19 @@ impl Model {
         }
         Ok(())
     }
+    #[cfg(any(feature = "desktop", test))]
     pub fn partial(&self, p: &Profile) -> u64 {
         let dir = p.data.join("models/.download").join(&self.id);
+        // Most models in a catalog refresh have no staging directory.
+        if dir
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            return 0;
+        }
+        self.partial_in(&dir)
+    }
+    fn partial_in(&self, dir: &Path) -> u64 {
         let length = |path: PathBuf| {
             path.symlink_metadata()
                 .ok()
@@ -555,7 +553,7 @@ impl Model {
                 done: 0,
                 last: Instant::now() - Duration::from_secs(1),
             };
-            let needed = total.saturating_sub(self.partial(p))
+            let needed = total.saturating_sub(self.partial_in(&work))
                 + 200_000_000
                 + if matches!(source, Source::Archive { .. }) {
                     self.disk_bytes
@@ -850,6 +848,31 @@ mod tests {
             crate::profile::write_private(&path, invalid.as_bytes())?;
             assert_eq!(pending_selection(&open()?)?, None);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn partial_rechecks_missing_staging_and_counts_each_weight_once() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let p = Profile::open(Some(root.path().to_owned()))?;
+        let model = find("parakeet-v3").unwrap();
+        let dir = p.data.join("models/.download").join(&model.id);
+        assert_eq!(model.partial(&p), 0);
+        assert!(!dir.exists());
+
+        let install = dir.join("install");
+        fs::create_dir_all(&install)?;
+        let first = &model.files[0].path;
+        let second = &model.files[1].path;
+        fs::write(install.join(first), [0; 5])?;
+        fs::write(dir.join(format!("{first}.part")), [0; 2])?;
+        fs::write(install.join(second), [0; 1])?;
+        fs::write(dir.join(format!("{second}.part")), [0; 3])?;
+        let archive = dir.join("archive.tar.bz2.part");
+        fs::write(&archive, [0; 7])?;
+        assert_eq!(model.partial(&p), 8);
+        fs::write(&archive, [0; 10])?;
+        assert_eq!(model.partial(&p), 10);
         Ok(())
     }
 

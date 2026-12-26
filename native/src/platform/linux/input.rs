@@ -88,7 +88,7 @@ pub fn locked() -> bool {
 
 pub(super) fn lock_state() -> Option<bool> {
     if hyprland("auto") && installed("omarchy-shell") {
-        return match command("omarchy-shell", &["lock", "isLocked"], None)
+        return match command("omarchy-shell", &["lock", "isLocked"])
             .ok()?
             .as_str()
         {
@@ -104,7 +104,6 @@ pub(super) fn lock_state() -> Option<bool> {
     match command(
         "loginctl",
         &["show-session", &session, "-p", "LockedHint", "--value"],
-        None,
     )
     .ok()?
     .as_str()
@@ -351,13 +350,9 @@ impl Desktop for Linux {
             let _guard = media::pause();
             let _ = rx.recv();
         });
-        Some(Box::new(Resume { _lifetime: tx }))
+        Some(Box::new(tx))
     }
 }
-struct Resume {
-    _lifetime: mpsc::Sender<()>,
-}
-impl Media for Resume {}
 pub fn desktop() -> Box<dyn Desktop> {
     Box::new(Linux)
 }

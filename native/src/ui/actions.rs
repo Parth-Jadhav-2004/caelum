@@ -47,13 +47,16 @@ impl Workspace {
         if !self.progress.complete || self.shell.manage_keys || !self.dirty {
             return Ok(());
         }
-        let result = self.save_draft(w, cx);
-        if let Err(error) = &result {
-            self.failed_save(error, cx);
+        if let Err(error) = self.commit_draft(w, cx) {
+            self.failed_save(&error, cx);
+            return Err(error);
         }
-        result
+        self.feedback.saved();
+        self.notice = None;
+        self.shell.save_id += 1;
+        Ok(())
     }
-    fn save_draft(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+    pub(super) fn commit_draft(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
         let next = self.draft_values(cx)?;
         platform::validate_hotkey(&self.cfg.app, &next.app)?;
         if self.cfg != next {
@@ -61,9 +64,6 @@ impl Workspace {
         }
         self.draft = self.cfg.clone();
         self.dirty = false;
-        self.feedback.saved();
-        self.notice = None;
-        self.shell.save_id += 1;
         Ok(())
     }
     pub(super) fn store_settings(
@@ -202,13 +202,13 @@ impl Workspace {
         self.expanded = None;
         if !returning && page != Page::Settings {
             self.opened = None;
+            self.limit = 50;
+            self.query.clear();
+            self.put("query", "", w, cx);
         }
         self.notice = None;
         self.end_test();
         if !returning && matches!(page, Page::Home | Page::History | Page::Insights) {
-            self.limit = 50;
-            self.query.clear();
-            self.put("query", "", w, cx);
             self.refresh(w, cx);
         }
         if matches!(page, Page::Settings | Page::Models) {
@@ -257,7 +257,6 @@ impl Workspace {
                 cfg.stt.fallback = "none".into();
             }
             "fallback" => cfg.stt.fallback = value.into(),
-            "strategy" => cfg.app.strategy = value.into(),
             "device" => cfg.stt.local_device = value.into(),
             "provider" => {
                 if self.progress.complete && !self.shell.manage_keys {
@@ -291,27 +290,12 @@ impl Workspace {
                 return Ok(());
             }
             "appearance" => cfg.desktop.theme = value.into(),
-            "accent" => cfg.desktop.color_theme = value.into(),
-            "mode" => cfg.app.recording_mode = value.into(),
             "mic" => {
                 cfg.app.microphone = (!value.is_empty()).then(|| Microphone::Name(value.into()));
                 self.expanded = None;
             }
             "channel" => cfg.desktop.update_channel = value.into(),
-            "backend" => cfg.app.backend = value.into(),
             "reasoning" => cfg.cleanup.reasoning_effort = value.into(),
-            "speech-model" | "cleanup-model" => {
-                self.put(
-                    if key == "speech-model" {
-                        "stt-model"
-                    } else {
-                        "cleanup-model"
-                    },
-                    value,
-                    w,
-                    cx,
-                );
-            }
             "language" => self.put("language", value, w, cx),
             "alternate" => {
                 let mut next = cfg.app.clone();
@@ -337,7 +321,7 @@ impl Workspace {
         self.end_test();
         self.dirty = true;
         self.notice = None;
-        if matches!(key, "appearance" | "accent") {
+        if key == "appearance" {
             self.apply_theme(w, cx);
         }
         if self.progress.complete
@@ -345,8 +329,8 @@ impl Workspace {
         {
             // Apply the new route or binding before the next shortcut press.
             self.flush(w, cx)?;
-        } else if !self.progress.complete && matches!(key, "mic" | "shortcut" | "mode") {
-            self.save_setup_changes(w, cx)?;
+        } else if !self.progress.complete && matches!(key, "mic" | "shortcut") {
+            self.commit_draft(w, cx)?;
             if key == "mic" {
                 self.shell.mic_passed = false;
                 self.control.send(CaptureAction::TestMicrophone);
@@ -712,7 +696,7 @@ impl Workspace {
             Cmd::RetryActivity => self.refresh(w, cx),
             Cmd::More => {
                 self.limit = self.limit.saturating_add(50);
-                self.refresh(w, cx);
+                self.refresh_rows(w, cx);
             }
             Cmd::Month(delta) => {
                 let next = if delta == 0 {
@@ -777,15 +761,11 @@ impl Workspace {
                     }
                 } else if self.page == Page::Insights && self.day.is_some() {
                     self.day = None;
-                } else {
-                    if self.testing {
-                        self.end_test();
-                    } else if self.phase.busy() || self.phase == Phase::Retry {
-                        self.control.send(CaptureAction::Cancel);
-                    } else if self.expanded.take().is_none() {
-                        self.notice = None;
-                        self.opened = None;
-                    }
+                } else if self.phase.busy() || self.phase == Phase::Retry {
+                    self.control.send(CaptureAction::Cancel);
+                } else if self.expanded.take().is_none() {
+                    self.notice = None;
+                    self.opened = None;
                 }
             }
         }

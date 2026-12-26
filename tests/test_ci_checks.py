@@ -41,6 +41,7 @@ FULL = PACKAGE | {"python", "website"}
         (["website/app.jsx", "native/src/ui/setup.rs"], DESKTOP | {"website"}),
         (["website/app.jsx", "native/assets/update-trust.json"], FULL),
         ([".github/workflows/ci.yml"], FULL),
+        ([".github/workflows/warm-gpui.yml"], FULL),
         (["uv.lock"], {"python"}),
         (["scripts/updates.py"], {"python", "website"}),
         (["unknown-build-input"], FULL),
@@ -101,6 +102,9 @@ def test_candidate_is_manual_and_runs_full_checks_and_packages():
     assert "separate_installer: true" in release
     assert "uses: ./.github/workflows/windows.yml" in release
     assert "rc_number: ${{ needs.identity.outputs.rc }}" in release
+    package, assemble = release.split("\n  package:\n", 1)[1].split("\n  assemble:\n", 1)
+    assert "    needs: identity\n" in package
+    assert "    needs: [checks, package, windows, identity]\n" in assemble
     for target in ["ubuntu-24.04", "ubuntu-26.04", "debian-12", "arch", "fedora-43"]:
         assert f"target: {target}," in release
 

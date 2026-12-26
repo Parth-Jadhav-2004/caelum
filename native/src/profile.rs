@@ -24,19 +24,11 @@ pub struct Profile {
 
 impl Profile {
     pub fn open(isolated: Option<PathBuf>) -> Result<Self> {
-        let profile = if let Some(root) = isolated {
+        let (config, data) = if let Some(root) = &isolated {
             // Resolve the root once so a control command and the worker agree
             // even when one invocation used a relative --profile path.
             let root = std::path::absolute(root)?;
-            let config = root.join("config");
-            Self {
-                settings: config.join("config.toml"),
-                authorization: config.clone(),
-                config,
-                data: root.join("data"),
-                isolated: true,
-                input_wav: None,
-            }
+            (root.join("config"), root.join("data"))
         } else {
             #[cfg(windows)]
             let (config, data) = (
@@ -61,19 +53,18 @@ impl Profile {
                     xdg("XDG_DATA_HOME", ".local/share"),
                 )
             };
-            Self {
-                settings: config.join("config.toml"),
-                authorization: config.clone(),
-                config,
-                data,
-                isolated: false,
-                input_wav: None,
-            }
+            (config, data)
         };
-        for dir in [&profile.config, &profile.data] {
-            private_dir(dir)?;
-        }
-        Ok(profile)
+        private_dir(&config)?;
+        private_dir(&data)?;
+        Ok(Self {
+            settings: config.join("config.toml"),
+            authorization: config.clone(),
+            config,
+            data,
+            isolated: isolated.is_some(),
+            input_wav: None,
+        })
     }
     pub fn use_config(&mut self, path: &Path) -> Result<()> {
         let path = std::path::absolute(path)?;
@@ -194,17 +185,14 @@ impl Profile {
             return Ok(Progress::default());
         };
         let mut p: Progress = serde_json::from_slice(&data).unwrap_or_default();
-        let matches = [None, Some(false), Some(true)]
-            .into_iter()
-            .any(|legacy| p.fingerprint == fingerprint(cfg, legacy));
-        if p.complete && (!self.uses_custom_config() || matches) {
-            p.stage = 4;
-            return Ok(p);
+        if (!p.complete || self.uses_custom_config())
+            && ![None, Some(false), Some(true)]
+                .into_iter()
+                .any(|legacy| p.fingerprint == fingerprint(cfg, legacy))
+        {
+            return Ok(Progress::default());
         }
-        p.stage = p.stage.min(3);
-        if !matches {
-            p = Progress::default();
-        }
+        p.stage = if p.complete { 4 } else { p.stage.min(3) };
         Ok(p)
     }
     pub fn save_progress(&self, p: &Progress, cfg: &Config) -> Result<()> {
@@ -424,8 +412,7 @@ impl Progress {
 
 // Match json.dumps(sort_keys=True) used by older versions. Its whitespace
 // and ASCII escapes are part of the persisted fingerprint.
-pub(crate) fn python_json(value: &Value, compact: bool) -> String {
-    let sep = if compact { "," } else { ", " };
+fn python_json(value: &Value) -> String {
     match value {
         Value::String(s) => {
             let mut out = String::new();
@@ -445,24 +432,17 @@ pub(crate) fn python_json(value: &Value, compact: bool) -> String {
             keys.sort();
             let entries = keys
                 .into_iter()
-                .map(|k| {
-                    format!(
-                        "{}{}{}",
-                        python_json(&json!(k), compact),
-                        if compact { ":" } else { ": " },
-                        python_json(&map[k], compact)
-                    )
-                })
+                .map(|k| format!("{}: {}", python_json(&json!(k)), python_json(&map[k])))
                 .collect::<Vec<_>>();
-            format!("{{{}}}", entries.join(sep))
+            format!("{{{}}}", entries.join(", "))
         }
         Value::Array(values) => format!(
             "[{}]",
             values
                 .iter()
-                .map(|v| python_json(v, compact))
+                .map(python_json)
                 .collect::<Vec<_>>()
-                .join(sep)
+                .join(", ")
         ),
         _ => value.to_string(),
     }
@@ -477,7 +457,7 @@ fn fingerprint(cfg: &Config, legacy: Option<bool>) -> String {
         .as_object_mut()
         .unwrap()
         .remove("online_replacements");
-    crate::models::sha256_bytes(python_json(&value, false).as_bytes())
+    crate::models::sha256_bytes(python_json(&value).as_bytes())
 }
 
 #[cfg(test)]
@@ -610,7 +590,13 @@ mod tests {
         let mut profile = Profile::open(Some(root.path().join("app"))).unwrap();
         let mut cfg = Config::default();
         let secret = uuid::Uuid::new_v4().to_string();
-        credentials::save(&profile, &cfg.stt.key_env, &secret).unwrap();
+        credentials::save_for(
+            &profile,
+            &cfg.stt.key_env,
+            &secret,
+            [cfg.stt.base_url.as_str()],
+        )
+        .unwrap();
         let complete = Progress {
             complete: true,
             stage: 4,

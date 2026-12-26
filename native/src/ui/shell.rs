@@ -2,22 +2,18 @@ use super::*;
 
 const MOBILE_WIDTH: f32 = 768.;
 const FULL_RAIL: f32 = 184.;
-const ICON_RAIL: f32 = 48.;
 
-fn pane_width(width: f32, show_labels: bool) -> f32 {
+fn pane_width(width: f32) -> f32 {
     // Once the main navigation docks it consumes part of the viewport.
     // Evaluate the secondary navigation against the space it actually gets.
-    let rail = if width < MOBILE_WIDTH {
-        0.
-    } else if show_labels {
-        FULL_RAIL
+    if width < MOBILE_WIDTH {
+        width
     } else {
-        ICON_RAIL
-    };
-    width - rail
+        width - FULL_RAIL
+    }
 }
-fn compact_settings(width: f32, show_labels: bool) -> bool {
-    pane_width(width, show_labels) < 640.
+fn compact_settings(width: f32) -> bool {
+    pane_width(width) < 640.
 }
 // Leave room for page padding, gaps and each card's download action.
 fn model_grid(width: f32) -> usize {
@@ -31,7 +27,7 @@ fn model_grid(width: f32) -> usize {
 }
 impl Workspace {
     pub(super) fn model_layout(&self) -> usize {
-        model_grid(pane_width(self.shell.width, true))
+        model_grid(pane_width(self.shell.width))
     }
 }
 
@@ -387,20 +383,14 @@ impl Workspace {
         .aria_keyshortcuts("Control+B Meta+B")
         .size(px(32.))
     }
-    fn sidebar(&self, compact: bool, mobile: bool, cx: &Context<Self>) -> Stateful<Div> {
+    fn sidebar(&self, mobile: bool, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.p;
         let mut rail = vstack()
             .id("main-navigation")
             .role(Role::Navigation)
             .aria_label("Main navigation")
             .flex_shrink_0()
-            .w(px(if mobile {
-                288.
-            } else if compact {
-                ICON_RAIL
-            } else {
-                FULL_RAIL
-            }))
+            .w(px(if mobile { 288. } else { FULL_RAIL }))
             .h_full()
             .bg(p.rail)
             .border_r_1()
@@ -455,59 +445,52 @@ impl Workspace {
                         .bg(rgb(color))
                         .child(glyph(page.icon(), 15., white())),
                 )
-                .when(!compact, |d| d.child(page.label()))
-                .when(compact, |d| {
-                    d.tooltip(move |w, cx| {
-                        gpui_component::tooltip::Tooltip::new(page.label()).build(w, cx)
-                    })
-                });
+                .child(page.label());
             nav = nav.child(item);
         }
-        rail.child(nav).when(!compact, |d| {
-            let (label, action) = if self.pending && self.update.is_some() {
-                ("Review downloaded update", release::Action::Prompt)
-            } else {
-                ("Download app update", release::Action::Download)
-            };
-            d.child(
-                hstack()
-                    .justify_between()
-                    .p(px(10.))
-                    .flex_shrink_0()
-                    .child(
-                        button(p, cx, "help", "Help", Tone::QuietOn(p.rail), Cmd::Help)
-                            .when(mobile, |d| d.track_focus(&self.overlay[8]))
-                            .px(px(6.))
-                            .h(px(32.)),
+        let (label, action) = if self.pending && self.update.is_some() {
+            ("Review downloaded update", release::Action::Prompt)
+        } else {
+            ("Download app update", release::Action::Download)
+        };
+        rail.child(nav).child(
+            hstack()
+                .justify_between()
+                .p(px(10.))
+                .flex_shrink_0()
+                .child(
+                    button(p, cx, "help", "Help", Tone::QuietOn(p.rail), Cmd::Help)
+                        .when(mobile, |d| d.track_focus(&self.overlay[8]))
+                        .px(px(6.))
+                        .h(px(32.)),
+                )
+                .child(space())
+                .child(
+                    icon_button(
+                        p,
+                        cx,
+                        "app-updates",
+                        label,
+                        Icon::Download,
+                        Cmd::Update(action),
                     )
-                    .child(space())
-                    .child(
-                        icon_button(
-                            p,
-                            cx,
-                            "app-updates",
-                            label,
-                            Icon::Download,
-                            Cmd::Update(action),
-                        )
-                        .size(px(30.))
-                        .mr(px(4.))
-                        .when(mobile, |d| d.track_focus(&self.overlay[9]))
-                        .when(self.update.is_some(), |d| {
-                            d.bg(p.wash).text_color(p.primary).shadow(vec![
-                                BoxShadow::new(px(0.), px(0.), p.primary.opacity(0.45))
-                                    .blur_radius(px(10.))
-                                    .spread_radius(px(1.)),
-                            ])
-                        }),
-                    )
-                    .child(
-                        text(self.display_version.clone(), 12., p.quiet)
-                            .whitespace_nowrap()
-                            .flex_shrink_0(),
-                    ),
-            )
-        })
+                    .size(px(30.))
+                    .mr(px(4.))
+                    .when(mobile, |d| d.track_focus(&self.overlay[9]))
+                    .when(self.update.is_some(), |d| {
+                        d.bg(p.wash).text_color(p.primary).shadow(vec![
+                            BoxShadow::new(px(0.), px(0.), p.primary.opacity(0.45))
+                                .blur_radius(px(10.))
+                                .spread_radius(px(1.)),
+                        ])
+                    }),
+                )
+                .child(
+                    text(self.display_version.clone(), 12., p.quiet)
+                        .whitespace_nowrap()
+                        .flex_shrink_0(),
+                ),
+        )
     }
     // A confirmation can sit above the provider sheet. Both subtrees stay
     // mounted, so each dialog owns its own focus handles and return target.
@@ -659,7 +642,7 @@ impl Workspace {
         )
     }
     pub(super) fn compact_settings(&self) -> bool {
-        compact_settings(self.shell.width, true)
+        compact_settings(self.shell.width)
     }
 
     pub(super) fn screen_page(&self) -> Page {
@@ -913,7 +896,7 @@ impl Render for Workspace {
                     .on_click(cx.listener(|v, _, w, cx| v.skip_navigation(w, cx))),
             );
             if !mobile {
-                root = root.child(self.sidebar(false, false, cx));
+                root = root.child(self.sidebar(false, cx));
             }
             let screen = self.screen_page();
             root = root.child(self.main_area(screen, mobile, window, cx));
@@ -983,7 +966,7 @@ impl Render for Workspace {
         } else if self.shell.drawer {
             root =
                 root.child(backdrop("dialog-backdrop").p_0().items_start().child(
-                    self.sidebar(false, true, cx).occlude().on_mouse_down_out(
+                    self.sidebar(true, cx).occlude().on_mouse_down_out(
                         cx.listener(|v, _, w, cx| v.dispatch(Cmd::Cancel, w, cx)),
                     ),
                 ));
@@ -1008,19 +991,17 @@ mod tests {
 
     #[test]
     fn model_cards_fit_the_default_and_minimum_window() {
-        for labels in [true, false] {
-            assert_eq!(model_grid(pane_width(960., labels)), 2);
-            assert_eq!(model_grid(pane_width(480., labels)), 1);
-        }
+        assert_eq!(model_grid(pane_width(960.)), 2);
+        assert_eq!(model_grid(pane_width(480.)), 1);
         assert_eq!(model_grid(1280.), 3);
     }
 
     #[test]
     fn settings_follow_the_available_pane_including_the_docked_sidebar() {
-        assert!(compact_settings(480., true));
-        assert!(!compact_settings(710., true));
-        assert!(compact_settings(768., true));
-        assert!(!compact_settings(768., false));
-        assert!(!compact_settings(1024., true));
+        assert!(compact_settings(480.));
+        assert!(!compact_settings(710.));
+        assert!(!compact_settings(767.));
+        assert!(compact_settings(768.));
+        assert!(!compact_settings(1024.));
     }
 }

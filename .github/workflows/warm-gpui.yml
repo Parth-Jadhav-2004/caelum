@@ -1,0 +1,26 @@
+name: Warm GPUI dependencies
+on:
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/gpui.yml
+      - .github/workflows/warm-gpui.yml
+      - native/rust-toolchain.toml
+      - native/Cargo.lock
+      - native/Cargo.toml
+      - native/.cargo/config.toml
+      - native/assets/runtimes.json
+permissions:
+  contents: read
+concurrency:
+  group: warm-gpui-dev
+  cancel-in-progress: true
+jobs:
+  warm:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    uses: ./.github/workflows/gpui.yml
+    with:
+      os: ${{ matrix.os }}

@@ -20,7 +20,7 @@ def owner_controlled_fixtures():
 
 
 @pytest.fixture(autouse=True)
-def isolated_xdg(tmp_path, monkeypatch, request):
+def isolated_xdg(tmp_path, monkeypatch):
     if os.name == "nt":
         monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
         monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))

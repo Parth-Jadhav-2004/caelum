@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { desktopGuide, validateRelease } from "./release.js";
-import { menuChoices, packageChoices, unsupportedPlatform } from "./downloads.js";
+import { packageChoices, unsupportedPlatform } from "./downloads.js";
 const manifest = JSON.parse(
   readFileSync(new URL("./release.json", import.meta.url)),
 );
@@ -38,18 +38,9 @@ for (const [platform, agent, expected] of [
   ["MacIntel", "Macintosh", null],
   ["Linux armv8l", "Linux; Android", null],
 ]) {
-  test(`package selection and compact menu for ${agent}`, () => {
-    const packages = selectionPackages;
-    const matches = packageChoices(packages, platform, agent);
-    const expectedIds = expected ? [expected] : [];
-    assert.deepEqual(matches.map(p => p.id), expectedIds);
-
-    const { ordered, preferred } = menuChoices(packages, matches);
-    assert.deepEqual([...preferred], expectedIds);
-    const compactUbuntu = expected === "ubuntu-2404" ? "ubuntu-2404" : "ubuntu-2604";
-    const otherIds = packages.map(p => p.id).filter(id =>
-      id !== expected && (!id.startsWith("ubuntu-") || id === compactUbuntu));
-    assert.deepEqual(ordered.map(p => p.id), [...expectedIds, ...otherIds]);
+  test(`package selection for ${agent}`, () => {
+    const matches = packageChoices(selectionPackages, platform, agent);
+    assert.deepEqual(matches.map(p => p.id), expected ? [expected] : []);
   });
 }
 

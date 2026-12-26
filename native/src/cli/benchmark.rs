@@ -132,26 +132,19 @@ pub(super) fn run(p: &Profile, args: &[String]) -> Result<()> {
                 };
                 let recognition = began.elapsed();
                 let result = raw.and_then(|transcript| {
+                    let language = if transcript.language.is_empty() {
+                        &cfg.stt.language
+                    } else {
+                        &transcript.language
+                    };
                     let (text, refined) = match &online {
-                        Some(o) => o.cleanup(
-                            &cfg.cleanup,
-                            &transcript.text,
-                            if transcript.language.is_empty() {
-                                &cfg.stt.language
-                            } else {
-                                &transcript.language
-                            },
-                            &stop,
-                            || {},
-                        )?,
+                        Some(o) => {
+                            o.cleanup(&cfg.cleanup, &transcript.text, language, &stop, || {})?
+                        }
                         None if compare => (
                             crate::quality::offline(
                                 &transcript.text,
-                                if transcript.language.is_empty() {
-                                    &cfg.stt.language
-                                } else {
-                                    &transcript.language
-                                },
+                                language,
                                 &cfg.cleanup.replacements,
                             ),
                             false,
@@ -189,7 +182,7 @@ pub(super) fn run(p: &Profile, args: &[String]) -> Result<()> {
     }
     let device = local.loaded().map(|d| d.device);
     let local_model = models::find(&cfg.stt.local_model);
-    let mut summary = if engine == "local" {
+    let summary = if engine == "local" {
         let mut metrics = summary(&rows.iter().collect::<Vec<_>>());
         metrics["load_seconds"] = json!(load);
         let app = models::peak_rss_mb();
@@ -212,11 +205,6 @@ pub(super) fn run(p: &Profile, args: &[String]) -> Result<()> {
         }
         metrics
     };
-    let threads = if cfg.stt.local_threads == 0 {
-        models::logical_cores().saturating_sub(1).clamp(1, 4)
-    } else {
-        cfg.stt.local_threads as usize
-    };
     let measurement = if compare {
         "offline recognition and final formatting compared with a supplied baseline"
     } else if engine == "local" {
@@ -233,15 +221,15 @@ pub(super) fn run(p: &Profile, args: &[String]) -> Result<()> {
         "hardware": {
             "arch": std::env::consts::ARCH,
             "logical_cpus": models::logical_cores(),
-            "threads": threads,
+            "threads": cfg.stt.decoder_threads(),
             "device": device,
         },
         "versions": { "caelum": crate::updates::embedded_version() },
         "default_strategy": "single",
         "measurement": measurement,
         "runs": rows,
+        "summary": summary,
     });
-    report["summary"] = summary.take();
     if engine == "local"
         && let Some(model) = local_model
     {

@@ -96,13 +96,9 @@ impl Desktop for Windows {
             };
             let _ = pause(rx);
         });
-        Some(Box::new(Resume { _stop: stop }))
+        Some(Box::new(stop))
     }
 }
-struct Resume {
-    _stop: mpsc::Sender<()>,
-}
-impl Media for Resume {}
 fn pause(rx: Receiver<()>) -> ::windows::core::Result<()> {
     let sessions = Manager::RequestAsync()?.join()?.GetSessions()?;
     let mut paused = Vec::new();
