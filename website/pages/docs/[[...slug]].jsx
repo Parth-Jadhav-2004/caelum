@@ -1,8 +1,7 @@
-import { stableVersion, nativeDesktop } from "../../Download";
+import { guideInfo, nativeDesktop, stableVersion } from "../../Download";
 import PageHead from "../../PageHead";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { guideInfo } from "../../Download";
 import MarkdownIt from "markdown-it";
 import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 import { siteOrigin, sections, docUrl, repo, newTab } from "../../navigation";
@@ -83,10 +82,10 @@ export async function getStaticProps({ params }) {
     file === "LICENSE"
       ? "<h1>License</h1><pre>" + md.utils.escapeHtml(source) + "</pre>"
       : md.render(source);
-  return { props: { slug, label, html } };
+  return { props: { slug, label, html, stableVersion: stableVersion ?? null } };
 }
 
-export default function Documentation({ slug, label, html }) {
+export default function Documentation({ slug, label, html, stableVersion: version }) {
   const i = pages.findIndex(([, id]) => id === slug);
   const previous = pages[i - 1],
     next = pages[i + 1];
@@ -147,7 +146,7 @@ export default function Documentation({ slug, label, html }) {
               </select>
             </label>
           </div>
-          {stableVersion && <p>Stable release · Caelum {stableVersion}</p>}
+          {version && <p>Stable release · Caelum {version}</p>}
           <article dangerouslySetInnerHTML={{ __html: html }} />
           <div className="docPager">
             {previous && (
