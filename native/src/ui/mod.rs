@@ -755,7 +755,12 @@ impl Workspace {
         let revision = self.activity.begin();
         let needs_summary = self.activity.needs_summary;
         let p = self.profile.clone();
-        let (query, limit, opts) = (self.query.clone(), self.limit, self.cfg.desktop.clone());
+        let (query, limit, opts) = (
+            self.query.clone(),
+            self.screen_page()
+                .history_limit(self.latest.as_ref(), self.limit),
+            self.cfg.desktop.clone(),
+        );
         background(
             w,
             cx,

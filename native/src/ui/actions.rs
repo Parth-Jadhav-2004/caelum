@@ -202,13 +202,13 @@ impl Workspace {
         self.expanded = None;
         if !returning && page != Page::Settings {
             self.opened = None;
+            self.limit = 50;
+            self.query.clear();
+            self.put("query", "", w, cx);
         }
         self.notice = None;
         self.end_test();
         if !returning && matches!(page, Page::Home | Page::History | Page::Insights) {
-            self.limit = 50;
-            self.query.clear();
-            self.put("query", "", w, cx);
             self.refresh(w, cx);
         }
         if matches!(page, Page::Settings | Page::Models) {
