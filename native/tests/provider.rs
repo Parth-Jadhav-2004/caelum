@@ -338,6 +338,48 @@ fn online_benchmark_requires_explicit_upload_and_writes_only_metrics() {
 }
 
 #[test]
+fn cloud_and_fallback_send_base_language_without_changing_local_script() {
+    use caelum_native::speech::Engine;
+    use std::sync::Arc;
+
+    let requests = with_profile(vec![("200 OK", r#"{"text":"example"}"#); 4], |_, cfg, p| {
+        let engine = Engine::new(p.clone());
+        cfg.cleanup.model.clear();
+        cfg.stt.local_model = "tinyasr-zh".into();
+        for (primary, fallback, language) in [
+            ("online", "none", "zh-Hant"),
+            ("local", "online", "ZH_hant_TW"),
+            ("online", "none", "uk"),
+            ("online", "none", ""),
+        ] {
+            cfg.stt.engine = primary.into();
+            cfg.stt.fallback = fallback.into();
+            cfg.stt.language = language.into();
+            let entry = engine
+                .run(
+                    cfg,
+                    Arc::new(vec![2048; 16_000]),
+                    None,
+                    Arc::new(AtomicBool::new(false)),
+                    || {},
+                )
+                .unwrap();
+            assert_eq!(entry.engine, "online");
+            assert_eq!(cfg.stt.language, language);
+        }
+    });
+    for (request, expected) in requests.iter().zip(["zh", "zh", "uk", ""]) {
+        let form = String::from_utf8_lossy(request);
+        let field = form.split_once("name=\"language\"\r\n\r\n");
+        if expected.is_empty() {
+            assert!(field.is_none());
+        } else {
+            assert_eq!(field.unwrap().1.lines().next(), Some(expected));
+        }
+    }
+}
+
+#[test]
 fn fallback_uses_the_successful_providers_dictionary_scope_and_model() {
     use caelum_native::speech::Engine;
     use std::sync::Arc;

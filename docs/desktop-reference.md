@@ -166,8 +166,13 @@ With the language set to Auto, detection stays within the selected pack.
 Packs that need detection include TinyLID in the download. To use a fixed
 language, choose one listed in the pack preview during setup or in
 **Settings → Advanced → Language**. For Traditional Chinese, select
-**Chinese (Traditional)** with the ZH pack. Weights stay compressed on disk and audio stays
-in memory during recognition.
+**Chinese (Traditional)** with the ZH pack. Weights stay compressed on disk
+and audio stays in memory during recognition.
+
+Cloud transcription, including Cloud fallback, receives only the base
+language code. For example, TinyASR keeps the Traditional Chinese setting
+while Cloud receives `zh`. The Cloud provider determines the output script.
+Auto omits the language hint.
 
 Parakeet and TinyASR vocabulary hints use local hotword biasing. Whisper receives the
 vocabulary as an initial prompt. Canary, Cohere, Miskal and Moonshine do not use these
