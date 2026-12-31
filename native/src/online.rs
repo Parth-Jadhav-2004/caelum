@@ -540,6 +540,15 @@ impl Online {
             cfg.base_url.trim_end_matches('/')
         );
         let deadline = Instant::now() + Duration::from_secs_f64(cfg.timeout_seconds);
+        // The script selects a local decoder variant. Only send the base
+        // language as the Cloud hint, including on fallback and retries.
+        let language = cfg
+            .language
+            .trim()
+            .split(['-', '_'])
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         for attempt in 0..3 {
             check(stop)?;
             let mut form = Form::new().text("model", cfg.model.clone());
@@ -551,7 +560,7 @@ impl Online {
                     .text("timestamp_granularities[]", "word")
                     .text("timestamp_granularities[]", "segment");
             }
-            for (k, v) in [("language", &cfg.language), ("prompt", &cfg.vocabulary)] {
+            for (k, v) in [("language", &language), ("prompt", &cfg.vocabulary)] {
                 if !v.is_empty() {
                     form = form.text(k, v.clone());
                 }

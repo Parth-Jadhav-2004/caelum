@@ -360,6 +360,8 @@ mod cuda;
 #[cfg(feature = "local")]
 mod miskal;
 #[cfg(feature = "local")]
+mod tinyasr;
+#[cfg(feature = "local")]
 use cuda::Decoder;
 #[cfg(feature = "local")]
 pub use cuda::run_worker;
@@ -404,6 +406,7 @@ mod native {
         },
         Cohere(transcribe_cpp::Session),
         Miskal(Box<super::miskal::Miskal>),
+        TinyAsr(Box<super::tinyasr::TinyAsr>),
         #[cfg(feature = "whisper")]
         Whisper(Box<crate::whisper::Whisper>),
     }
@@ -453,6 +456,14 @@ mod native {
                 .map_err(|_| Failure::LocalSetup)?;
             let vad = detector_with("cpu").map_err(|_| Failure::LocalSetup)?;
             let (recognizer, device, limit) = match model.runtime.as_str() {
+                "tinyasr" => {
+                    if cfg.local_device == "gpu" {
+                        return Err(Failure::LocalSetup);
+                    }
+                    let engine = super::tinyasr::TinyAsr::load(model, &dir, cfg)
+                        .map_err(|_| Failure::LocalSetup)?;
+                    (Recognizer::TinyAsr(Box::new(engine)), "cpu".into(), 30)
+                }
                 "miskal" => {
                     if cfg.local_device == "gpu" {
                         return Err(Failure::LocalSetup);
@@ -631,6 +642,7 @@ mod native {
                             ..Default::default()
                         }
                     }
+                    Recognizer::TinyAsr(engine) => engine.decode(chunk, stop)?,
                     Recognizer::Miskal(engine) => Transcript {
                         text: engine.decode(chunk),
                         ..Default::default()
@@ -992,10 +1004,14 @@ pub(crate) fn looping(text: &str, samples: usize) -> bool {
 fn phrases(vocabulary: &str) -> Vec<String> {
     static SEPARATOR: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"[^\p{L}\p{N}_]+").unwrap());
+    bounded_phrases(vocabulary, &SEPARATOR)
+}
+#[cfg(any(feature = "local", test))]
+fn bounded_phrases(vocabulary: &str, separator: &regex::Regex) -> Vec<String> {
     let bounded = vocabulary.chars().take(4000).collect::<String>();
     let mut phrases = Vec::new();
     for part in bounded.split([',', '\n']) {
-        let phrase = SEPARATOR
+        let phrase = separator
             .replace_all(part, " ")
             .trim()
             .chars()

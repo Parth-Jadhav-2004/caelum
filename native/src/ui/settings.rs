@@ -9,12 +9,81 @@ pub(super) const PROVIDERS: &[(&str, &str)] = &[
 
 pub(super) const LANGUAGES: &[(&str, &str)] = &[
     ("", "Auto"),
+    ("af", "Afrikaans"),
+    ("sq", "Albanian"),
+    ("am", "Amharic"),
+    ("ar", "Arabic"),
+    ("hy", "Armenian"),
+    ("as", "Assamese"),
+    ("az", "Azerbaijani"),
+    ("ba", "Bashkir"),
+    ("be", "Belarusian"),
+    ("bn", "Bengali"),
+    ("bs", "Bosnian"),
+    ("bg", "Bulgarian"),
+    ("my", "Burmese"),
+    ("yue", "Cantonese"),
+    ("zh", "Chinese"),
+    ("zh-Hant", "Chinese (Traditional)"),
+    ("hr", "Croatian"),
+    ("cs", "Czech"),
+    ("da", "Danish"),
+    ("nl", "Dutch"),
     ("en", "English"),
-    ("hi", "Hindi"),
-    ("es", "Spanish"),
+    ("et", "Estonian"),
+    ("fi", "Finnish"),
     ("fr", "French"),
+    ("ka", "Georgian"),
     ("de", "German"),
+    ("el", "Greek"),
+    ("gu", "Gujarati"),
+    ("he", "Hebrew"),
+    ("hi", "Hindi"),
+    ("hu", "Hungarian"),
+    ("is", "Icelandic"),
+    ("id", "Indonesian"),
+    ("it", "Italian"),
     ("ja", "Japanese"),
+    ("kn", "Kannada"),
+    ("kk", "Kazakh"),
+    ("km", "Khmer"),
+    ("ko", "Korean"),
+    ("ku", "Kurdish"),
+    ("ky", "Kyrgyz"),
+    ("lo", "Lao"),
+    ("lv", "Latvian"),
+    ("lt", "Lithuanian"),
+    ("mk", "Macedonian"),
+    ("ms", "Malay"),
+    ("ml", "Malayalam"),
+    ("mt", "Maltese"),
+    ("mr", "Marathi"),
+    ("mn", "Mongolian"),
+    ("no", "Norwegian"),
+    ("or", "Odia"),
+    ("fa", "Persian"),
+    ("pl", "Polish"),
+    ("pt", "Portuguese"),
+    ("pa", "Punjabi"),
+    ("ro", "Romanian"),
+    ("ru", "Russian"),
+    ("sr", "Serbian"),
+    ("si", "Sinhala"),
+    ("sk", "Slovak"),
+    ("sl", "Slovenian"),
+    ("es", "Spanish"),
+    ("sv", "Swedish"),
+    ("tg", "Tajik"),
+    ("ta", "Tamil"),
+    ("tt", "Tatar"),
+    ("te", "Telugu"),
+    ("th", "Thai"),
+    ("tr", "Turkish"),
+    ("tk", "Turkmen"),
+    ("uk", "Ukrainian"),
+    ("ur", "Urdu"),
+    ("uz", "Uzbek"),
+    ("vi", "Vietnamese"),
 ];
 
 pub(super) fn provider_id(url: &str) -> &'static str {
@@ -867,6 +936,23 @@ impl Workspace {
 mod tests {
     use super::{online_choices, online_description};
     use crate::credentials::Storage;
+
+    #[test]
+    fn setup_and_advanced_offer_every_tinyasr_language() {
+        let options = super::LANGUAGES;
+        assert_eq!(options[0], ("", "Auto"));
+        assert!(options[1..].windows(2).all(|pair| pair[0].1 < pair[1].1));
+        assert!(options.contains(&("uk", "Ukrainian")));
+        assert!(options.contains(&("zh-Hant", "Chinese (Traditional)")));
+        for pack in crate::models::catalog()
+            .iter()
+            .filter(|m| m.runtime == "tinyasr")
+        {
+            for code in &pack.languages {
+                assert!(options.iter().any(|(id, _)| id == code), "Missing {code}");
+            }
+        }
+    }
 
     #[test]
     fn file_checks_do_not_label_the_connection_as_checking() {

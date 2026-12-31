@@ -85,6 +85,16 @@ CC BY 4.0. Recordings are downloaded only by an explicit developer command,
 outside the source tree, and are not included in packages.
 
 
+## TinyASR — Apache 2.0
+
+Caelum links the [TinyASR Rust library](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84)
+and includes its Apache 2.0 license in the packaged notices. The
+[TinyASR language packs and TinyLID weights](https://huggingface.co/TelegramMessenger/TinyASR)
+from Telegram Messenger are downloaded on request under Apache 2.0.
+Each pack also downloads [Silero VAD](https://github.com/snakers4/silero-vad)
+under the MIT license included below.
+[kotib.ai](https://kotib.ai/) collaborated on the Uzbek model.
+
 ## Miskal ? Apache 2.0
 
 The native app links the [Miskal inference engine](https://github.com/erayyap/balbal/tree/aad67b72a8c7f1fb7d78c4fb5b1e713cc9007fe1/miskal).

@@ -115,39 +115,10 @@ pub(super) fn language(value: &str) -> &str {
     match value.split(['-', '_']).next().unwrap_or("") {
         "" | "auto" => "Auto",
         "mixed" => "Multiple languages",
-        "en" => "English",
-        "de" => "German",
-        "fr" => "French",
-        "it" => "Italian",
-        "hi" => "Hindi",
-        "ja" => "Japanese",
-        "zh" => "Chinese",
-        "es" => "Spanish",
-        "pt" => "Portuguese",
-        "nl" => "Dutch",
-        "ru" => "Russian",
-        "ko" => "Korean",
-        "ar" => "Arabic",
-        "tr" => "Turkish",
-        "bg" => "Bulgarian",
-        "cs" => "Czech",
-        "da" => "Danish",
-        "el" => "Greek",
-        "et" => "Estonian",
-        "fi" => "Finnish",
-        "hr" => "Croatian",
-        "hu" => "Hungarian",
-        "lt" => "Lithuanian",
-        "lv" => "Latvian",
-        "mt" => "Maltese",
-        "pl" => "Polish",
-        "ro" => "Romanian",
-        "sk" => "Slovak",
-        "sl" => "Slovenian",
-        "sv" => "Swedish",
-        "uk" => "Ukrainian",
-        "vi" => "Vietnamese",
-        _ => value,
+        code => settings::LANGUAGES
+            .iter()
+            .find(|(id, _)| *id == code)
+            .map_or(value, |(_, label)| *label),
     }
 }
 fn streak(summary: &Summary, today: NaiveDate) -> i64 {
