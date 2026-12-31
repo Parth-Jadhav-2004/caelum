@@ -1,5 +1,5 @@
 //! Full-context recognition of finished audio. Each pack stays compressed on disk.
-use super::{Failure, Speech, Transcript, check, phrases};
+use super::{Failure, Speech, Transcript, bounded_phrases, check};
 use crate::{audio::RATE, models::Model, online::Word};
 use anyhow::{Result, ensure};
 use flate2::read::GzDecoder;
@@ -23,19 +23,33 @@ fn base(code: &str) -> &str {
     code.split(['-', '_']).next().unwrap_or_default()
 }
 
-// Prefer an explicit writing system. A regional tag like en-US still selects en.
+// Drop trailing subtags one at a time so zh-Hant-TW finds zh-Hant before zh.
 fn resolve<'a>(codes: &[&'a str], requested: &str) -> Option<&'a str> {
-    let tag = requested.replace('_', "-");
-    codes
-        .iter()
-        .copied()
-        .find(|c| c.replace('_', "-").eq_ignore_ascii_case(&tag))
-        .or_else(|| {
-            codes
+    let normalized = requested.replace('_', "-");
+    let mut tag = normalized.as_str();
+    loop {
+        if let Some(&code) = codes
+            .iter()
+            .find(|c| c.replace('_', "-").eq_ignore_ascii_case(tag))
+        {
+            return Some(code);
+        }
+        let Some((prefix, _)) = tag.rsplit_once('-') else {
+            return codes
                 .iter()
                 .copied()
-                .find(|c| base(c).eq_ignore_ascii_case(base(requested)))
-        })
+                .find(|c| base(c).eq_ignore_ascii_case(tag));
+        };
+        tag = prefix;
+    }
+}
+
+fn hints(vocabulary: &str) -> Vec<String> {
+    // Combining marks and join controls can be part of a single written word.
+    static SEPARATOR: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"[^\p{L}\p{M}\p{N}\p{Join_Control}_]+").unwrap()
+    });
+    bounded_phrases(vocabulary, &SEPARATOR)
 }
 
 fn unpack(path: &Path, limit: u64) -> Result<Vec<u8>> {
@@ -81,7 +95,7 @@ impl TinyAsr {
         Ok(Self {
             models,
             language,
-            hints: phrases(&cfg.vocabulary),
+            hints: hints(&cfg.vocabulary),
         })
     }
 
@@ -173,8 +187,21 @@ mod tests {
         let codes = ["zh-Hans", "zh-Hant"];
         assert_eq!(resolve(&codes, "zh"), Some("zh-Hans"));
         assert_eq!(resolve(&codes, "ZH_hant"), Some("zh-Hant"));
+        assert_eq!(resolve(&codes, "zh-Hant-TW"), Some("zh-Hant"));
+        assert_eq!(resolve(&codes, "ZH_hant_HK"), Some("zh-Hant"));
+        assert_eq!(resolve(&["sr", "sr_latn"], "sr-Latn-RS"), Some("sr_latn"));
         assert_eq!(resolve(&codes, "en"), None);
         assert_eq!(resolve(&["hi", "mr", "ur"], "hi-IN"), Some("hi"));
+    }
+
+    #[test]
+    fn hints_keep_marks_and_join_controls_inside_words() {
+        let words = "दिल्ली, मुंबई, दिल्ली\nCafe\u{301}, می\u{200c}روم";
+        assert_eq!(
+            hints(words),
+            ["दिल्ली", "मुंबई", "Cafe\u{301}", "می\u{200c}روم"]
+        );
+        assert_eq!(hints(&"語".repeat(5000)), ["語".repeat(128)]);
     }
 
     #[test]

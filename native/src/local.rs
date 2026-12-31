@@ -1004,10 +1004,14 @@ pub(crate) fn looping(text: &str, samples: usize) -> bool {
 fn phrases(vocabulary: &str) -> Vec<String> {
     static SEPARATOR: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"[^\p{L}\p{N}_]+").unwrap());
+    bounded_phrases(vocabulary, &SEPARATOR)
+}
+#[cfg(any(feature = "local", test))]
+fn bounded_phrases(vocabulary: &str, separator: &regex::Regex) -> Vec<String> {
     let bounded = vocabulary.chars().take(4000).collect::<String>();
     let mut phrases = Vec::new();
     for part in bounded.split([',', '\n']) {
-        let phrase = SEPARATOR
+        let phrase = separator
             .replace_all(part, " ")
             .trim()
             .chars()

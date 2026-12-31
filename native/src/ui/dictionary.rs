@@ -15,6 +15,10 @@ fn hint(engine: &str, id: &str) -> String {
         Some("sherpa-transducer") => format!(
             "{id} uses Parakeet hotwords on this computer. Punctuation is filtered and unsupported characters can cause a phrase to be skipped."
         ),
+        Some("tinyasr") => {
+            "TinyASR uses your vocabulary as hints on this computer. Punctuation is filtered."
+                .into()
+        }
         _ => format!("{id} transcribes without vocabulary hints."),
     }
 }
@@ -184,6 +188,11 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::words;
+    #[test]
+    fn tinyasr_describes_local_hints() {
+        assert!(super::hint("local", "tinyasr-hi-mr-ur").contains("vocabulary as hints"));
+    }
+
     #[test]
     fn vocabulary_preserves_phrases_and_skips_blank_entries() {
         assert_eq!(

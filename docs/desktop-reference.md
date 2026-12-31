@@ -163,8 +163,10 @@ For example, `tinyasr-en-ru-uk` covers English, Russian and Ukrainian,
 and `tinyasr-hi-mr-ur` covers Hindi, Marathi and Urdu. Run `caelum models list`
 to see all 38 packs and their download sizes. Choose Auto or CPU for the device.
 With the language set to Auto, detection stays within the selected pack.
-Packs that need detection include TinyLID in the download. A fixed language
-must belong to the pack. Weights stay compressed on disk and audio stays
+Packs that need detection include TinyLID in the download. To use a fixed
+language, choose one listed in the pack preview during setup or in
+**Settings → Advanced → Language**. For Traditional Chinese, select
+**Chinese (Traditional)** with the ZH pack. Weights stay compressed on disk and audio stays
 in memory during recognition.
 
 Parakeet and TinyASR vocabulary hints use local hotword biasing. Whisper receives the
