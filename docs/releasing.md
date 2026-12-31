@@ -1,5 +1,7 @@
 # Building and promoting Caelum releases
 
+Windows installers currently have no Authenticode signature. See the proposed [Code signing policy](code-signing.md) for SignPath prerequisites. The [update signatures](updates.md) authenticate release metadata separately.
+
 ## Branches and release channels
 
 Develop on short-lived branches and integrate through pull requests to `dev`. Keep `main` stable. Before building an RC, reconcile any changes from `main` into `dev` so promotion preserves the tested tree.
