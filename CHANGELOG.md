@@ -2,9 +2,15 @@
 
 Release notes, newest first.
 
-## 0.1.0
+## 0.1.1
 
 - Telegram TinyASR adds 38 small, individually downloadable language packs for offline CPU dictation.
+- Setup and Settings now offer every TinyASR language, including separate choices for Simplified and Traditional Chinese.
+- Home loads only the three most recent dictations. History skips unnecessary scans when you search or change pages and clears the search when you switch to Models or Vocabulary.
+- Caelum has a refreshed waveform logo.
+
+## 0.1.0
+
 - Miskal EN and Miskal EN LM now offer compact offline English dictation on CPU. The LM variant uses an extra language model for word selection.
 - The Models screen recommends Cohere Transcribe 2 Nano and shows relative CPU speed and English accuracy in the info panel for measured offline models.
 - Caelum starts a new release series at 0.1.0. Install it manually when moving from 0.5.9.
