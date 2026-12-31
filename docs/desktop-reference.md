@@ -157,11 +157,21 @@ an extra language model to choose words. Select Auto or CPU for either
 variant. Both process audio in memory and return text without word timestamps.
 Their CLI IDs are `miskal-en` and `miskal-en-lm`.
 
-Parakeet vocabulary hints use local hotword biasing. Whisper receives the
+For **Telegram TinyASR**, open **Models → Local**, expand the list and
+choose a language pack. The preview lists the languages in each pack.
+For example, `tinyasr-en-ru-uk` covers English, Russian and Ukrainian,
+and `tinyasr-hi-mr-ur` covers Hindi, Marathi and Urdu. Run `caelum models list`
+to see all 38 packs and their download sizes. Choose Auto or CPU for the device.
+With the language set to Auto, detection stays within the selected pack.
+Packs that need detection include TinyLID in the download. A fixed language
+must belong to the pack. Weights stay compressed on disk and audio stays
+in memory during recognition.
+
+Parakeet and TinyASR vocabulary hints use local hotword biasing. Whisper receives the
 vocabulary as an initial prompt. Canary, Cohere, Miskal and Moonshine do not use these
 hints. Silero skips silence and finds pauses before local decoding. Long recordings
 are split at pauses, with maximum windows of 35 seconds for Cohere, 30 seconds
-for Whisper and Miskal and 60 seconds for Parakeet. Vocabulary echoes and subtitle boilerplate
+for Whisper, Miskal and TinyASR and 60 seconds for Parakeet. Vocabulary echoes and subtitle boilerplate
 are filtered. For known English speech, offline cleanup also removes “um” and “uh”. All languages support
 Dictionary replacements without uploading text.
 

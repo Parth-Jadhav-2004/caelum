@@ -27,7 +27,7 @@ pub(super) fn languages(m: &Model) -> String {
             .iter()
             .map(|code| home::language(code))
             .collect::<Vec<_>>();
-        if names.len() > 3 {
+        if names.len() > 3 && m.runtime != "tinyasr" {
             format!(
                 "{} languages, including {}",
                 names.len(),
@@ -680,6 +680,15 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{Arc, AtomicBool, Duration, Instant, Transfer, models, progress_text};
+
+    #[test]
+    fn tinyasr_previews_name_every_language_in_the_pack() {
+        let pack = models::find("tinyasr-gu-bn-pa-si-or-as").unwrap();
+        assert_eq!(
+            super::languages(pack),
+            "Gujarati, Bengali, Punjabi, Sinhala, Odia, Assamese"
+        );
+    }
 
     #[test]
     fn failed_partial_allows_discard_without_reporting_progress() {
